@@ -7,7 +7,7 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| `Relation-Setup-x64.exe` | Windows 10/11 x64 安装包（87.85 MiB） |
+| `Relation-Setup-x64.exe` | Windows 10/11 x64 安装包（87.86 MiB） |
 | `Relation-Setup-x64.exe.sha256` | SHA-256 校验文件 |
 
 ```powershell
@@ -18,7 +18,7 @@ Get-Content .\Relation-Setup-x64.exe.sha256
 当前版本的 SHA-256：
 
 ```text
-be3e78e38d1a50522f2099b93d5d2a50b68dd743a9e80a2975502bd364bd5edd  Relation-Setup-x64.exe
+53378e1042bf1e2c1a00cf9f04ba4ee6e48bec35b5790364cc28385ff3f6ae26  Relation-Setup-x64.exe
 ```
 
 安装包未做代码签名，Windows SmartScreen 可能提示；请先核对上面的哈希。
