@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f6f4ef" />
+    <meta
+      name="description"
+      content="本地优先的聊天关系分析与沟通辅助工具：导入、分析、顾问与人物模拟，原始数据默认不出设备。"
+    />
+    <title>RELATION · 本地关系档案</title>
+    <script>
+      // 首屏前应用主题，避免深色用户刷新时闪白；读取失败时保持默认浅色。
+      (function () {
+        try {
+          var stored = localStorage.getItem('relation.theme.v1')
+          var preference =
+            stored === 'light' || stored === 'dark' || stored === 'system' ? stored : 'light'
+          var dark =
+            preference === 'dark' ||
+            (preference === 'system' &&
+              typeof window.matchMedia === 'function' &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches)
+          document.documentElement.classList.toggle('dark', dark)
+          document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+          var meta = document.querySelector('meta[name="theme-color"]')
+          if (meta) meta.setAttribute('content', dark ? '#181613' : '#f6f4ef')
+        } catch (error) {
+          // 隐私模式或存储不可用时忽略，运行时 store 会再次同步。
+        }
+      })()
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="/runtime-config.js"></script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

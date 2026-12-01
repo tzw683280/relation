@@ -1,0 +1,51 @@
+node_modules/
+dist/
+dist-ssr/
+coverage/
+playwright-report/
+test-results/
+*.local
+.env
+.env.local
+.env.*.local
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.screenshots/
+# 本地验证用便携运行时（Node/Python 二进制，不入库）
+runtime/
+# 本地 .NET SDK 与 Launcher 构建产物
+.dotnet/
+.tools/
+launcher/bin/
+launcher/obj/
+launcher/publish/
+# 安装包暂存与产物
+dist/
+
+# Python 本地环境与缓存
+**/__pycache__/
+*.pyc
+local-engine/.venv/
+
+# 本机运行时状态与凭据（不得提交）
+local-engine/.bridge-token
+local-engine/start-hidden.vbs
+
+# 本地数据库、迁移备份与恢复快照
+backups/
+*.dump
+*.tgz
+*.tar
+*.rcbk
+*.sqlite
+*.sqlite3
+*.db
+
+# 内部规划与审查记录（不属于公开发布内容）
+/.trae/

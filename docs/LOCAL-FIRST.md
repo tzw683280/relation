@@ -1,0 +1,107 @@
+# LOCAL-FIRST.md — 本地优先架构、数据与迁移
+
+> 本文描述 Relation 正式发行版的本地优先架构。云端模式（PostgreSQL + 账号）仍保留在代码中，
+> 用于旧部署与历史数据迁移，但不是普通用户运行所必需的。
+
+## 1. 运行形态
+
+```text
+Relation.Launcher.exe
+  ├─ 生成本机随机访问令牌（仅进程环境变量）
+  ├─ 启动 runtime\node\node.exe api\dist\index.js
+  │     ├─ 监听 127.0.0.1:<apiPort>（默认 47654）
+  │     ├─ 首次启动执行 15 个迁移，创建本机用户
+  │     ├─ 提供 /api/v1/* 业务接口
+  │     └─ 提供 web/dist 静态文件与 SPA 回退
+  ├─ 启动 runtime\node\node.exe local-engine\bridge.mjs
+  │     └─ 按需调用 runtime\python\python.exe + wx4 读取微信
+  └─ WebView2 加载 http://127.0.0.1:<apiPort>/
+        └─ 注入 localStorage 令牌与微信助手地址
+```
+
+- 前端不再使用 `localhost:5173` 或任何公网地址；生产构建由本机 API 提供。
+- API 与 Bridge 均只监听回环地址。
+- Launcher 端口冲突时自动向后查找，前端通过注入的地址获得实际 Bridge 端口。
+
+## 2. 数据位置
+
+| 内容 | 位置 | 说明 |
+| --- | --- | --- |
+| 业务数据库 | `%LOCALAPPDATA%\Relation\data` | PGlite（嵌入式 PostgreSQL）数据目录 |
+| 恢复前快照 | `%LOCALAPPDATA%\Relation\backups` | 每次恢复前自动生成的数据库 gzip 快照，保留最近 5 份 |
+| Launcher 日志 | `%LOCALAPPDATA%\Relation\Launcher\logs` | 不含聊天正文、令牌或 API Key |
+| WebView2 数据 | `%LOCALAPPDATA%\Relation\Launcher\WebView2` | 登录令牌会自动重新注入 |
+| API Key | Windows Credential Manager | 不进入数据库、备份或日志 |
+| 微信解密缓存 | `%LOCALAPPDATA%\Relation\wechat-cache` | 由本机引擎管理 |
+
+程序文件位于 `%LOCALAPPDATA%\Programs\Relation`。升级与卸载不修改 `%LOCALAPPDATA%\Relation`。
+
+## 3. 本机用户与访问控制
+
+- 所有本机业务数据归属固定 UUID `00000000-0000-4000-8000-000000000001`。
+- 不同 Windows 用户的数据目录由系统 ACL 隔离，互不可见。
+- 本机 API 仍要求 Bearer 令牌：Launcher 每次启动生成 32 字节随机令牌，通过环境变量注入，
+  再写入 WebView2 页面的 `localStorage`。命令行、URL、日志中都不出现令牌。
+- API 额外校验 `Host` 必须是回环地址，并拒绝白名单之外的 `Origin`。
+- 云端账号与会话代码保留在云端模式，本地模式不写 `sessions` 表。
+
+## 4. 加密备份与跨设备恢复
+
+格式：RCBK v1（`relation-account-backup-*.rcbk.json`）。
+
+- KDF：PBKDF2-SHA256，600,000 次迭代，16 字节随机盐。
+- 加密：AES-256-GCM，随机 IV，附加认证数据 `RCBK|payload|1`。
+- 完整性：密文 SHA-256 记录在文件头；解密后再次校验结构与账号一致性。
+- 版本：文件头 `formatVersion: 1` 与 `schemaVersion`。
+- 备份密码独立于 AI API Key，至少 8 个字符；密码不发送给服务器，也不写入日志。
+- 备份内容：联系人、会话、消息、导入批次、分析项目/会话、报告、长期档案、阶段、
+  人物风格、顾问历史、反馈、待办、设置与覆盖关系。
+- 明确排除：API Key、Credential Manager、设备配对凭据、临时进程状态与运行时缓存。
+
+恢复语义：
+
+1. 浏览器内解密并预览（记录数、联系人、创建时间、schema 版本）。
+2. 服务端在写入前把本机数据库快照写入 `%LOCALAPPDATA%\Relation\backups`（不在数据库目录内，保留最近 5 份）。
+3. 单事务合并写入：同 ID 以备份为准，现有但备份中不存在的记录保留；失败整体回滚。
+4. 恢复后返回联系人/会话/消息/报告/档案/待办数量，用于人工核对。
+5. 本机账号 ID 在所有设备一致，因此同版本备份可直接跨设备恢复。
+
+## 5. 从旧云端版本迁移
+
+旧版本数据保留在 PostgreSQL 中，本仓库不会删除或修改它。
+
+1. 在旧版前端导出账号加密备份（同一 RCBK v1 格式）。
+2. 安装新版 Relation，打开「数据管理 → 导入备份恢复」。
+3. 备份账号 ID 与本地固定 ID 不同时，界面会要求勾选「我确认将该备份导入本机」，
+   服务端仅在本地模式且显式 `allowAccountRebind: true` 时接受；云端模式仍拒绝跨账号恢复。
+4. 恢复为合并写入，可多次执行；完成后继续增量导入新聊天记录。
+
+如果需要保留旧云端服务作为过渡，可继续部署云端模式；两种模式的数据结构一致。
+
+## 6. 安全边界
+
+- 本机 API 不是任意本机进程可访问的开放接口：需要 Launcher 注入的随机令牌。
+- 微信读取只读，不修改微信数据目录；`wx4` 按 GPL-3.0 分发。
+- AI 分析会把必要的聊天片段发送给用户选择的模型服务商，这是唯一的必需外发数据。
+- 本地数据库本身不做磁盘级加密；依赖 Windows 用户目录权限。需要防止设备丢失时，
+  请启用 BitLocker 等系统级磁盘加密。
+
+## 7. 已验证与待验证
+
+已验证（本轮代码级验证）：
+
+- PGlite 可执行现有 15 个迁移；`/health`、`/auth/me`、联系人、设置、待办、配对码、
+  全量导出与事务恢复在本机模式下返回正确结果。
+- 恢复会生成本机数据库快照，跨账号重绑定需显式确认。
+- 本机 API 提供 `web/dist` 静态文件、SPA 回退和 `/api` 404 隔离。
+- 非回环 Host 与不受信任 Origin 被拒绝；错误令牌返回 401。
+- 打包后的 `runtime/node` + `api/dist` + `web/` 目录结构可独立启动。
+- 安装包已重新构建：`dist\Relation-Setup-x64.exe`。
+
+需要人工验证：
+
+- 在干净 Windows 环境安装、启动、卸载，确认用户数据与 API Key 保留。
+- 真实微信读取与增量导入。
+- 真实模型分析、报告与长期档案。
+- 两台电脑之间的加密备份恢复。
+- WebView2 缺失时的官方引导程序安装流程。

@@ -1,0 +1,38 @@
+import { create } from 'zustand'
+
+import { currentToken } from '@/features/auth/store'
+import { loadTodoCounts } from '@/features/todos/cloud'
+import { logger } from '@/lib/logging/logger'
+
+/**
+ * 导航红点状态：只由真实待办数据计算。
+ * 存在未完成（待处理 + 已搁置）待办时 uncompleted > 0，查看页面不会清零。
+ */
+interface TodoBadgeState {
+  uncompleted: number
+  loaded: boolean
+  refresh: () => Promise<void>
+  reset: () => void
+}
+
+export const useTodoBadgeStore = create<TodoBadgeState>((set) => ({
+  uncompleted: 0,
+  loaded: false,
+
+  refresh: async () => {
+    const token = currentToken()
+    if (!token) {
+      set({ uncompleted: 0, loaded: true })
+      return
+    }
+    try {
+      const counts = await loadTodoCounts(token)
+      set({ uncompleted: counts.uncompleted, loaded: true })
+    } catch {
+      // 计数失败不清空已有红点，也不影响待办页面本身。
+      logger.warn('todo_badge_load_failed')
+    }
+  },
+
+  reset: () => set({ uncompleted: 0, loaded: false }),
+}))

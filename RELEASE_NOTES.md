@@ -1,0 +1,67 @@
+# Relation v0.1.0 发布说明
+
+首个公开版本。Relation 是一款 **Windows 本地优先的 AI 关系分析工具**：读取本机微信聊天记录，
+在自己的电脑上保存联系人、聊天正文、分析报告与长期关系档案，不需要注册账号或连接官方服务器。
+
+## 下载
+
+| 文件 | 说明 |
+| --- | --- |
+| `Relation-Setup-x64.exe` | Windows 10/11 x64 安装包（87.85 MiB） |
+| `Relation-Setup-x64.exe.sha256` | SHA-256 校验文件 |
+
+```powershell
+Get-FileHash .\Relation-Setup-x64.exe -Algorithm SHA256
+Get-Content .\Relation-Setup-x64.exe.sha256
+```
+
+当前版本的 SHA-256：
+
+```text
+be3e78e38d1a50522f2099b93d5d2a50b68dd743a9e80a2975502bd364bd5edd  Relation-Setup-x64.exe
+```
+
+安装包未做代码签名，Windows SmartScreen 可能提示；请先核对上面的哈希。
+
+## 主要功能
+
+- **完全本地运行**：安装包内置 Node、Python、本机 API、生产前端与微信读取引擎，
+  不需要安装 Node.js、Python、.NET 或 Docker。
+- **免注册免登录**：首次启动直接进入主界面，数据归属当前 Windows 用户。
+- **本地数据持久化**：嵌入式 PostgreSQL（PGlite），数据库文件位于
+  `%LOCALAPPDATA%\Relation\data`。
+- **微信导入**：连接本机微信 4.x，读取并导入聊天记录；支持按时间段增量导入。
+- **AI 关系分析**：阶段检测、关系报告、历史报告整合、长期关系档案、人物风格与待办。
+- **自带模型 Key**：DeepSeek、智谱 GLM、Kimi、阿里云百炼等模型由用户自行配置；
+  API Key 保存在 Windows Credential Manager，不进入数据库与备份。
+- **加密备份与跨设备恢复**：导出 RCBK v1 加密备份（PBKDF2-SHA256 600k + AES-256-GCM），
+  在新电脑安装后导入即可恢复；备份密码独立于 API Key。
+- **数据可带走**：卸载默认保留用户数据与凭据。
+
+## 系统要求
+
+- Windows 10/11 x64。
+- Microsoft Edge WebView2 Runtime（安装程序会在缺失时引导安装）。
+- 安装并登录 Windows 微信 4.x（仅微信导入需要）。
+- 至少一个受支持模型服务商的 API Key（AI 分析需要联网；其余功能本地运行）。
+
+## 隐私
+
+- 聊天记录、报告与档案保存在本机，不上传官方服务器。
+- API Key 只保存在本机 Windows Credential Manager。
+- AI 分析会把必要的聊天片段发送给用户选择的模型服务商。
+- 详见仓库中的 `docs/LOCAL-FIRST.md` 与 `THIRD_PARTY_NOTICES.md`。
+
+## 已知限制
+
+- 安装包未签名，且尚未在干净虚拟机完成完整的安装/卸载验收。
+- 微信读取依赖 `wx4` 与本机微信 4.x 版本，不承诺覆盖所有版本。
+- 本地数据库为单实例写入；不支持多个进程同时打开同一数据目录。
+- 报告生成只能停止，不能从中途暂停；顾问与风格任务不支持断点续跑。
+- 媒体、朋友圈、收藏不在读取范围。
+
+## 许可证
+
+Relation 以 GPL-3.0 发布，见仓库根目录 `LICENSE`。
+`local-engine/moect/wx4` 按 GPL-3.0 分发，对应源码随安装包与仓库提供；
+第三方组件与运行时许可证见 `THIRD_PARTY_NOTICES.md` 及安装目录 `licenses/`。

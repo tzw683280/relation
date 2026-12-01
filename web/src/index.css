@@ -1,0 +1,264 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ------------------------------------------------------------------
+   设计令牌 — 「纸面档案」视觉语言
+   暖纸色底 + 墨色文字 + 深松绿强调色；模拟室使用独立的深色舞台。
+------------------------------------------------------------------ */
+@theme {
+  /* 画布与表面 */
+  --color-canvas: #f6f4ef;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f1eee6;
+  --color-surface-sunken: #eae6db;
+
+  /* 文字 */
+  --color-ink: #1a1917;
+  --color-ink-soft: #47433c;
+  --color-ink-muted: #6f6a60;
+  --color-ink-inverse: #f7f5f0;
+
+  /* 分隔线 */
+  --color-line: #e2ddd1;
+  --color-line-strong: #cec8b8;
+
+  /* 强调色：低饱和陶土 */
+  --color-accent: #96543d;
+  --color-accent-hover: #7c422e;
+  --color-accent-soft: #f6e9e2;
+  --color-accent-line: #e4c8ba;
+  --color-on-accent: #ffffff;
+
+  /* 遮罩与纸纹 */
+  --color-scrim: #171310;
+  --color-grain: rgb(26 25 23 / 0.028);
+
+  /* 语义色 */
+  --color-success: #1c6b45;
+  --color-success-soft: #e7f2ea;
+  --color-warn: #8a5300;
+  --color-warn-soft: #fbf0dc;
+  --color-danger: #a4292c;
+  --color-danger-soft: #fbeae9;
+
+  /* 功能辅助色：不同模块拥有自己的低饱和标识，避免全站只有一种强调色 */
+  --color-mist: #3f6485;
+  --color-mist-soft: #e9f0f6;
+  --color-mist-line: #c8d9e6;
+  --color-sage: #40684f;
+  --color-sage-soft: #e8f1e9;
+  --color-sage-line: #c6d9ca;
+  --color-lilac: #655587;
+  --color-lilac-soft: #efeaf7;
+  --color-lilac-line: #d7cdea;
+  --color-amber: #8a4f16;
+  --color-amber-soft: #fbefdf;
+  --color-amber-line: #ecd2b2;
+
+  /* 模拟室舞台 */
+  --color-stage: #131519;
+  --color-stage-raised: #1c1f26;
+  --color-stage-line: #2b2f38;
+  --color-stage-ink: #ece8df;
+  --color-stage-muted: #a9afb7;
+  --color-gold: #c9a227;
+  --color-gold-soft: #3a3323;
+  --color-on-gold: #191505;
+
+  /* 字体 */
+  --font-sans:
+    'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui,
+    sans-serif;
+  --font-serif:
+    'Source Han Serif SC', 'Songti SC', 'STSong', 'Iowan Old Style', 'Palatino Linotype', Georgia,
+    serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', Consolas, monospace;
+
+  /* 圆角 */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+
+  /* 阴影 */
+  --shadow-card: 0 1px 2px rgb(23 24 26 / 0.04), 0 10px 28px -22px rgb(23 24 26 / 0.32);
+  --shadow-raised: 0 2px 4px rgb(23 24 26 / 0.05), 0 18px 40px -26px rgb(23 24 26 / 0.35);
+  --shadow-pop: 0 28px 60px -24px rgb(23 24 26 / 0.35);
+
+  /* 动效 */
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-fade-up: fade-up 0.42s var(--ease-soft) both;
+  --animate-fade-in: fade-in 0.3s var(--ease-soft) both;
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+    background-color: var(--color-canvas);
+    color-scheme: light;
+  }
+
+  /* 深色主题：暖黑画布 + 陶土强调。只覆盖令牌，组件与图表自动跟随。 */
+  .dark {
+    color-scheme: dark;
+
+    --color-canvas: #181613;
+    --color-surface: #211e1a;
+    --color-surface-muted: #29251f;
+    --color-surface-sunken: #141210;
+
+    --color-ink: #ede8df;
+    --color-ink-soft: #c8c1b5;
+    --color-ink-muted: #9d968a;
+    --color-ink-inverse: #1a1917;
+
+    --color-line: #34302a;
+    --color-line-strong: #4c463c;
+
+    --color-accent: #c9856a;
+    --color-accent-hover: #dda088;
+    --color-accent-soft: #33241e;
+    --color-accent-line: #5b3f33;
+    --color-on-accent: #1c120d;
+
+    --color-success: #7fb394;
+    --color-success-soft: #1e2d24;
+    --color-warn: #d9a955;
+    --color-warn-soft: #322a1b;
+    --color-danger: #e08c8c;
+    --color-danger-soft: #35201f;
+
+    /* 辅助色在深色主题下只调整明度与底色，不简单反转 */
+    --color-mist: #9dbcd8;
+    --color-mist-soft: #1c2a35;
+    --color-mist-line: #33495c;
+    --color-sage: #9ac3a6;
+    --color-sage-soft: #1c2a22;
+    --color-sage-line: #32483a;
+    --color-lilac: #b9a9dc;
+    --color-lilac-soft: #252034;
+    --color-lilac-line: #423a58;
+    --color-amber: #dfab6b;
+    --color-amber-soft: #2d2418;
+    --color-amber-line: #4b3923;
+
+    --color-gold: #d6b35a;
+    --color-gold-soft: #342c1a;
+
+    --color-scrim: #000000;
+    --color-grain: rgb(255 255 255 / 0.02);
+
+    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px -20px rgb(0 0 0 / 0.65);
+    --shadow-raised: 0 2px 4px rgb(0 0 0 / 0.45), 0 18px 40px -24px rgb(0 0 0 / 0.7);
+    --shadow-pop: 0 28px 60px -24px rgb(0 0 0 / 0.75);
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+    letter-spacing: -0.011em;
+  }
+
+  /* 统一焦点样式：所有可交互元素都有清晰可见的键盘焦点环 */
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 3px;
+  }
+
+  ::selection {
+    background-color: var(--color-accent-soft);
+    color: var(--color-accent-hover);
+  }
+
+  [data-slot='scroll'] {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer utilities {
+  /* 纸张颗粒：极低对比度的暖色纹理，避免纯白大平面 */
+  .paper-grain {
+    background-image:
+      radial-gradient(var(--color-grain) 0.5px, transparent 0.5px),
+      radial-gradient(var(--color-grain) 0.5px, transparent 0.5px);
+    background-position:
+      0 0,
+      6px 6px;
+    background-size: 12px 12px;
+  }
+
+  .stage-glow {
+    /* 只叠加光晕，不用 background 简写覆盖 bg-stage 的底色，否则浅色文字会落在纸色背景上。 */
+    background-image:
+      radial-gradient(ellipse 70% 55% at 50% -10%, rgb(201 162 39 / 0.16), transparent 70%),
+      radial-gradient(ellipse 45% 40% at 88% 10%, rgb(150 84 61 / 0.3), transparent 65%);
+  }
+
+  .text-pretty {
+    text-wrap: pretty;
+  }
+
+  /* 模块柔光：用于页面头部与重点区块，给不同功能提供低饱和色彩层次 */
+  .aurora-wash {
+    background-image:
+      radial-gradient(ellipse 55% 80% at 8% 0%, var(--color-accent-soft), transparent 68%),
+      radial-gradient(ellipse 42% 60% at 96% 6%, var(--color-mist-soft), transparent 70%);
+  }
+
+  .aurora-wash-sage {
+    background-image:
+      radial-gradient(ellipse 55% 80% at 10% 0%, var(--color-sage-soft), transparent 68%),
+      radial-gradient(ellipse 42% 65% at 92% 8%, var(--color-lilac-soft), transparent 72%);
+  }
+
+  .hairline-t {
+    border-top: 1px solid var(--color-line);
+  }
+}

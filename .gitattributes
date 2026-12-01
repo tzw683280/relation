@@ -1,0 +1,16 @@
+* text=auto
+
+*.exe binary
+*.dll binary
+*.ico binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.wasm binary
+*.zip binary
+*.tgz binary
+*.db binary
+*.sqlite binary
+*.rcbk binary

@@ -1,0 +1,46 @@
+# Relation 生产 Nginx（HTTP 入口，TLS 由 relation.ssl.conf.template 提供）
+# 由 nginx 官方镜像的 envsubst 模板机制渲染：只替换 SERVER_NAME 与 API_UPSTREAM。
+
+server {
+    listen 80;
+    server_name ${SERVER_NAME};
+    server_tokens off;
+
+    # 备份恢复请求可能较大，避免默认 1m 限制。
+    client_max_body_size 120m;
+
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "no-referrer" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self' data:; connect-src 'self' http://127.0.0.1:47653 https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+
+    # 同源 API 反向代理：前端不需要知道 localhost 或后端端口。
+    location /api/ {
+        proxy_pass http://${API_UPSTREAM};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_connect_timeout 10s;
+        proxy_send_timeout 300s;
+        proxy_read_timeout 300s;
+    }
+
+    location /assets/ {
+        root /usr/share/nginx/html;
+        expires 30d;
+        try_files $uri =404;
+    }
+
+    location = /index.html {
+        root /usr/share/nginx/html;
+        expires -1;
+    }
+
+    # SPA 路由回退：React Router 的深层链接刷新不会 404。
+    location / {
+        root /usr/share/nginx/html;
+        try_files $uri $uri/ /index.html;
+    }
+}
