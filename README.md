@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/branding/relation-icon.png" width="96" height="96" alt="Relation 图标">
+</p>
+
 # Relation
 
 Relation 是一个本地优先的关系档案与关系分析工具：把用户授权导入的聊天记录整理成可追溯的联系人档案，并提供关系分析、沟通顾问、人物风格与待办提取。
