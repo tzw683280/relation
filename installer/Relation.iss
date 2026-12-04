@@ -10,7 +10,7 @@
 ;   * WebView2 缺失时只调用微软官方引导程序。
 
 #define AppName "Relation"
-#define AppVersion "0.1.0"
+#define AppVersion "0.1.1"
 #define AppPublisher "Relation"
 #define AppExeName "Relation.Launcher.exe"
 #define StagingDir "..\dist\staging"
@@ -38,6 +38,7 @@ CloseApplications=yes
 RestartApplications=no
 AppMutex=Local\RelationLauncher
 UninstallDisplayIcon={app}\{#AppExeName}
+SetupIconFile=..\assets\branding\relation.ico
 SetupLogging=yes
 
 [Languages]
@@ -50,9 +51,9 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 Source: "{#StagingDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\Relation"; Filename: "{app}\{#AppExeName}"
-Name: "{autoprograms}\卸载 Relation"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\Relation"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
+Name: "{autoprograms}\Relation"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\{#AppExeName}"
+Name: "{autoprograms}\卸载 Relation"; Filename: "{uninstallexe}"; IconFilename: "{uninstallexe}"
+Name: "{autodesktop}\Relation"; Filename: "{app}\{#AppExeName}"; IconFilename: "{app}\{#AppExeName}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "立即启动 Relation"; Flags: nowait postinstall skipifsilent

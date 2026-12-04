@@ -38,6 +38,10 @@ public sealed class MainForm : Form
         MinimumSize = new Size(900, 600);
         StartPosition = FormStartPosition.CenterScreen;
 
+        var appIcon = System.Drawing.Icon.ExtractAssociatedIcon(
+            System.Windows.Forms.Application.ExecutablePath);
+        if (appIcon is not null) Icon = appIcon;
+
         var layout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,

@@ -1,4 +1,54 @@
-# Relation v0.1.0 发布说明
+# Relation v0.1.1 发布说明
+
+本次为正式版本更新，重点是全新的 Relation 品牌图标与安装包重建。功能、数据库结构、迁移和本地数据格式保持不变。
+
+## 下载
+
+| 文件 | 说明 |
+| --- | --- |
+| `Relation-Setup-x64.exe` | Windows 10/11 x64 安装包（88.67 MiB，92,973,051 字节） |
+| `Relation-Setup-x64.exe.sha256` | SHA-256 校验文件 |
+
+```powershell
+Get-FileHash .\Relation-Setup-x64.exe -Algorithm SHA256
+Get-Content .\Relation-Setup-x64.exe.sha256
+```
+
+当前版本的 SHA-256：
+
+```text
+c9ca88acd4c2fc56efa2fddea1393c9f1075e88d6d0eade93310cfa8348c5675  Relation-Setup-x64.exe
+```
+
+安装包未做代码签名，Windows SmartScreen 可能提示；请先核对上面的哈希。
+
+## 本次更新
+
+- **新版品牌图标**：Launcher 可执行文件、安装程序、桌面快捷方式、开始菜单快捷方式、卸载入口和 Web favicon 全部使用新图标。
+- **重新构建安装包**：前端、本机 API、Launcher、内置 Node/Python 运行时与 wx4 微信读取引擎均按当前源码重新构建。
+- **版本号更新**：`0.1.0` → `0.1.1`。
+- **数据结构不变**：没有新增或修改数据库迁移，原有数据库、报告、联系人档案和备份可直接继续使用。
+- **升级方式明确**：先卸载旧版，再安装新版；用户数据与 API Key 均保留。
+
+## 从 v0.1.0 升级
+
+1. 完全退出旧版 Relation。
+2. 通过 Windows“应用”或旧安装目录的 `unins000.exe` 卸载旧版。
+3. 确认 `%LOCALAPPDATA%\Relation` 仍然存在，不要手动删除。
+4. 安装新版到默认目录 `%LOCALAPPDATA%\Programs\Relation`。
+5. 启动后直接读取原数据库；Windows Credential Manager 中的 API Key 继续生效，不需要重新配置。
+
+卸载程序只删除程序文件，不删除 `%LOCALAPPDATA%\Relation` 下的数据库、日志、备份和微信缓存，也不会删除 Credential Manager 中的凭据。
+
+## 兼容性
+
+- 从 v0.1.0 升级不需要重新导入数据，也不需要重新配置 API Key。
+- 微信读取兼容性仍取决于本机微信 4.x 的具体版本，不承诺覆盖所有版本。
+- 安装包仍然只支持 Windows 10/11 x64，并要求 Microsoft Edge WebView2 Runtime（安装器会在缺失时引导安装）。
+
+---
+
+# Relation v0.1.0 发布说明（历史版本）
 
 首个公开版本。Relation 是一款 **Windows 本地优先的 AI 关系分析工具**：读取本机微信聊天记录，
 在自己的电脑上保存联系人、聊天正文、分析报告与长期关系档案，不需要注册账号或连接官方服务器。

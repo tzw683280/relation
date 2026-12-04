@@ -30,7 +30,7 @@ import { createContactKey, loadContactKey, requireSession } from '@/lib/vault/ke
  * - API Key 存放在独立数据库，从不进入备份。
  */
 
-const APP_VERSION = '0.1.0'
+const APP_VERSION = '0.1.1'
 const MANIFEST_AAD = utf8('RABK|manifest|1')
 const CHUNK_AAD = (index: number): Uint8Array<ArrayBuffer> => utf8(`RABK|chunk|${index}|1`)
 const CHUNK_SIZE = 256

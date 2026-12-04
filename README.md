@@ -74,7 +74,7 @@ cd web; npm run build; cd ..\api; npm run build; cd ..
 # 2. 启动本机 API（示例：使用临时数据目录与本机令牌）
 $env:RELATION_LOCAL_MODE='true'
 $env:RELATION_DATA_DIR="$env:LOCALAPPDATA\Relation\data"
-$env:RELATION_WEB_ROOT="d:\path\to\web\dist"
+$env:RELATION_WEB_ROOT="<项目目录>\web\dist"
 $env:RELATION_LOCAL_API_TOKEN='<至少 16 字节随机字符串>'
 $env:PORT='47654'
 node api\dist\index.js
@@ -157,6 +157,8 @@ powershell -ExecutionPolicy Bypass -File scripts\uninstall-autostart.ps1
 - `Relation-Setup-x64.exe`
 - `Relation-Setup-x64.exe.sha256`
 
+当前版本：`v0.1.1`。安装包大小、SHA-256 与更新说明见 [RELEASE_NOTES.md](RELEASE_NOTES.md)。
+
 ```powershell
 # 下载后校验完整性与版本
 Get-FileHash .\Relation-Setup-x64.exe -Algorithm SHA256
@@ -190,6 +192,17 @@ powershell -ExecutionPolicy Bypass -File installer\build.ps1
 - 卸载只删除程序文件，保留 `%LOCALAPPDATA%\Relation` 用户数据与 Credential Manager 凭据。
 - 许可证与第三方声明见安装目录的 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`licenses/`。
 - 数据目录与备份说明见 [docs/LOCAL-FIRST.md](docs/LOCAL-FIRST.md)。
+
+### 从旧版升级
+
+Relation 目前不提供自动升级器。最稳妥的顺序是：
+
+1. 完全退出旧版 Relation。
+2. 通过 Windows“应用”或旧安装目录的 `unins000.exe` 卸载旧版。
+3. 确认 `%LOCALAPPDATA%\Relation` 仍然存在；不要手动删除该目录。
+4. 安装新版到默认目录 `%LOCALAPPDATA%\Programs\Relation`，启动后会自动读取原数据库与 Credential Manager 中的 API Key。
+
+卸载程序只删除程序文件，不删除用户数据、备份和凭据。若直接覆盖安装，Inno Setup 会复用旧安装目录，也可正常读取原数据，但可能保留旧版多余文件，因此更推荐先卸载再安装。
 
 ## 环境变量
 
