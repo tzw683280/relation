@@ -356,15 +356,15 @@ WebView2 用户数据：`%LOCALAPPDATA%\Relation\Launcher\WebView2`
 - 本地 SDK：10.0.404；WinForms + WebView2 架构未改。
 - WebView2 包：`Microsoft.Web.WebView2 1.0.4370.26`。
 - 发布：`win-x64` self-contained、单文件、未启用裁剪。
-- Launcher 单文件：117,703,063 字节（112.25 MiB）。
+- Launcher 单文件：117,703,063 字节（112.25 MiB），文件版本 `0.1.1.0`。
 - 编译仍有一条 `MSB3277`（WebView2 包内 WPF 程序集的 WindowsBase 版本冲突），不影响 WinForms 运行。
 
 ### 安装包
 
 - Inno Setup 7.1.1（官方 GitHub Release，签名有效）。
-- 产物：`dist\Relation-Setup-x64.exe`，92,973,051 字节（88.67 MiB）。
+- 产物：`dist\Relation-Setup-x64.exe`，92,967,593 字节（88.66 MiB）。
 - 暂存内容：338.76 MiB，3601 个文件。
-- SHA-256：`c9ca88acd4c2fc56efa2fddea1393c9f1075e88d6d0eade93310cfa8348c5675`，同时写入 `dist\Relation-Setup-x64.exe.sha256`。
+- SHA-256：`7b6735645118caec85de4d6e8036ec71cd6989076b2424d125cfe4157a7d9e3b`，同时写入 `dist\Relation-Setup-x64.exe.sha256`。
 - 安装内文件清单：`SHA256SUMS.txt`（3600 条，清单文件本身不列入）。
 - 品牌图标：源图 `assets\branding\relation-icon-source.jpg`，透明方形 PNG `assets\branding\relation-icon.png`，多尺寸 ICO `assets\branding\relation.ico`（16–256）。Launcher 通过 `ApplicationIcon` 嵌入，安装器通过 `SetupIconFile` 使用，桌面/开始菜单快捷方式通过 `IconFilename` 指向 Launcher，Web 使用 `web\public\favicon.ico` 等。
 - 构建脚本：`installer\build.ps1`；脚本：`installer\Relation.iss`。

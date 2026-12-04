@@ -6,7 +6,7 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| `Relation-Setup-x64.exe` | Windows 10/11 x64 安装包（88.67 MiB，92,973,051 字节） |
+| `Relation-Setup-x64.exe` | Windows 10/11 x64 安装包（88.66 MiB，92,967,593 字节） |
 | `Relation-Setup-x64.exe.sha256` | SHA-256 校验文件 |
 
 ```powershell
@@ -17,7 +17,7 @@ Get-Content .\Relation-Setup-x64.exe.sha256
 当前版本的 SHA-256：
 
 ```text
-c9ca88acd4c2fc56efa2fddea1393c9f1075e88d6d0eade93310cfa8348c5675  Relation-Setup-x64.exe
+7b6735645118caec85de4d6e8036ec71cd6989076b2424d125cfe4157a7d9e3b  Relation-Setup-x64.exe
 ```
 
 安装包未做代码签名，Windows SmartScreen 可能提示；请先核对上面的哈希。
@@ -26,7 +26,7 @@ c9ca88acd4c2fc56efa2fddea1393c9f1075e88d6d0eade93310cfa8348c5675  Relation-Setup
 
 - **新版品牌图标**：Launcher 可执行文件、安装程序、桌面快捷方式、开始菜单快捷方式、卸载入口和 Web favicon 全部使用新图标。
 - **重新构建安装包**：前端、本机 API、Launcher、内置 Node/Python 运行时与 wx4 微信读取引擎均按当前源码重新构建。
-- **版本号更新**：`0.1.0` → `0.1.1`。
+- **版本号更新**：`0.1.0` → `0.1.1`；Launcher 文件版本同步为 `0.1.1.0`。
 - **数据结构不变**：没有新增或修改数据库迁移，原有数据库、报告、联系人档案和备份可直接继续使用。
 - **升级方式明确**：先卸载旧版，再安装新版；用户数据与 API Key 均保留。
 
