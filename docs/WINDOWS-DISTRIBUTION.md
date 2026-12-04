@@ -1,7 +1,7 @@
 # Windows 分发方案（2026-11-29 决策）
 
-> 状态：Launcher 原型与 Inno Setup 安装包原型均已实现（见第 14、15 节）；安装包未签名，尚未在干净 Windows 虚拟机完成端到端验证。  
-> 本文描述当前决策、打包路线与原型验证结果。
+> 状态：Launcher 与 Inno Setup 安装包均已实现；当前正式构建为 v0.1.1（2026-12-04）。安装包未签名，尚未在干净 Windows 虚拟机完成端到端验证。  
+> 本文描述当前决策、打包路线与构建结果；第 14 节保留 2026-11-29 的原型验证记录。
 
 ## 1. 决策
 
@@ -15,7 +15,7 @@
 ## 2. 当前真实依赖链
 
 ```text
-Relation-Launcher.exe（待实现）
+Relation.Launcher.exe（已实现）
   └─ node.exe bridge.mjs
        ├─ 监听 127.0.0.1:47653
        ├─ 按请求 spawn Python engine_cli.py
@@ -146,7 +146,7 @@ PyInstaller 可以把 Python 解释器、`engine_cli.py`、`wx4`、`psutil`、`p
 
 ## 6. Launcher 首次启动流程
 
-1. 用户从 GitHub Releases 下载安装包或 `Relation-Launcher.exe`。
+1. 用户从 GitHub Releases 下载安装包。
 2. 检查 Windows 10 1809+ / Windows 11 x64。
 3. 检查 WebView2 Runtime；缺失时运行微软官方引导程序。
 4. 检查 `%LOCALAPPDATA%\Programs\Relation\runtime`。
@@ -156,6 +156,8 @@ PyInstaller 可以把 Python 解释器、`engine_cli.py`、`wx4`、`psutil`、`p
 8. 打开 WebView2 加载云端前端。
 9. 用户在网页中登录并完成一次性设备配对。
 10. 关闭窗口时停止 Bridge，清理自己启动的子进程。
+
+> 注意：以上是 2026-11-29 的云端原型流程。正式发行版为本地优先，不要求登录；实际启动流程见 README 的“架构（本地优先）”一节。
 
 ## 7. 进程与退出管理
 
@@ -344,7 +346,7 @@ $env:RELATION_CLOUD_API_URL = 'https://relation.example.com'
 日志：`%LOCALAPPDATA%\Relation\Launcher\logs\launcher-yyyyMMdd.log`  
 WebView2 用户数据：`%LOCALAPPDATA%\Relation\Launcher\WebView2`
 
-## 15. 2026-11-29 P3 安装包结果
+## 15. 2026-12-04 v0.1.1 构建结果
 
 本轮完成 .NET 10 升级与 Inno Setup 安装包制作，**未安装运行验证**，由用户手动执行。
 
@@ -354,16 +356,17 @@ WebView2 用户数据：`%LOCALAPPDATA%\Relation\Launcher\WebView2`
 - 本地 SDK：10.0.404；WinForms + WebView2 架构未改。
 - WebView2 包：`Microsoft.Web.WebView2 1.0.4370.26`。
 - 发布：`win-x64` self-contained、单文件、未启用裁剪。
-- Launcher 单文件：约 112 MiB（117,371,287 字节）。
+- Launcher 单文件：117,703,063 字节（112.25 MiB）。
 - 编译仍有一条 `MSB3277`（WebView2 包内 WPF 程序集的 WindowsBase 版本冲突），不影响 WinForms 运行。
 
 ### 安装包
 
 - Inno Setup 7.1.1（官方 GitHub Release，签名有效）。
-- 产物：`dist\Relation-Setup-x64.exe`，69,359,001 字节（66.15 MiB）。
-- 暂存内容：230.58 MiB，675 个文件。
-- SHA-256：`5f048f9e89e755312eeb8021c5390191738c014e56f0fb3af42cf9196642c66d`，同时写入 `dist\Relation-Setup-x64.exe.sha256`。
-- 安装内文件清单：`SHA256SUMS.txt`（674 条）。
+- 产物：`dist\Relation-Setup-x64.exe`，92,973,051 字节（88.67 MiB）。
+- 暂存内容：338.76 MiB，3601 个文件。
+- SHA-256：`c9ca88acd4c2fc56efa2fddea1393c9f1075e88d6d0eade93310cfa8348c5675`，同时写入 `dist\Relation-Setup-x64.exe.sha256`。
+- 安装内文件清单：`SHA256SUMS.txt`（3600 条，清单文件本身不列入）。
+- 品牌图标：源图 `assets\branding\relation-icon-source.jpg`，透明方形 PNG `assets\branding\relation-icon.png`，多尺寸 ICO `assets\branding\relation.ico`（16–256）。Launcher 通过 `ApplicationIcon` 嵌入，安装器通过 `SetupIconFile` 使用，桌面/开始菜单快捷方式通过 `IconFilename` 指向 Launcher，Web 使用 `web\public\favicon.ico` 等。
 - 构建脚本：`installer\build.ps1`；脚本：`installer\Relation.iss`。
 
 ### 安装目录
