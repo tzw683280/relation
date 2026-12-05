@@ -34,9 +34,9 @@ afterEach(() => {
 })
 
 describe('应用路由', () => {
-  it.each(pageCases)('$path 渲染对应主标题', ({ path, heading }) => {
+  it.each(pageCases)('$path 渲染对应主标题', async ({ path, heading }) => {
     renderAt(path)
-    expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: heading }, { timeout: 4000 })).toBeInTheDocument()
   })
 
   it('本机服务未连接时工作台只显示空状态，不展示演示数据', () => {
@@ -51,7 +51,7 @@ describe('应用路由', () => {
     await user.click(screen.getByRole('button', { name: /更多/ }))
     const dialog = screen.getByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: /模型管理/ }))
-    expect(screen.getByRole('heading', { level: 1, name: '模型接入' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: '模型接入' })).toBeInTheDocument()
   })
 
   it('右上角问号打开帮助与隐私面板，并可在三个分类间切换', async () => {

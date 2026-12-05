@@ -32,6 +32,11 @@ public sealed class LauncherPaths
             "Relation");
         var userData = Path.Combine(relationHome, "Launcher");
         var apiDirectory = Path.Combine(root, "api");
+        var webDirectory = Path.Combine(root, "web");
+        var webBuild = Path.Combine(webDirectory, "dist");
+        var webRoot = File.Exists(Path.Combine(webDirectory, "runtime-config.js"))
+            ? webDirectory
+            : webBuild;
 
         return new LauncherPaths
         {
@@ -43,7 +48,7 @@ public sealed class LauncherPaths
             ApiDirectory = apiDirectory,
             ApiScript = Path.Combine(apiDirectory, "dist", "index.js"),
             ApiMigrationsDirectory = Path.Combine(apiDirectory, "migrations"),
-            WebRoot = Path.Combine(root, "web"),
+            WebRoot = webRoot,
             DataDirectory = Path.Combine(relationHome, "data"),
             UserDataDirectory = userData,
             LogDirectory = Path.Combine(userData, "logs"),

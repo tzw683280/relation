@@ -387,7 +387,7 @@ export function ContactDetailPage() {
             <EmptyState
               icon="analysis"
               title="还没有分析报告"
-              description="读取该联系人的全部云端聊天记录并自动生成报告。"
+              description="读取该联系人已导入的全部聊天记录并自动生成报告。"
               action={
                 <Button size="sm" variant="secondary" onClick={() => setReportDialogOpen(true)}>
                   生成关系报告

@@ -38,7 +38,6 @@ export function handleError(err: unknown, c: Context): Response {
   }
   logger.error('unhandled error', {
     message: err instanceof Error ? err.message : String(err),
-    stack: err instanceof Error ? err.stack : undefined,
   })
   return jsonError(c, 500, errorCodes.internal, '服务器内部错误')
 }

@@ -424,7 +424,7 @@ export function DataManagementPanel() {
             <Badge tone="outline">RABK v1</Badge>
           </div>
           <p className="text-[11px] leading-relaxed text-ink-muted">
-            仅覆盖本机 IndexedDB 中保留的旧版本地加密数据；账号云端数据请使用上方「账号数据备份」。
+            仅覆盖本机 IndexedDB 中保留的旧版数据。当前版本的数据请使用上方的「导出加密备份」。
             本机备份使用独立密码整体加密，包含解密后的聊天内容，但永远不包含 API Key。
           </p>
           <div className="rounded-md border border-warn/25 bg-warn-soft/40 px-3 py-2">

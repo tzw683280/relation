@@ -113,6 +113,7 @@ app.get('/health', async (c) => {
       db,
       service: config.localMode ? 'relation-local-api' : 'relation-api',
       localMode: config.localMode,
+      ...(config.localMode ? { pid: process.pid } : {}),
       timestamp: new Date().toISOString(),
     }),
   )

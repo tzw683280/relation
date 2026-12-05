@@ -70,11 +70,11 @@ function installFetch(messages: ReturnType<typeof makeMessages>, options: FetchO
   const batchSizes: number[] = []
   const fetchMock = vi.fn((url: string, init?: RequestInit) => {
     if (url.includes('/api/v1/wechat/messages')) {
-      pageOffsets.push(Number(new URL(url).searchParams.get('offset') ?? 0))
+      const search = new URL(url, 'http://127.0.0.1:47654').searchParams
+      pageOffsets.push(Number(search.get('offset') ?? 0))
       if (options.failPageAt === pageOffsets.length) {
         return Promise.resolve(failure('本地引擎读取失败'))
       }
-      const search = new URL(url).searchParams
       const offset = Number(search.get('offset') ?? 0)
       const limit = Number(search.get('limit') ?? 100)
       return Promise.resolve(

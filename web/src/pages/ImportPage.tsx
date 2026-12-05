@@ -649,7 +649,7 @@ export function ImportPage() {
 
       {/* 导入确认 */}
       <section aria-label="导入确认" className="flex flex-col gap-3">
-        <SectionHeading title="确认导入" description="确认后写入云端。" />
+        <SectionHeading title="确认导入" description="确认后保存到数据库。" />
         <Card className="flex flex-col gap-3 p-4">
           <div className="flex flex-wrap items-center gap-2">
             <Button onClick={() => void handleImport()} disabled={!authenticated || selected.length === 0 || Boolean(runningJob)} leadingIcon="upload">
@@ -669,7 +669,7 @@ export function ImportPage() {
             </p>
           ) : null}
           <p className="text-[11px] leading-relaxed text-ink-muted">
-            导入的聊天记录将保存到你的 Relation 账号，以便跨设备访问。只有在你主动授权 AI
+            导入的聊天记录将保存到当前 Relation 数据空间；本地版换机请使用加密备份恢复。只有在你主动授权 AI
             分析时，相关聊天内容才会发送给你选择的模型供应商。
           </p>
         </Card>
@@ -714,7 +714,7 @@ export function ImportPage() {
                         tone={job.syncedAt ? 'success' : job.syncError ? 'warn' : 'outline'}
                       >
                         {job.syncedAt
-                          ? '云端已同步'
+                          ? '已保存'
                           : job.syncError
                             ? '仅本机 · 待重试'
                             : '待同步'}
@@ -734,7 +734,7 @@ export function ImportPage() {
                       <span>当前批次 <span className="tabular-nums text-ink">{job.batches}</span></span>
                       <span>完成 <span className="tabular-nums text-ink">{ratio}%</span></span>
                       <span>失败 <span className="tabular-nums text-ink">{job.failed}</span></span>
-                      <span>云端总数 <span className="tabular-nums text-ink">{job.cloudTotal ?? '—'}</span></span>
+                      <span>已保存总数 <span className="tabular-nums text-ink">{job.cloudTotal ?? '—'}</span></span>
                     </div>
                     {job.lastError ? (
                       <p className="text-[12px] text-danger">{job.lastError}</p>

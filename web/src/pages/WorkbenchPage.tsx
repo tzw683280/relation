@@ -126,7 +126,7 @@ export function WorkbenchPage() {
       ) : contacts === null ? (
         <Card className="flex items-center gap-3 p-5 text-[13px] text-ink-muted">
           <span className="size-4 animate-spin rounded-full border-2 border-accent/25 border-t-accent" />
-          正在读取云端数据…
+          正在读取数据…
         </Card>
       ) : (
         <>
@@ -141,7 +141,7 @@ export function WorkbenchPage() {
               label="消息总数"
               value={totalMessages.toLocaleString('zh-CN')}
               accent="mist"
-              hint={totalMessages > 0 ? '云端已保存 · 幂等去重' : '导入后统计'}
+              hint={totalMessages > 0 ? '已保存 · 幂等去重' : '导入后统计'}
             />
             <StatTile
               label="分析报告"

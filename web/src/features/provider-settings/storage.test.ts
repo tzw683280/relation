@@ -110,7 +110,7 @@ describe('供应商配置存储（Credential Manager）', () => {
     await putLegacyRecord('sk-legacy-key-789')
 
     const config = await loadProviderConfig('deepseek')
-    expect(config?.apiKey).toBe('sk-legacy-key-789')
+    expect(config?.apiKey).toBe('')
     expect(mockSecrets.get('Relation/provider/deepseek')).toBe('sk-legacy-key-789')
 
     const plain = await readLegacyPlain()

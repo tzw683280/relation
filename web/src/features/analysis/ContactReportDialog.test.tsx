@@ -168,7 +168,7 @@ describe('关系报告弹窗的关闭行为', () => {
 
     renderDialog(onClose)
     await waitFor(() =>
-      expect(screen.getByText('综合生成已取消，报告尚未生成')).toBeInTheDocument(),
+      expect(screen.getByText('任务已暂停，进度已保存')).toBeInTheDocument(),
     )
 
     await user.click(screen.getByRole('button', { name: '点击背景关闭对话框' }))

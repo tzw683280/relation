@@ -2,7 +2,7 @@ import path from 'node:path'
 import process from 'node:process'
 
 import { runMigrations } from './db/migrate.js'
-import { pool } from './db/pool.js'
+import { closeDatabase } from './db/pool.js'
 
 const migrationsDir = path.resolve(process.cwd(), 'migrations')
 
@@ -15,7 +15,7 @@ async function main(): Promise<void> {
       console.log(`[migrate] 已应用 ${applied.length} 个迁移：${applied.join(', ')}`)
     }
   } finally {
-    await pool.end()
+    await closeDatabase()
   }
 }
 

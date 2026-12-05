@@ -1,7 +1,9 @@
-import { mkdir, readdir, unlink, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { mkdir, readdir, rename, unlink } from 'node:fs/promises'
 import path from 'node:path'
 
 import { Hono } from 'hono'
+import type { PoolClient } from 'pg'
 import { z } from 'zod'
 
 import { config } from '../../config.js'
@@ -11,6 +13,7 @@ import { recordAudit, requestIp } from '../../lib/audit.js'
 import { AppError, errorCodes } from '../../lib/errors.js'
 import { ok } from '../../lib/http.js'
 import { logger } from '../../lib/logger.js'
+import { protectSnapshot } from './protect-snapshot.js'
 
 /**
  * 账号云端数据导出与恢复。
@@ -68,7 +71,7 @@ function stripCredentialKeys(value: unknown, depth = 0): unknown {
 /** 只保留最近的若干恢复前快照；删除失败不影响本次恢复。 */
 async function pruneSnapshots(directory: string, keep: number): Promise<void> {
   const names = (await readdir(directory))
-    .filter((name) => /^pre-restore-.*\.tgz$/.test(name))
+    .filter((name) => /^pre-restore-.*\.tgz\.dpapi$/.test(name))
     .sort()
   const stale = names.slice(0, Math.max(0, names.length - keep))
   await Promise.all(stale.map((name) => unlink(path.join(directory, name)).catch(() => undefined)))
@@ -129,16 +132,15 @@ export const backupRoutes = new Hono<AppEnv>()
 backupRoutes.use('*', requireAuth)
 
 /** 导出当前账号的全部业务数据（明文 JSON，由前端用独立密码加密后下载）。 */
-backupRoutes.get('/export', async (c) => {
-  const userId = userIdOf(c)
+async function readBackupTables(client: PoolClient, userId: string) {
   const tables: Record<string, Array<Record<string, unknown>>> = {}
 
   for (const table of USER_TABLES) {
-    const result = await pool.query(`SELECT * FROM ${table} WHERE user_id = $1`, [userId])
+    const result = await client.query(`SELECT * FROM ${table} WHERE user_id = $1`, [userId])
     tables[table] = (result.rows as Array<Record<string, unknown>>).map(withoutUserId)
   }
 
-  const covered = await pool.query(
+  const covered = await client.query(
     `SELECT acm.archive_id, acm.message_id, acm.stage_id, acm.covered_at, acm.status
      FROM archive_covered_messages acm
      JOIN relationship_archives a ON a.id = acm.archive_id
@@ -147,7 +149,7 @@ backupRoutes.get('/export', async (c) => {
   )
   tables.archive_covered_messages = covered.rows as Array<Record<string, unknown>>
 
-  const styleCovered = await pool.query(
+  const styleCovered = await client.query(
     `SELECT scm.style_id, scm.message_id, scm.covered_at
      FROM style_covered_messages scm
      JOIN contact_styles s ON s.id = scm.style_id
@@ -157,7 +159,7 @@ backupRoutes.get('/export', async (c) => {
   tables.style_covered_messages = styleCovered.rows as Array<Record<string, unknown>>
 
   // user_settings 没有 id 列，单独作为一行设置导出；其中不含任何凭据。
-  const settingsResult = await pool.query<{ settings: unknown; updated_at: unknown }>(
+  const settingsResult = await client.query<{ settings: unknown; updated_at: unknown }>(
     'SELECT settings, updated_at FROM user_settings WHERE user_id = $1',
     [userId],
   )
@@ -165,6 +167,24 @@ backupRoutes.get('/export', async (c) => {
     settings: stripCredentialKeys(row.settings ?? {}),
     updated_at: row.updated_at,
   }))
+  return tables
+}
+
+backupRoutes.get('/export', async (c) => {
+  const userId = userIdOf(c)
+  const client = await pool.connect()
+  let tables: Awaited<ReturnType<typeof readBackupTables>>
+  try {
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY')
+    tables = await readBackupTables(client, userId)
+    await client.query('COMMIT')
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined)
+    throw error
+  } finally {
+    client.release()
+  }
+  c.header('Cache-Control', 'no-store')
 
   const totalExportRows = Object.values(tables).reduce((sum, rows) => sum + rows.length, 0)
   await recordAudit({
@@ -210,27 +230,28 @@ backupRoutes.post('/restore', async (c) => {
   // 快照放在数据库目录之外（%LOCALAPPDATA%\Relation\backups），
   // 避免 dumpDataDir 把历史快照再次打包导致体积递归膨胀；不包含 API Key。
   let snapshotPath: string | null = null
-  if (localDatabase) {
-    try {
-      const backupDir = path.join(path.dirname(config.dataDir), 'backups')
-      await mkdir(backupDir, { recursive: true })
-      const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-      snapshotPath = path.join(backupDir, `pre-restore-${stamp}.tgz`)
-      await writeFile(snapshotPath, await localDatabase.dump())
-      await pruneSnapshots(backupDir, MAX_RESTORE_SNAPSHOTS)
-    } catch (error) {
-      logger.warn('pre_restore_snapshot_failed', {
-        message: error instanceof Error ? error.message : String(error),
-      })
-      snapshotPath = null
-    }
-  }
-
   const restored: Record<string, number> = {}
   const client = await pool.connect()
   let settled = false
   try {
     await client.query('BEGIN')
+
+    if (localDatabase) {
+      const backupDir = path.join(path.dirname(config.dataDir), 'backups')
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+      snapshotPath = path.join(backupDir, `pre-restore-${stamp}-${randomUUID()}.tgz.dpapi`)
+      const temporaryPath = `${snapshotPath}.part`
+      try {
+        await mkdir(backupDir, { recursive: true })
+        await protectSnapshot(await localDatabase.dump(), temporaryPath)
+        await rename(temporaryPath, snapshotPath)
+      } catch {
+        await unlink(temporaryPath).catch(() => undefined)
+        logger.warn('pre_restore_snapshot_failed')
+        throw new AppError(errorCodes.internal, '无法创建加密保护快照，已取消恢复，现有数据未修改', 500)
+      }
+      await pruneSnapshots(backupDir, MAX_RESTORE_SNAPSHOTS).catch(() => undefined)
+    }
 
     for (const table of USER_TABLES) {
       const rows = body.tables[table]

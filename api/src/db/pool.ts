@@ -2,6 +2,7 @@ import pg from 'pg'
 
 import { config } from '../config.js'
 import { LocalDatabase } from './local.js'
+import { lockDatabaseDirectory } from './directory-lock.js'
 
 /**
  * 数据库入口。
@@ -12,6 +13,7 @@ import { LocalDatabase } from './local.js'
  *
  * 两种实现都暴露 pg.Pool 的 query/connect/end 接口，现有业务代码无需改写。
  */
+const releaseDirectory = config.localMode ? await lockDatabaseDirectory(config.dataDir) : null
 const localDatabase = config.localMode ? new LocalDatabase(config.dataDir) : null
 
 const pgPool = localDatabase
@@ -27,6 +29,11 @@ export const pool = (localDatabase ?? pgPool) as unknown as pg.Pool
 
 /** 仅本地模式存在；用于恢复前快照等本地能力。 */
 export { localDatabase }
+
+export async function closeDatabase(): Promise<void> {
+  await pool.end()
+  await releaseDirectory?.()
+}
 
 export async function query<T extends pg.QueryResultRow = pg.QueryResultRow>(
   text: string,

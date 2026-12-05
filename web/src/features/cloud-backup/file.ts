@@ -79,7 +79,7 @@ function summarize(data: CloudBackupData, createdAt: number): CloudBackupPreview
     totalRecords += rows.length
   }
   const contacts = (data.tables.contacts ?? []).map((row) => ({
-    id: String(row.id ?? ''),
+    id: typeof row.id === 'string' ? row.id : '',
     name:
       typeof row.display_name === 'string' && row.display_name.trim()
         ? row.display_name

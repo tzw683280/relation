@@ -34,7 +34,8 @@ function renderModels() {
 
 async function openProviderDialog(index = 0) {
   const user = userEvent.setup()
-  await user.click(screen.getAllByRole('button', { name: '配置模型' })[index] as HTMLElement)
+  const buttons = await screen.findAllByRole('button', { name: '配置模型' }, { timeout: 4000 })
+  await user.click(buttons[index] as HTMLElement)
   return within(await screen.findByRole('dialog'))
 }
 

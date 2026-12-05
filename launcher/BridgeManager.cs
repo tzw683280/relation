@@ -43,7 +43,8 @@ public sealed class BridgeManager : IAsyncDisposable
         var cloudApiUri = CloudApiUri
             ?? throw new InvalidOperationException("未设置本机 API 地址。");
 
-        var (port, reuse) = await FindPortAsync(cancellationToken);
+        var apiOrigin = cloudApiUri.GetLeftPart(UriPartial.Authority);
+        var (port, reuse) = await FindPortAsync(apiOrigin, cancellationToken);
         Port = port;
         ReusedExisting = reuse;
 
@@ -103,17 +104,17 @@ public sealed class BridgeManager : IAsyncDisposable
         }
 
         LauncherLog.Info($"已启动 Bridge：127.0.0.1:{port}");
-        await WaitForHealthAsync(port, cancellationToken);
+        await WaitForHealthAsync(port, apiOrigin, cancellationToken);
     }
 
-    private async Task<(int Port, bool Reuse)> FindPortAsync(CancellationToken cancellationToken)
+    private async Task<(int Port, bool Reuse)> FindPortAsync(string apiOrigin, CancellationToken cancellationToken)
     {
         for (var port = _config.EnginePort; port < _config.EnginePort + 20; port++)
         {
             if (await IsPortOpenAsync(port, cancellationToken))
             {
                 var health = await ProbeHealthAsync(port, cancellationToken);
-                if (health?.IsRelationEngine == true)
+                if (health?.Matches(apiOrigin) == true)
                 {
                     return (port, true);
                 }
@@ -128,7 +129,7 @@ public sealed class BridgeManager : IAsyncDisposable
             $"从 {_config.EnginePort} 开始的 20 个端口均被占用，无法启动本机助手。");
     }
 
-    private async Task WaitForHealthAsync(int port, CancellationToken cancellationToken)
+    private async Task WaitForHealthAsync(int port, string apiOrigin, CancellationToken cancellationToken)
     {
         var deadline = DateTime.UtcNow.AddSeconds(20);
         while (DateTime.UtcNow < deadline)
@@ -141,7 +142,7 @@ public sealed class BridgeManager : IAsyncDisposable
             }
 
             var health = await ProbeHealthAsync(port, cancellationToken);
-            if (health?.IsRelationEngine == true)
+            if (health?.Matches(apiOrigin) == true && health.Pid == _process?.Id)
             {
                 LauncherLog.Info($"Bridge 健康检查通过：version={health.Version}");
                 return;
@@ -171,7 +172,9 @@ public sealed class BridgeManager : IAsyncDisposable
             var version = data.TryGetProperty("version", out var versionValue)
                 ? versionValue.GetString()
                 : null;
-            return new EngineHealth(engine, version);
+            var apiOrigin = data.TryGetProperty("apiOrigin", out var originValue) ? originValue.GetString() : null;
+            var pid = data.TryGetProperty("pid", out var pidValue) ? pidValue.GetInt32() : 0;
+            return new EngineHealth(engine, version, apiOrigin, pid);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -268,9 +271,10 @@ public sealed class BridgeManager : IAsyncDisposable
         await StopAsync();
     }
 
-    private sealed record EngineHealth(string? Engine, string? Version)
+    private sealed record EngineHealth(string? Engine, string? Version, string? ApiOrigin, int Pid)
     {
-        public bool IsRelationEngine =>
-            string.Equals(Engine, "relation-wechat-engine", StringComparison.Ordinal);
+        public bool Matches(string apiOrigin) =>
+            string.Equals(Engine, "relation-wechat-engine", StringComparison.Ordinal) &&
+            string.Equals(ApiOrigin, apiOrigin, StringComparison.Ordinal);
     }
 }

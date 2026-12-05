@@ -60,6 +60,7 @@ public sealed class ApiManager : IAsyncDisposable
             WorkingDirectory = _paths.ApiDirectory,
             UseShellExecute = false,
             CreateNoWindow = true,
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8,
@@ -70,6 +71,7 @@ public sealed class ApiManager : IAsyncDisposable
         env["NODE_ENV"] = "production";
         env["PORT"] = port.ToString(CultureInfo.InvariantCulture);
         env["RELATION_LOCAL_MODE"] = "true";
+        env["RELATION_SHUTDOWN_ON_STDIN_END"] = "true";
         env["RELATION_DATA_DIR"] = _paths.DataDirectory;
         env["RELATION_WEB_ROOT"] = _paths.WebRoot;
         env["RELATION_LOCAL_API_TOKEN"] = LocalToken;
@@ -122,10 +124,9 @@ public sealed class ApiManager : IAsyncDisposable
             }
 
             var health = await ProbeHealthAsync(port, cancellationToken);
-            LauncherLog.Info(
-                health?.IsRelationLocalApi == true
-                    ? $"检测到已运行的本机 Relation API（127.0.0.1:{port}），改用新端口启动独立实例。"
-                    : $"端口 {port} 已被其他程序占用，继续查找。");
+            if (health?.IsRelationLocalApi == true)
+                throw new InvalidOperationException($"本机 Relation API 已在端口 {port} 运行。请先退出已有服务，以免同时打开同一数据目录。");
+            LauncherLog.Info($"端口 {port} 已被其他程序占用，继续查找。");
         }
 
         throw new InvalidOperationException(
@@ -145,7 +146,7 @@ public sealed class ApiManager : IAsyncDisposable
             }
 
             var health = await ProbeHealthAsync(Port, cancellationToken);
-            if (health?.IsRelationLocalApi == true)
+            if (health?.IsRelationLocalApi == true && health.DatabaseReady && health.Pid == _process?.Id)
             {
                 LauncherLog.Info($"本机 API 健康检查通过：127.0.0.1:{Port}");
                 return;
@@ -174,7 +175,9 @@ public sealed class ApiManager : IAsyncDisposable
                 : null;
             var localMode = data.TryGetProperty("localMode", out var modeValue) &&
                             modeValue.ValueKind == JsonValueKind.True;
-            return new ApiHealth(service, localMode);
+            var databaseReady = data.TryGetProperty("db", out var dbValue) && dbValue.GetString() == "up";
+            var pid = data.TryGetProperty("pid", out var pidValue) ? pidValue.GetInt32() : 0;
+            return new ApiHealth(service, localMode, databaseReady, pid);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -216,14 +219,14 @@ public sealed class ApiManager : IAsyncDisposable
         {
             if (!_process.HasExited)
             {
-                _process.CloseMainWindow();
+                _process.StandardInput.Close();
                 try
                 {
-                    await _process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3));
+                    await _process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
                 }
                 catch (TimeoutException)
                 {
-                    // Node 没有可见窗口，继续强制终止自己的进程树。
+                    // 数据库收尾超时，终止自己启动的进程树。
                 }
             }
         }
@@ -271,7 +274,7 @@ public sealed class ApiManager : IAsyncDisposable
         await StopAsync();
     }
 
-    private sealed record ApiHealth(string? Service, bool LocalMode)
+    private sealed record ApiHealth(string? Service, bool LocalMode, bool DatabaseReady, int Pid)
     {
         public bool IsRelationLocalApi =>
             string.Equals(Service, "relation-local-api", StringComparison.Ordinal) && LocalMode;

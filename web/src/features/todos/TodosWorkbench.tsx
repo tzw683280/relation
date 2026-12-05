@@ -58,6 +58,7 @@ const statusTone: Record<TodoStatus, 'accent' | 'success' | 'warn'> = {
 
 interface TodoCardProps {
   todo: Todo
+  now: number
   busy: boolean
   onEdit: (todo: Todo) => void
   onStatus: (todo: Todo, status: TodoStatus) => void
@@ -65,10 +66,10 @@ interface TodoCardProps {
   onEvidence: (todo: Todo) => void
 }
 
-function TodoCard({ todo, busy, onEdit, onStatus, onDelete, onEvidence }: TodoCardProps) {
+function TodoCard({ todo, now, busy, onEdit, onStatus, onDelete, onEvidence }: TodoCardProps) {
   const dueTimestamp = todo.dueAt ? new Date(todo.dueAt).getTime() : null
   const overdue =
-    todo.status === 'pending' && dueTimestamp !== null && dueTimestamp < Date.now()
+    todo.status === 'pending' && dueTimestamp !== null && dueTimestamp < now
   return (
     <Card className="p-4">
       <div className="flex flex-col gap-2">
@@ -156,6 +157,7 @@ function TodoCard({ todo, busy, onEdit, onStatus, onDelete, onEvidence }: TodoCa
 
 export function TodosWorkbench() {
   const authenticated = useAuthStore((state) => state.status === 'authenticated')
+  const [now, setNow] = useState(Date.now)
   const [tab, setTab] = useState<TabValue>('overview')
   const [todos, setTodos] = useState<Todo[]>([])
   const [candidates, setCandidates] = useState<ScanCandidate[]>([])
@@ -200,8 +202,14 @@ export function TodosWorkbench() {
   }, [authenticated])
 
   useEffect(() => {
-    void load()
+    const task = setTimeout(() => void load(), 0)
+    return () => clearTimeout(task)
   }, [load])
+
+  useEffect(() => {
+    const task = setInterval(() => setNow(Date.now()), 60_000)
+    return () => clearInterval(task)
+  }, [])
 
   const completedCount = useMemo(
     () => todos.filter((todo) => todo.status === 'completed').length,
@@ -219,7 +227,6 @@ export function TodosWorkbench() {
   }, [todos])
 
   const visibleTodos = useMemo(() => {
-    const now = Date.now()
     return todos.filter((todo) => {
       if (tab === 'completed' && todo.status !== 'completed') return false
       if (tab === 'shelved' && todo.status !== 'shelved') return false
@@ -237,7 +244,7 @@ export function TodosWorkbench() {
       if (contactFilter && todo.contactId !== contactFilter) return false
       return true
     })
-  }, [todos, tab, filter, category, contactFilter])
+  }, [todos, tab, filter, category, contactFilter, now])
 
   const runAction = async (action: () => Promise<void>, successMessage?: string) => {
     setBusy(true)
@@ -442,6 +449,7 @@ export function TodosWorkbench() {
                 <div className="flex flex-col gap-3">
                   {visibleTodos.map((todo) => (
                     <TodoCard
+                      now={now}
                       key={todo.id}
                       todo={todo}
                       busy={busy}

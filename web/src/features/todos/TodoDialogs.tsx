@@ -50,33 +50,24 @@ export interface TodoFormDialogProps {
 }
 
 /** 新建/编辑待办与修改候选内容共用的表单。 */
-export function TodoFormDialog({
-  open,
+export function TodoFormDialog({ open, ...props }: TodoFormDialogProps) {
+  return open ? <OpenTodoForm {...props} /> : null
+}
+
+function OpenTodoForm({
   onClose,
   title,
   submitLabel,
   initial,
   busy,
   onSubmit,
-}: TodoFormDialogProps) {
-  const [titleValue, setTitleValue] = useState('')
-  const [description, setDescription] = useState('')
-  const [dueLocal, setDueLocal] = useState('')
-  const [category, setCategory] = useState<TodoCategory>('other')
-  const [note, setNote] = useState('')
+}: Omit<TodoFormDialogProps, 'open'>) {
+  const [titleValue, setTitleValue] = useState(initial?.title ?? '')
+  const [description, setDescription] = useState(initial?.description ?? '')
+  const [dueLocal, setDueLocal] = useState(() => toLocalInput(initial?.dueAt ?? null))
+  const [category, setCategory] = useState<TodoCategory>(initial?.category ?? 'other')
+  const [note, setNote] = useState(initial?.note ?? '')
   const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (!open) return
-    setTitleValue(initial?.title ?? '')
-    setDescription(initial?.description ?? '')
-    setDueLocal(toLocalInput(initial?.dueAt ?? null))
-    setCategory(initial?.category ?? 'other')
-    setNote(initial?.note ?? '')
-    setError(null)
-    // 只在对话框打开时初始化，避免父组件重渲染重置用户正在输入的内容。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open])
 
   const handleSubmit = () => {
     const trimmed = titleValue.trim()
@@ -105,7 +96,7 @@ export function TodoFormDialog({
 
   return (
     <Dialog
-      open={open}
+      open
       onClose={onClose}
       title={title}
       size="md"
@@ -177,19 +168,18 @@ export interface EvidenceDialogProps {
 }
 
 /** 聊天证据：只展示真实消息原文，缺失消息明确标注。 */
-export function EvidenceDialog({ open, onClose, ids, title = '原始聊天证据' }: EvidenceDialogProps) {
+export function EvidenceDialog({ open, ...props }: EvidenceDialogProps) {
+  return open ? <OpenEvidenceDialog key={JSON.stringify(props.ids)} {...props} /> : null
+}
+
+function OpenEvidenceDialog({ onClose, ids, title = '原始聊天证据' }: Omit<EvidenceDialogProps, 'open'>) {
   const [items, setItems] = useState<CloudMessage[]>([])
   const [missing, setMissing] = useState<string[]>([])
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!open) return
     let cancelled = false
-    setLoading(true)
-    setError(null)
-    setItems([])
-    setMissing([])
     void (async () => {
       try {
         const token = requireToken()
@@ -207,10 +197,10 @@ export function EvidenceDialog({ open, onClose, ids, title = '原始聊天证据
     return () => {
       cancelled = true
     }
-  }, [open, ids])
+  }, [ids])
 
   return (
-    <Dialog open={open} onClose={onClose} title={title} size="lg">
+    <Dialog open onClose={onClose} title={title} size="lg">
       {loading ? (
         <div className="flex items-center gap-2 py-6 text-sm text-ink-muted">
           <Spinner /> 正在读取原始消息…

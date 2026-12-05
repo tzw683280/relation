@@ -7,6 +7,7 @@ import { serve } from '@hono/node-server'
 import { app } from './app.js'
 import { config } from './config.js'
 import { runMigrations } from './db/migrate.js'
+import { closeDatabase } from './db/pool.js'
 import { ensureLocalUser } from './lib/local-user.js'
 import { logger } from './lib/logger.js'
 
@@ -37,7 +38,7 @@ async function main(): Promise<void> {
     await bootstrapLocal()
   }
 
-  serve(
+  const server = serve(
     {
       fetch: app.fetch,
       port: config.port,
@@ -49,6 +50,23 @@ async function main(): Promise<void> {
       console.log(`Relation API listening on http://localhost:${info.port}`)
     },
   )
+  let stopping = false
+  const stop = () => {
+    if (stopping) return
+    stopping = true
+    server.close((error) => {
+      void closeDatabase().catch(() => { process.exitCode = 1 }).finally(() => {
+        if (error) process.exitCode = 1
+        process.stdin.pause()
+      })
+    })
+  }
+  process.once('SIGINT', stop)
+  process.once('SIGTERM', stop)
+  if (process.env.RELATION_SHUTDOWN_ON_STDIN_END === 'true') {
+    process.stdin.once('end', stop)
+    process.stdin.resume()
+  }
 }
 
 main().catch((error) => {
@@ -58,4 +76,5 @@ main().catch((error) => {
   })
   console.error('[startup] Relation API 启动失败：', error instanceof Error ? error.message : error)
   process.exitCode = 1
+  void closeDatabase().catch(() => undefined)
 })

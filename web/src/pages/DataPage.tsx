@@ -28,8 +28,13 @@ export function DataPage() {
         <ThemeSwitcher size="md" showLabels />
       </Card>
       <CloudBackupPanel />
-      <LocalMigrationPanel />
-      <DataManagementPanel />
+      <details className="rounded-xl border border-line p-4">
+        <summary className="cursor-pointer text-sm font-semibold text-ink">旧版本数据迁移与备份</summary>
+        <div className="mt-4 flex flex-col gap-5">
+          <LocalMigrationPanel />
+          <DataManagementPanel />
+        </div>
+      </details>
     </div>
   )
 }

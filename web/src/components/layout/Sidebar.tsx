@@ -10,7 +10,7 @@ import { Icon } from '@/components/ui/Icon'
 
 const storageCopy = {
   loading: { label: '本地存储初始化中', tone: 'outline' as const },
-  ready: { label: '本地加密存储', tone: 'success' as const },
+  ready: { label: '本地存储已就绪', tone: 'success' as const },
   error: { label: '本地存储不可用', tone: 'warn' as const },
 }
 

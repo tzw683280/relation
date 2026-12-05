@@ -46,6 +46,7 @@ function currentRequestId(): string {
 /** 事务闸门：同一时刻只允许一个逻辑请求持有事务。 */
 class TransactionGate {
   private owner: string | null = null
+  private depth = 0
   private waiters: Array<() => void> = []
 
   async acquire(id: string): Promise<void> {
@@ -53,20 +54,18 @@ class TransactionGate {
       await new Promise<void>((resolve) => this.waiters.push(resolve))
     }
     this.owner = id
+    this.depth += 1
   }
 
   release(): void {
+    this.depth -= 1
+    if (this.depth > 0) return
     this.owner = null
     const waiters = this.waiters
     this.waiters = []
     for (const wake of waiters) wake()
   }
 
-  async waitIfBlocked(id: string): Promise<void> {
-    while (this.owner !== null && this.owner !== id) {
-      await new Promise<void>((resolve) => this.waiters.push(resolve))
-    }
-  }
 }
 
 function isBegin(text: string): boolean {
@@ -132,8 +131,12 @@ export class LocalDatabase {
     params?: readonly unknown[],
   ): Promise<LocalQueryResult<T>> {
     const id = currentRequestId()
-    await this.gate.waitIfBlocked(id)
-    return this.exec<T>(text, params)
+    await this.gate.acquire(id)
+    try {
+      return await this.exec<T>(text, params)
+    } finally {
+      this.gate.release()
+    }
   }
 
   /** 获取事务客户端；BEGIN 时获取闸门，COMMIT/ROLLBACK 时释放。 */
@@ -200,6 +203,7 @@ export class LocalClient {
       await this.gate.acquire(this.ownerId)
       this.inTransaction = true
     }
+    if (!this.inTransaction) return this.database.query<T>(text, params)
 
     const result = await this.database.execUnlocked<T>(text, params)
 

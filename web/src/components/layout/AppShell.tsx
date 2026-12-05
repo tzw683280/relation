@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { Outlet } from 'react-router-dom'
+import { Suspense } from 'react'
 
 import { MobileNav } from '@/components/layout/MobileNav'
 import { Sidebar } from '@/components/layout/Sidebar'
@@ -58,7 +59,9 @@ export function AppShell() {
           className="flex-1 px-4 pt-6 pb-24 focus:outline-none sm:px-6 lg:px-10 lg:pt-8 lg:pb-12"
         >
           <div className="mx-auto flex w-full max-w-6xl flex-col gap-7">
-            <Outlet />
+            <Suspense fallback={<p role="status" className="text-sm text-ink-muted">正在加载页面…</p>}>
+              <Outlet />
+            </Suspense>
           </div>
         </main>
       </div>

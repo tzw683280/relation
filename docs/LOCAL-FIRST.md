@@ -21,14 +21,15 @@ Relation.Launcher.exe
 
 - 前端不再使用 `localhost:5173` 或任何公网地址；生产构建由本机 API 提供。
 - API 与 Bridge 均只监听回环地址。
-- Launcher 端口冲突时自动向后查找，前端通过注入的地址获得实际 Bridge 端口。
+- 若已有 Relation API，Launcher 提示先退出原服务。其他端口冲突会向后查找；Bridge 仅在目标 API 地址匹配时复用，前端通过注入的地址获得实际端口。
+- API 在打开 PGlite 前锁定数据目录。Launcher 退出时先等待 API 停止接收请求并关闭数据库。
 
 ## 2. 数据位置
 
 | 内容 | 位置 | 说明 |
 | --- | --- | --- |
 | 业务数据库 | `%LOCALAPPDATA%\Relation\data` | PGlite（嵌入式 PostgreSQL）数据目录 |
-| 恢复前快照 | `%LOCALAPPDATA%\Relation\backups` | 每次恢复前自动生成的数据库 gzip 快照，保留最近 5 份 |
+| 恢复前快照 | `%LOCALAPPDATA%\Relation\backups` | Windows DPAPI 加密的 `.tgz.dpapi` 快照，仅供当前 Windows 用户在本机回退，保留最近 5 份新格式快照 |
 | Launcher 日志 | `%LOCALAPPDATA%\Relation\Launcher\logs` | 不含聊天正文、令牌或 API Key |
 | WebView2 数据 | `%LOCALAPPDATA%\Relation\Launcher\WebView2` | 登录令牌会自动重新注入 |
 | API Key | Windows Credential Manager | 不进入数据库、备份或日志 |
@@ -61,7 +62,7 @@ Relation.Launcher.exe
 恢复语义：
 
 1. 浏览器内解密并预览（记录数、联系人、创建时间、schema 版本）。
-2. 服务端在写入前把本机数据库快照写入 `%LOCALAPPDATA%\Relation\backups`（不在数据库目录内，保留最近 5 份）。
+2. 本机 API 在写入前创建 DPAPI 加密快照，失败则停止恢复。旧 `.tgz` 快照仍保留原样；跨设备请使用 RCBK 文件。
 3. 单事务合并写入：同 ID 以备份为准，现有但备份中不存在的记录保留；失败整体回滚。
 4. 恢复后返回联系人/会话/消息/报告/档案/待办数量，用于人工核对。
 5. 本机账号 ID 在所有设备一致，因此同版本备份可直接跨设备恢复。

@@ -352,7 +352,7 @@ async function callCloud(pathname, { method = 'POST', token, body, baseUrl = DEF
       signal: AbortSignal.timeout(15_000),
     })
   } catch {
-    throw bridgeError('CLOUD_UNREACHABLE', '无法连接 Relation 云端，请检查网络后重试', 503)
+    throw bridgeError('CLOUD_UNREACHABLE', '无法连接 Relation 服务，请检查本机助手的 API 地址后重试', 503)
   }
 
   const payload = await response.json().catch(() => null)
@@ -456,6 +456,7 @@ const server = createServer(async (req, res) => {
           status: 'ok',
           engine: 'relation-wechat-engine',
           version: ENGINE_VERSION,
+          apiOrigin: CLOUD_API_ORIGIN,
           pid: process.pid,
           loopbackOnly: true,
         },

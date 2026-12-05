@@ -78,12 +78,12 @@ export function LocalMigrationPanel() {
           <Icon name="upload" size={16} className="text-accent" />
           旧设备历史数据迁移
         </span>
-        <Badge tone="outline">本机旧加密库 → 云端</Badge>
+        <Badge tone="outline">旧加密库 → 当前数据空间</Badge>
         <Badge tone="success">不删除本机数据</Badge>
       </div>
       <p className="max-w-3xl text-[12px] leading-relaxed text-ink-muted text-pretty">
-        扫描本机 IndexedDB 中旧版本地加密数据（联系人、会话、聊天记录、历史报告），解密后写入云端。
-        云端使用稳定外部键去重，可重复执行；无法解密或缺少时间的记录会如实计入「未迁移」，本机原记录不会被删除。
+        扫描本机 IndexedDB 中旧版本的联系人、会话、聊天记录与报告，解密后写入当前数据空间。
+        重复记录会去重，无法解密或缺少时间的记录会计入「未迁移」。本机原记录会保留。
       </p>
 
       {snapshot ? (
@@ -169,7 +169,7 @@ export function LocalMigrationPanel() {
           onClick={() => void handleMigrate()}
           disabled={running || !snapshot || !snapshot.vaultReady || !hasData}
         >
-          {running ? '正在迁移…' : '迁移到云端'}
+          {running ? '正在迁移…' : '迁移到当前数据空间'}
         </Button>
       </div>
     </Card>

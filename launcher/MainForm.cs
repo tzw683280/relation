@@ -89,7 +89,7 @@ public sealed class MainForm : Form
             var token = _api.LocalToken.Replace("'", string.Empty);
             var engineUrl = $"http://127.0.0.1:{_bridge.Port}";
             await _webView.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
-                $"try{{localStorage.setItem('relation.auth.token','{token}');window.__RELATION_ENGINE_URL__='{engineUrl}';}}catch(e){{}}");
+                $"try{{if(window.top===window&&location.origin==='{_api.Origin}'){{localStorage.setItem('relation.auth.token','{token}');window.__RELATION_ENGINE_URL__='{engineUrl}';}}}}catch(e){{}}");
 
             _status.Text = _bridge.ReusedExisting
                 ? $"本机服务已就绪（127.0.0.1:{_api.Port}，微信助手 127.0.0.1:{_bridge.Port}）"
@@ -100,7 +100,6 @@ public sealed class MainForm : Form
         catch (WebView2RuntimeNotFoundException)
         {
             ShowWebView2Missing();
-            _allowClose = true;
             Close();
         }
         catch (Exception exception)
@@ -111,7 +110,6 @@ public sealed class MainForm : Form
                 "Relation",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);
-            _allowClose = true;
             Close();
         }
     }

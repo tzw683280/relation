@@ -355,6 +355,7 @@ export function ScanPanel({ onCandidatesChanged, onGoConfirm }: ScanPanelProps) 
               >
                 <input
                   type="checkbox"
+                  aria-label={target.name}
                   className="mt-0.5 size-4 shrink-0"
                   checked={selected.has(target.conversationId)}
                   onChange={() => toggleTarget(target.conversationId)}
