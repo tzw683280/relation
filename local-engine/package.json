@@ -1,7 +1,7 @@
 {
   "name": "relation-local-engine",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "module",
   "description": "Relation 本地微信读取引擎桥（Moect wx4，GPL-3.0）",
   "scripts": {

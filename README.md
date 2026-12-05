@@ -161,7 +161,7 @@ powershell -ExecutionPolicy Bypass -File scripts\uninstall-autostart.ps1
 - `Relation-Setup-x64.exe`
 - `Relation-Setup-x64.exe.sha256`
 
-当前版本：`v0.1.1`。安装包大小、SHA-256 与更新说明见 [RELEASE_NOTES.md](RELEASE_NOTES.md)。
+当前版本：`v0.1.2`。安装包大小、SHA-256 与更新说明见 [RELEASE_NOTES.md](RELEASE_NOTES.md)。
 
 ```powershell
 # 下载后校验完整性与版本

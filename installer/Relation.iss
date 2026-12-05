@@ -10,7 +10,7 @@
 ;   * WebView2 缺失时只调用微软官方引导程序。
 
 #define AppName "Relation"
-#define AppVersion "0.1.1"
+#define AppVersion "0.1.2"
 #define AppPublisher "Relation"
 #define AppExeName "Relation.Launcher.exe"
 #define StagingDir "..\dist\staging"
