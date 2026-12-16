@@ -463,7 +463,10 @@ export function ProviderConfigCard({ provider }: ProviderConfigCardProps) {
               onChange={(event) => setSearch(event.target.value)}
             />
 
-            <div className="max-h-64 overflow-y-auto rounded-md border border-line">
+            <div
+              data-slot="scroll"
+              className="max-h-64 overflow-y-auto rounded-md border border-line"
+            >
               {filtered.length === 0 ? (
                 <p className="px-3 py-6 text-center text-sm text-ink-muted">没有匹配的模型</p>
               ) : (
@@ -475,7 +478,7 @@ export function ProviderConfigCard({ provider }: ProviderConfigCardProps) {
                       <li key={model.modelId} className="flex items-start gap-3 px-3 py-2.5">
                         <input
                           type="checkbox"
-                          className="mt-1"
+                          className="mt-1 accent-accent"
                           aria-label={`选择模型 ${model.displayName}`}
                           checked={checked}
                           onChange={(event) => toggleModel(model.modelId, event.target.checked)}
@@ -504,7 +507,7 @@ export function ProviderConfigCard({ provider }: ProviderConfigCardProps) {
                               type="button"
                               disabled={!summary || !user || checkingModel !== null}
                               onClick={() => setCheckTarget(model.modelId)}
-                              className="text-[11px] text-accent hover:underline disabled:text-ink-muted disabled:no-underline"
+                              className="text-[11px] text-accent transition-colors hover:text-accent-hover disabled:text-ink-muted disabled:no-underline"
                             >
                               {checkingModel === model.modelId ? '测试中…' : '测试当前账号'}
                             </button>
@@ -513,6 +516,7 @@ export function ProviderConfigCard({ provider }: ProviderConfigCardProps) {
                         <label className="flex shrink-0 items-center gap-1 text-xs text-ink-muted">
                           <input
                             type="radio"
+                            className="accent-accent"
                             name={`default-model-${provider.id}`}
                             aria-label={`设为默认 ${model.displayName}`}
                             checked={defaultModel === model.modelId}
@@ -534,7 +538,7 @@ export function ProviderConfigCard({ provider }: ProviderConfigCardProps) {
                 <ul className="mt-1 flex flex-col gap-1">
                   {visionModels.map((model) => (
                     <li key={model.modelId} className="flex items-center gap-2 text-xs text-ink-muted">
-                      <Badge tone="warn">视觉</Badge>
+                      <Badge tone="neutral">视觉</Badge>
                       <span className="font-mono">{model.modelId}</span>
                     </li>
                   ))}

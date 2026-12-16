@@ -1,11 +1,13 @@
 import {
+  getCloudConversation,
   listCloudMessages,
   uploadMessages,
   upsertContact,
   upsertConversation,
 } from './cloud'
-import { fetchWechatMessages, toNormalizedMessage } from './wechat'
+import { fetchWechatMessages, listWechatSessions, toNormalizedMessage } from './wechat'
 import { isJobActive, markJobActive, useImportJobStore, consumeImportIntent, type ImportJob } from './import-jobs'
+import { AppError, errorCodes } from '@/lib/errors'
 
 /**
  * 单批读取与保存上限。
@@ -32,6 +34,25 @@ function messageOf(error: unknown): string {
  * - 已存在的消息由云端 externalId 幂等去重，计入重复跳过；
  * - 全部读完后再核对读取数、保存数与云端数量，不一致时标记为 incomplete。
  */
+/**
+ * 校验任务里持久化的会话 ID 仍然有效。
+ *
+ * conversationId 是数据库内部 ID，任务记录却会保存在本机并同步到云端：
+ * 数据目录更换、会话被删除或数据库重建后，ID 会指向已经不存在的会话。
+ * 只有 404 视为「已失效」，其它错误（网络/服务异常）继续抛出，避免把临时故障当成数据丢失。
+ */
+async function conversationStillExists(token: string, job: ImportJob): Promise<boolean> {
+  try {
+    const saved = await getCloudConversation(token, job.conversationId!)
+    if (saved.externalId !== job.sessionId || (job.contactId && job.contactId !== saved.contactId) ||
+        saved.kind !== (job.kind === 'group' ? 'group' : 'direct')) throw new Error('原任务与本机会话不匹配，已暂停导入。')
+    return true
+  } catch (error) {
+    if (error instanceof AppError && error.code === errorCodes.notFound) return false
+    throw error
+  }
+}
+
 export async function runImportJob(token: string, jobId: string): Promise<ImportJob> {
   if (isJobActive(jobId)) return currentJob(jobId)
 
@@ -59,11 +80,40 @@ export async function runImportJob(token: string, jobId: string): Promise<Import
 
   try {
     let job = currentJob(jobId)
+
+    // 已记录的会话 ID 失效（数据源更换 / 会话被删除）时，旧进度对新会话没有意义：
+    // 清空进度并以 sessionId 重新绑定，本次从头导入，已存在的消息仍按 externalId 去重。
+    if (job.conversationId && !(await conversationStillExists(token, job))) {
+      patch({
+        conversationId: null,
+        contactId: null,
+        offset: 0,
+        total: 0,
+        read: 0,
+        saved: 0,
+        duplicates: 0,
+        batches: 0,
+        cloudTotal: null,
+        lastError: null,
+      })
+      job = currentJob(jobId)
+    }
+
     if (!job.conversationId) {
+      let avatarUrl = job.avatarUrl
+      if (!avatarUrl) {
+        // 从云端或旧任务恢复的批次不带头像；复用本机助手已有的会话头像映射补全。
+        try {
+          const sessions = await listWechatSessions(token)
+          avatarUrl = sessions.find((item) => item.username === job.sessionId)?.avatarUrl ?? null
+        } catch {
+          // 助手不可用时保持无头像，稍后由联系人头像补全统一处理。
+        }
+      }
       const contactId = await upsertContact(token, {
         externalId: job.sessionId,
         displayName: job.displayName,
-        avatarUrl: job.avatarUrl,
+        avatarUrl,
       })
       const conversationId = await upsertConversation(
         token,
@@ -94,12 +144,14 @@ export async function runImportJob(token: string, jobId: string): Promise<Import
         offset,
       })
       // 每批响应都带该会话符合筛选条件的消息总数，用它作为本次任务的总量基准。
+      if (page.isGroup !== (job.kind === 'group')) throw new Error('微信返回的会话类型与导入任务不一致，本批未保存。')
       total = page.total
       if (page.items.length === 0) break
 
-      const messages = page.items.map((item) =>
-        toNormalizedMessage(item, page.displayName || job.displayName),
-      )
+      const messages = page.items.map((item) => {
+        const normalized = toNormalizedMessage(item, page.displayName || job.displayName)
+        return { ...normalized, metadata: { ...normalized.metadata, sessionId: job.sessionId } }
+      })
       // 本批立即保存；保存失败会抛出，offset 不前进，下次从这一批重试。
       const result = await uploadMessages(token, conversationId, messages)
       offset += messages.length

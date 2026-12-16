@@ -11,6 +11,11 @@ import {
   type IntegrityReport,
 } from '@/lib/db/maintenance'
 import {
+  cleanupLegacyBusinessData,
+  inspectLegacyBusinessData,
+  type LegacyCleanupStatus,
+} from '@/lib/db/legacy-cleanup'
+import {
   createBackup,
   inspectBackup,
   restoreBackup,
@@ -20,14 +25,35 @@ import { useVaultStore } from '@/store/useVaultStore'
 import { useProviderSettings } from '@/features/provider-settings/store'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
-import { Card } from '@/components/ui/Card'
 import { Dialog } from '@/components/ui/Dialog'
 import { Icon } from '@/components/ui/Icon'
 import { Input, Select } from '@/components/ui/Input'
+import { Spinner } from '@/components/ui/Spinner'
 import { useToast } from '@/components/ui/Toast'
 
 function messageOf(error: unknown): string {
   return toAppError(error).message
+}
+
+const LEGACY_STORE_LABELS: Record<string, string> = {
+  contacts: '联系人',
+  conversations: '会话',
+  participants: '会话成员',
+  messages: '消息',
+  importJobs: '导入任务',
+  reports: '报告',
+  reportSnapshots: '报告快照',
+  evidence: '证据',
+  personas: '人物设定',
+  personaMemories: '人物记忆',
+  advisorSessions: '顾问会话',
+  advisorMessages: '顾问消息',
+  simulationSessions: '模拟会话',
+  simulationMessages: '模拟消息',
+  usageLogs: '用量日志',
+  providerConfigs: '旧版模型配置',
+  jobs: '后台任务',
+  contactKeys: '联系人子密钥',
 }
 
 function downloadFile(fileName: string, content: string): void {
@@ -232,6 +258,14 @@ export function DataManagementPanel() {
   const [clearing, setClearing] = useState(false)
   const [clearError, setClearError] = useState<string | null>(null)
 
+  // 只清理旧版业务数据（保留设备密钥与 RABK 备份结构）
+  const [legacyOpen, setLegacyOpen] = useState(false)
+  const [legacyStatus, setLegacyStatus] = useState<LegacyCleanupStatus | null>(null)
+  const [legacyChecking, setLegacyChecking] = useState(false)
+  const [legacyClearing, setLegacyClearing] = useState(false)
+  const [legacyPhrase, setLegacyPhrase] = useState('')
+  const [legacyError, setLegacyError] = useState<string | null>(null)
+
   const closeClear = () => {
     setClearOpen(false)
     setClearPhrase('')
@@ -264,15 +298,57 @@ export function DataManagementPanel() {
     }
   }
 
+  const openLegacyCleanup = async () => {
+    setLegacyOpen(true)
+    setLegacyStatus(null)
+    setLegacyPhrase('')
+    setLegacyError(null)
+    setLegacyChecking(true)
+    try {
+      setLegacyStatus(await inspectLegacyBusinessData())
+    } catch (error) {
+      setLegacyError(messageOf(error))
+    } finally {
+      setLegacyChecking(false)
+    }
+  }
+
+  const handleLegacyCleanup = async () => {
+    if (!legacyStatus?.canCleanup) return
+    if (legacyPhrase.trim() !== '清理旧版业务数据') {
+      setLegacyError('请输入完整确认短语「清理旧版业务数据」')
+      return
+    }
+    setLegacyClearing(true)
+    setLegacyError(null)
+    try {
+      const result = await cleanupLegacyBusinessData({ confirm: true })
+      await refreshCounts()
+      setIntegrity(null)
+      setLegacyOpen(false)
+      setLegacyStatus(null)
+      setLegacyPhrase('')
+      toast.show({
+        title: `已清理 ${result.total} 条旧版业务记录`,
+        description: '设备密钥、迁移标记与备份结构已保留；此操作不可撤销。',
+        tone: 'success',
+      })
+    } catch (error) {
+      setLegacyError(messageOf(error))
+    } finally {
+      setLegacyClearing(false)
+    }
+  }
+
   return (
     <>
       <section aria-label="本地数据管理" className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        <Card className="flex flex-col gap-3 p-5">
+        <section className="surface-plain flex flex-col gap-3 rounded-lg p-5">
           <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-2 text-[13px] font-medium text-ink">
+            <h3 className="inline-flex items-center gap-2 text-[13px] font-medium text-ink">
               <Icon name="database" size={15} className="text-accent" />
               本机旧数据概览
-            </span>
+            </h3>
             <Badge tone={unlocked ? 'success' : 'outline'} dot>
               {unlocked ? '可读取' : '不可用'}
             </Badge>
@@ -290,7 +366,7 @@ export function DataManagementPanel() {
             ].map((item) => (
               <div key={item.label} className="rounded-md border border-line bg-surface-muted/40 px-3 py-2">
                 <p className="text-[10px] text-ink-muted">{item.label}</p>
-                <p className="font-serif text-lg text-ink tabular-nums">
+                <p className="text-lg font-semibold text-ink tabular-nums">
                   {unlocked ? (item.value ?? '—') : '—'}
                 </p>
               </div>
@@ -352,7 +428,10 @@ export function DataManagementPanel() {
                   })}
                   <details className="text-[10px] text-ink-muted">
                     <summary className="cursor-pointer select-none">查看每条定位信息</summary>
-                    <ul className="mt-1 flex max-h-40 flex-col gap-1 overflow-y-auto">
+                    <ul
+                      data-slot="scroll"
+                      className="mt-1 flex max-h-40 flex-col gap-1 overflow-y-auto"
+                    >
                       {integrity.issues.map((issue) => (
                         <li key={`${issue.code}:${issue.entity}:${issue.id}`}>
                           <span className="text-ink-soft">{issue.code}</span> · {issue.entity} ·{' '}
@@ -413,14 +492,14 @@ export function DataManagementPanel() {
           {!unlocked ? (
             <p className="text-[10px] text-ink-muted">本地存储尚未就绪，暂时无法读取数量与执行检查。</p>
           ) : null}
-        </Card>
+        </section>
 
-        <Card className="flex flex-col gap-3 p-5">
+        <section className="surface-plain flex flex-col gap-3 rounded-lg p-5">
           <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-2 text-[13px] font-medium text-ink">
+            <h3 className="inline-flex items-center gap-2 text-[13px] font-medium text-ink">
               <Icon name="download" size={15} className="text-accent" />
               本机加密数据备份（旧本地库）
-            </span>
+            </h3>
             <Badge tone="outline">RABK v1</Badge>
           </div>
           <p className="text-[11px] leading-relaxed text-ink-muted">
@@ -445,14 +524,14 @@ export function DataManagementPanel() {
               从备份恢复
             </Button>
           </div>
-        </Card>
+        </section>
 
-        <Card className="flex flex-col gap-3 p-5">
+        <section className="surface-plain flex flex-col gap-3 rounded-lg p-5">
           <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-2 text-[13px] font-medium text-ink">
+            <h3 className="inline-flex items-center gap-2 text-[13px] font-medium text-ink">
               <Icon name="trash" size={15} className="text-danger" />
               删除与清理
-            </span>
+            </h3>
             <Badge tone="danger">不可撤销</Badge>
           </div>
           <p className="text-[11px] leading-relaxed text-ink-muted">
@@ -478,12 +557,26 @@ export function DataManagementPanel() {
               ) : null}
             </div>
           ) : null}
+          <div className="rounded-md border border-line bg-surface-muted/40 px-3 py-2">
+            <p className="text-[11px] leading-relaxed text-ink-soft">
+              仅清理旧版业务数据：先检测并展示记录数量，完成迁移后才允许清理；设备密钥、迁移标记与 RABK
+              备份结构会保留。
+            </p>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="mt-1 px-0"
+              onClick={() => void openLegacyCleanup()}
+            >
+              检测并清理旧版业务数据
+            </Button>
+          </div>
           <div className="mt-auto flex flex-wrap gap-2 pt-1">
             <Button size="sm" variant="danger" onClick={() => setClearOpen(true)}>
               清空全部本地数据
             </Button>
           </div>
-        </Card>
+        </section>
       </section>
 
       <Dialog
@@ -672,6 +765,104 @@ export function DataManagementPanel() {
             <p role="alert" className="flex items-center gap-1 text-xs text-danger">
               <Icon name="alert" size={13} />
               {clearError}
+            </p>
+          ) : null}
+        </div>
+      </Dialog>
+      <Dialog
+        open={legacyOpen}
+        onClose={() => {
+          if (!legacyClearing) setLegacyOpen(false)
+        }}
+        title="清理旧版业务数据"
+        description="只清理 IndexedDB 中旧版联系人、会话、消息、报告等业务表；不会删除整个数据库。"
+        size="md"
+        footer={
+          <>
+            <Button
+              variant="ghost"
+              onClick={() => setLegacyOpen(false)}
+              disabled={legacyClearing}
+            >
+              取消
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => void handleLegacyCleanup()}
+              disabled={
+                legacyChecking ||
+                legacyClearing ||
+                !legacyStatus?.canCleanup ||
+                legacyPhrase.trim() !== '清理旧版业务数据'
+              }
+            >
+              {legacyClearing ? '正在清理…' : '永久清理旧版业务数据'}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          {legacyChecking ? (
+            <p className="flex items-center gap-2 text-[11px] text-ink-muted">
+              <Spinner size={14} />
+              正在检测旧版业务数据…
+            </p>
+          ) : null}
+
+          {legacyStatus ? (
+            <>
+              <div className="rounded-md border border-line bg-surface-muted/40 px-3 py-2">
+                <p className="text-[12px] font-medium text-ink">
+                  {legacyStatus.total > 0
+                    ? `检测到 ${legacyStatus.total} 条旧版业务记录`
+                    : '没有检测到旧版业务数据'}
+                </p>
+                {legacyStatus.total > 0 ? (
+                  <ul
+                    data-slot="scroll"
+                    className="mt-1 flex max-h-32 flex-col gap-0.5 overflow-y-auto text-[10px] text-ink-muted"
+                  >
+                    {Object.entries(legacyStatus.stores).map(([store, count]) => (
+                      <li key={store}>
+                        <span className="text-ink-soft">{LEGACY_STORE_LABELS[store] ?? store}</span> ·{' '}
+                        {count} 条
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+
+              <div className="rounded-md border border-line px-3 py-2 text-[10px] leading-relaxed text-ink-muted">
+                保留项：设备密钥、保险库元数据、迁移标记与全部表结构（RABK v1
+                备份恢复仍可用）。独立的 relation_ai_secrets 不受影响。
+              </div>
+
+              {!legacyStatus.canCleanup ? (
+                <p role="alert" className="text-[11px] leading-relaxed text-warn">
+                  {legacyStatus.reason || '当前不满足清理条件。'}
+                </p>
+              ) : (
+                <>
+                  <div className="rounded-md border border-danger/25 bg-danger-soft/50 px-3 py-2 text-[11px] leading-relaxed text-ink-soft">
+                    清理后旧版业务记录无法恢复；请确认已迁移完成，并已导出需要的 RABK 备份。
+                  </div>
+                  <Input
+                    label="输入确认短语"
+                    value={legacyPhrase}
+                    onChange={(event) => setLegacyPhrase(event.target.value)}
+                    placeholder="清理旧版业务数据"
+                    hint="必须完整输入「清理旧版业务数据」"
+                    disabled={legacyClearing}
+                  />
+                </>
+              )}
+            </>
+          ) : null}
+
+          {legacyError ? (
+            <p role="alert" className="flex items-center gap-1 text-xs text-danger">
+              <Icon name="alert" size={13} />
+              {legacyError}
             </p>
           ) : null}
         </div>

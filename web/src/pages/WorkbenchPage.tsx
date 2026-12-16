@@ -2,37 +2,22 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { routes } from '@/constants/navigation'
-import { useHelpStore } from '@/store/useHelpStore'
 import { sanitizeError, type SafeErrorView } from '@/lib/errors'
 import { requireToken, useAuthStore } from '@/features/auth/store'
 import { listContactOverview, type CloudContactOverview } from '@/features/import/cloud'
-import { listReports, type CloudReport } from '@/features/reports/cloud'
+import { maybeRepairContactAvatars } from '@/features/contacts/avatar-repair'
+import { reportPage, type CloudReport } from '@/features/reports/cloud'
+import { buildPortrait } from '@/features/portrait/portrait-data'
 import { linkButtonClass } from '@/components/ui/Button'
 import { Badge } from '@/components/ui/Badge'
 import { Card } from '@/components/ui/Card'
-import { Icon, type IconName } from '@/components/ui/Icon'
-import { Avatar } from '@/components/common/Avatar'
+import { Icon } from '@/components/ui/Icon'
+import { Spinner } from '@/components/ui/Spinner'
+import { ContactAvatar } from '@/components/common/ContactAvatar'
 import { PageHeader } from '@/components/common/PageHeader'
 import { SectionHeading } from '@/components/ui/SectionHeading'
-import { StatTile } from '@/components/ui/StatTile'
 import { EmptyState } from '@/components/ui/EmptyState'
-
-const quickLinks: ReadonlyArray<{
-  title: string
-  to: string
-  icon: IconName
-  tone: 'sage' | 'mist' | 'lilac' | 'amber'
-}> = [
-  { title: '关系分析', to: routes.analysis, icon: 'analysis', tone: 'lilac' },
-  { title: '模型接入', to: routes.models, icon: 'key', tone: 'amber' },
-]
-
-const quickLinkTone: Record<'sage' | 'mist' | 'lilac' | 'amber', string> = {
-  sage: 'bg-sage-soft text-sage',
-  mist: 'bg-mist-soft text-mist',
-  lilac: 'bg-lilac-soft text-lilac',
-  amber: 'bg-amber-soft text-amber',
-}
+import { platformLabels, usePlatformStore } from '@/store/usePlatformStore'
 
 function formatDate(iso: string | null): string {
   if (!iso) return '暂无'
@@ -44,7 +29,8 @@ function formatDate(iso: string | null): string {
 
 export function WorkbenchPage() {
   const authenticated = useAuthStore((state) => state.status === 'authenticated')
-  const openHelp = useHelpStore((state) => state.openHelp)
+  const platform = usePlatformStore((state) => state.platform)
+  const [reportTotal, setReportTotal] = useState<number>()
   const [contacts, setContacts] = useState<CloudContactOverview[] | null>(null)
   const [reports, setReports] = useState<CloudReport[]>([])
   const [error, setError] = useState<SafeErrorView | null>(null)
@@ -55,13 +41,27 @@ export function WorkbenchPage() {
     setError(null)
     try {
       const token = requireToken()
-      const [overview, reportItems] = await Promise.all([listContactOverview(token), listReports(token)])
+      const [overview, reportItems] = await Promise.all([
+        listContactOverview(token, platform),
+        reportPage(token, 12, undefined, platform),
+      ])
+      // 快速来回切换平台时，丢弃已经过期的请求结果。
+      if (usePlatformStore.getState().platform !== platform) return
       setContacts(overview)
-      setReports(reportItems)
+      setReports(reportItems.items)
+      setReportTotal(reportItems.total)
+      // 历史联系人缺头像时静默补全，无需重新导入。
+      if (overview.some((contact) => !contact.avatarUrl)) {
+        void maybeRepairContactAvatars(platform).then((repaired) => {
+          if (repaired > 0 && usePlatformStore.getState().platform === platform) {
+            setReloadKey((value) => value + 1)
+          }
+        })
+      }
     } catch (cause) {
       setError(sanitizeError(cause))
     }
-  }, [authenticated])
+  }, [authenticated, platform])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -70,6 +70,17 @@ export function WorkbenchPage() {
     return () => window.clearTimeout(timer)
   }, [load, reloadKey])
 
+  useEffect(() => {
+    // 切换平台先清空上一平台的数据，避免新平台请求失败时继续统计旧平台联系人。
+    const timer = window.setTimeout(() => {
+      setContacts(null)
+      setReports([])
+      setReportTotal(undefined)
+      setError(null)
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [platform])
+
   const totalMessages = contacts?.reduce((sum, contact) => sum + contact.messageCount, 0) ?? 0
   const directCount = contacts?.filter((contact) => contact.kind === 'direct').length ?? 0
   const groupCount = contacts?.filter((contact) => contact.kind === 'group').length ?? 0
@@ -77,32 +88,28 @@ export function WorkbenchPage() {
     .filter((contact) => Boolean(contact.lastMessageAt))
     .sort((a, b) => (b.lastMessageAt ?? '').localeCompare(a.lastMessageAt ?? ''))
     .slice(0, 3)
-  const latestMessageAt = recentContacts[0]?.lastMessageAt ?? null
   const recentReports = [...reports]
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 5)
+  // 报告只带 contactId：最近动态里出现具体联系人时，用同一套头像组件补齐身份。
+  const contactById = new Map((contacts ?? []).map((contact) => [contact.id, contact]))
+  const latestChange = recentReports.flatMap((report) => {
+    if (!report.contactId || !contactById.has(report.contactId)) return []
+    const node = buildPortrait([report]).nodes.find((item) => item.id === 'stages' || item.id === 'events')
+    return node?.evidence.length ? [{ node, report }] : []
+  })[0]
 
   return (
     <>
       <PageHeader
-        eyebrow="工作台"
-        title="把聊天记录，变成可回看的关系理解"
-        description="只统计当前账号真实导入的数据。"
+        title="工作台"
+        description={`查看${platformLabels[platform]}的消息、历史报告与近期关系变化。`}
         accent="mist"
         actions={
-          <>
-            <Link to={routes.import} className={linkButtonClass('primary', 'md')}>
-              <Icon name="upload" size={17} />
-              导入聊天记录
-            </Link>
-            <button
-              type="button"
-              onClick={() => openHelp('privacy')}
-              className={linkButtonClass('secondary', 'md')}
-            >
-              隐私边界
-            </button>
-          </>
+          <Link to={routes.import} className={linkButtonClass('primary', 'md')}>
+            <Icon name="upload" size={17} />
+            导入{platformLabels[platform]}记录
+          </Link>
         }
       />
 
@@ -114,57 +121,58 @@ export function WorkbenchPage() {
         />
       ) : error ? (
         <Card className="flex flex-col gap-2 p-5" role="alert">
-          <p className="text-[12px] leading-relaxed text-danger">{error.message}</p>
+          <p className="flex items-start gap-2 text-[13px] leading-relaxed text-danger">
+            <Icon name="alert" size={15} className="mt-0.5" />
+            {error.message}
+          </p>
           <button
             type="button"
             onClick={() => setReloadKey((value) => value + 1)}
-            className="self-start text-[12px] font-medium text-accent hover:underline"
+            className="self-start text-[13px] font-medium text-accent transition-colors hover:text-accent-hover"
           >
             重新读取
           </button>
         </Card>
       ) : contacts === null ? (
-        <Card className="flex items-center gap-3 p-5 text-[13px] text-ink-muted">
-          <span className="size-4 animate-spin rounded-full border-2 border-accent/25 border-t-accent" />
+        <div className="flex items-center gap-3 px-1 py-6 text-[13px] text-ink-muted">
+          <Spinner size={16} />
           正在读取数据…
-        </Card>
+        </div>
       ) : (
-        <>
-          <section aria-label="概览指标" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatTile
-              label="联系人"
-              value={contacts.length}
-              accent="sage"
-              hint={contacts.length > 0 ? `单聊 ${directCount} · 群聊 ${groupCount}` : '尚未导入'}
-            />
-            <StatTile
-              label="消息总数"
-              value={totalMessages.toLocaleString('zh-CN')}
-              accent="mist"
-              hint={totalMessages > 0 ? '已保存 · 幂等去重' : '导入后统计'}
-            />
-            <StatTile
-              label="分析报告"
-              value={reports.length}
-              accent="lilac"
-              hint={reports.length > 0 ? '每份报告绑定消息证据' : '尚未生成'}
-            />
-            <StatTile
-              label="最近消息"
-              value={latestMessageAt ? formatDate(latestMessageAt) : '—'}
-              accent="amber"
-              hint={latestMessageAt ? '来自已导入会话' : '暂无记录'}
-            />
+        <div className="flex flex-col gap-8">
+          <section aria-label="工作台概览" className="grid gap-5 rounded-lg border border-line bg-surface px-5 py-5 ">
+            <dl className="grid grid-cols-3 divide-x divide-line [&>div:not(:first-child)]:pl-5">
+              {[
+                ['联系人', contacts.length, `单聊 ${directCount} · 群聊 ${groupCount}`],
+                ['已保存消息', totalMessages.toLocaleString('zh-CN'), '本机记录'],
+                ['关系报告', reportTotal ?? '—', '历史分析'],
+              ].map(([label, value, hint]) => <div key={label} className="min-w-0">
+                <dt className="text-xs text-ink-muted">{label}</dt>
+                <dd className="my-1 text-2xl font-semibold text-ink tabular-nums">{value}</dd>
+                <dd className="text-xs text-ink-muted">{hint}</dd>
+              </div>)}
+            </dl>
           </section>
 
-          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+          {latestChange ? <section aria-label="最近关系变化" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface-muted/50 px-5 py-4">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-xs font-semibold text-accent">最近报告中的变化</h2>
+              <p className="line-clamp-2 text-sm text-ink">{latestChange.node.observation}</p>
+              <p className="text-xs text-ink-muted">{latestChange.report.contactId ? contactById.get(latestChange.report.contactId)?.displayName : null} · {formatDate(latestChange.report.createdAt)}</p>
+            </div>
+            {latestChange.report.contactId ? <Link to={`${routes.contactDetail(latestChange.report.contactId)}?tab=reports&report=${latestChange.report.id}`} className={linkButtonClass('secondary', 'sm')}>查看来源报告</Link> : null}
+          </section> : <div className="border-l-2 border-accent-line pl-4 text-sm text-ink-muted">
+            {recentReports.length ? '最近报告中暂未记录明确的阶段变化。' : '生成首份报告后，这里将展示有依据的关系变化。'}
+          </div>}
+
+          <div className="grid gap-8 lg:grid-cols-2">
             <section aria-label="最近联系人" className="flex flex-col gap-3">
               <SectionHeading
                 title="最近联系人"
                 actions={
                   <Link
                     to={routes.contacts}
-                    className="inline-flex items-center gap-1 text-[13px] font-medium text-accent hover:text-accent-hover"
+                    className="inline-flex items-center gap-1 text-[13px] font-medium text-accent transition-colors hover:text-accent-hover"
                   >
                     全部联系人
                     <Icon name="chevronRight" size={14} />
@@ -176,7 +184,7 @@ export function WorkbenchPage() {
                 <EmptyState
                   icon="users"
                   title="还没有导入的联系人"
-                  description="导入微信好友或群聊后，联系人与消息统计会出现在这里。"
+                  description="导入好友或群聊的聊天记录后，这里会显示联系人与消息统计。"
                   action={
                     <Link to={routes.import} className={linkButtonClass('secondary', 'sm')}>
                       前往导入
@@ -184,39 +192,36 @@ export function WorkbenchPage() {
                   }
                 />
               ) : (
-                <ul className="flex flex-col gap-2.5">
+                <ul className="surface-plain divide-y divide-line overflow-hidden rounded-lg">
                   {recentContacts.map((contact) => (
                     <li key={contact.id}>
-                      <Link to={routes.contactDetail(contact.id)} className="block">
-                        <Card
-                          interactive
-                          className={`flex items-center gap-3.5 border-l-2 px-4 py-3.5 ${
-                            contact.kind === 'group' ? 'border-l-sage' : 'border-l-mist'
-                          }`}
-                        >
-                          <Avatar
-                            name={contact.displayName}
-                            src={contact.avatarUrl}
-                            size="md"
-                            shape={contact.kind === 'group' ? 'square' : 'circle'}
-                            isGroup={contact.kind === 'group'}
-                          />
-                          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                            <div className="flex items-center gap-2">
-                              <span className="truncate text-sm font-medium text-ink">
-                                {contact.displayName}
-                              </span>
-                              <Badge tone={contact.kind === 'group' ? 'sage' : 'mist'}>
-                                {contact.kind === 'group' ? '群聊' : '单聊'}
-                              </Badge>
-                            </div>
-                            <span className="truncate text-xs text-ink-muted">
-                              {contact.messageCount.toLocaleString('zh-CN')} 条消息 · 最近{' '}
-                              {formatDate(contact.lastMessageAt)}
+                      <Link
+                        to={routes.contactDetail(contact.id)}
+                        className="flex items-center gap-3.5 px-4 py-3.5 transition-colors duration-150 ease-[var(--ease-soft)] hover:bg-surface-muted"
+                      >
+                        <ContactAvatar
+                          name={contact.displayName}
+                          avatarUrl={contact.avatarUrl}
+                          platform={contact.source}
+                          size="md"
+                          isGroup={contact.kind === 'group'}
+                          showPlatformBadge
+                        />
+                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <div className="flex items-center gap-2">
+                            <span className="truncate text-sm font-medium text-ink">
+                              {contact.displayName}
                             </span>
+                            <Badge tone="neutral">
+                              {contact.kind === 'group' ? '群聊' : '单聊'}
+                            </Badge>
                           </div>
-                          <Icon name="chevronRight" size={15} className="text-ink-muted" />
-                        </Card>
+                          <span className="truncate text-xs text-ink-muted">
+                            {contact.messageCount.toLocaleString('zh-CN')} 条消息 · 最近{' '}
+                            {formatDate(contact.lastMessageAt)}
+                          </span>
+                        </div>
+                        <Icon name="chevronRight" size={15} className="text-ink-muted" />
                       </Link>
                     </li>
                   ))}
@@ -224,77 +229,81 @@ export function WorkbenchPage() {
               )}
             </section>
 
-            <section aria-label="快捷入口" className="flex flex-col gap-3">
-              <SectionHeading title="快捷入口" />
-              <Card className="divide-y divide-line/70">
-                {quickLinks.map((item) => (
+            <section aria-label="最近动态" className="flex flex-col gap-3">
+              <SectionHeading
+                title="最近动态"
+                actions={
                   <Link
-                    key={item.to}
-                    to={item.to}
-                    className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-surface-muted"
+                    to={routes.analysis}
+                    className="inline-flex items-center gap-1 text-[13px] font-medium text-accent transition-colors hover:text-accent-hover"
                   >
-                    <span
-                      className={`inline-flex size-8 items-center justify-center rounded-md ${quickLinkTone[item.tone]}`}
-                    >
-                      <Icon name={item.icon} size={15} />
-                    </span>
-                    <span className="flex-1 text-[13px] font-medium text-ink">{item.title}</span>
-                    <Icon name="chevronRight" size={14} className="text-ink-muted" />
+                    全部历史报告
+                    <Icon name="chevronRight" size={14} />
                   </Link>
-                ))}
-              </Card>
+                }
+              />
+              {recentReports.length === 0 ? (
+                <EmptyState
+                  icon="clock"
+                  title="暂无动态"
+                  description="完成一次关系分析后，这里会出现报告记录。"
+                />
+              ) : (
+                <ul className="surface-plain divide-y divide-line overflow-hidden rounded-lg">
+                  {recentReports.map((report) => {
+                    const content = report.content as { headline?: unknown } | null
+                    const headline =
+                      content && typeof content.headline === 'string' ? content.headline : report.title
+                    const contact = report.contactId ? contactById.get(report.contactId) : undefined
+                    const body = (
+                      <>
+                        {contact ? (
+                          <ContactAvatar
+                            name={contact.displayName}
+                            avatarUrl={contact.avatarUrl}
+                            platform={contact.source}
+                            size="sm"
+                            isGroup={contact.kind === 'group'}
+                            showPlatformBadge
+                          />
+                        ) : (
+                          <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-muted text-ink-soft">
+                            <Icon name="analysis" size={15} />
+                          </span>
+                        )}
+                        <div className="flex min-w-0 flex-1 flex-col">
+                          <span className="truncate text-[13px] font-medium text-ink">{headline}</span>
+                          <span className="truncate text-[11px] text-ink-muted">
+                            {contact ? `${contact.displayName} · ` : ''}
+                            {report.modelProvider ?? '模型'}
+                            {report.modelName ? ` / ${report.modelName}` : ''}
+                          </span>
+                        </div>
+                        <span className="shrink-0 text-[11px] text-ink-muted tabular-nums">
+                          {formatDate(report.createdAt)}
+                        </span>
+                      </>
+                    )
+                    return (
+                      <li key={report.id}>
+                        {report.contactId ? (
+                          <Link
+                            to={`${routes.contactDetail(report.contactId)}?tab=reports&report=${encodeURIComponent(report.id)}`}
+                            className="flex items-center gap-3 px-4 py-3 transition-colors duration-150 ease-[var(--ease-soft)] hover:bg-surface-muted"
+                          >
+                            {body}
+                          </Link>
+                        ) : (
+                          <Link to={`${routes.analysis}?report=${report.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-surface-muted">{body}</Link>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
             </section>
           </div>
-
-          <section aria-label="最近动态" className="flex flex-col gap-3">
-            <SectionHeading title="最近动态" />
-            {recentReports.length === 0 ? (
-              <EmptyState
-                icon="clock"
-                title="暂无动态"
-                description="完成一次关系分析后，这里会出现报告记录。"
-              />
-            ) : (
-              <Card className="divide-y divide-line/70">
-                {recentReports.map((report) => {
-                  const content = report.content as { headline?: unknown } | null
-                  const headline =
-                    content && typeof content.headline === 'string' ? content.headline : report.title
-                  const body = (
-                    <>
-                      <span className="mt-0.5 inline-flex size-8 items-center justify-center rounded-md bg-lilac-soft text-lilac">
-                        <Icon name="analysis" size={15} />
-                      </span>
-                      <div className="flex min-w-0 flex-1 flex-col">
-                        <span className="truncate text-[13px] font-medium text-ink">{headline}</span>
-                        <span className="truncate text-[11px] text-ink-muted">
-                          {report.modelProvider ?? '模型'}
-                          {report.modelName ? ` / ${report.modelName}` : ''}
-                        </span>
-                      </div>
-                      <span className="shrink-0 text-[11px] text-ink-muted tabular-nums">
-                        {formatDate(report.createdAt)}
-                      </span>
-                    </>
-                  )
-                  return report.contactId ? (
-                    <Link
-                      key={report.id}
-                      to={routes.contactDetail(report.contactId)}
-                      className="flex items-start gap-3 px-4 py-3 transition-colors hover:bg-surface-muted"
-                    >
-                      {body}
-                    </Link>
-                  ) : (
-                    <div key={report.id} className="flex items-start gap-3 px-4 py-3">
-                      {body}
-                    </div>
-                  )
-                })}
-              </Card>
-            )}
-          </section>
-        </>
+        </div>
       )}
     </>
   )

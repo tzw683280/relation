@@ -16,7 +16,7 @@ import {
  * 聊天记录 → 待办的提示词与输出解析。
  *
  * 只依据用户本次选择的会话与时间范围；证据必须能映射回真实消息，
- * 无法回查的证据不会被保留，他人任务不会归属给用户。
+ * 证据无法回查时保留上次成功检查点，他人任务不会归属给用户。
  */
 
 export interface ScanContext {
@@ -25,6 +25,8 @@ export interface ScanContext {
   selfAliases: string[]
   rangeLabel: string
   messages: AnalysisSourceMessage[]
+  /** 当前联系人的长期记忆摘要；只用于识别历史承诺，不改变归属规则。 */
+  memoryContext?: string | null
 }
 
 export interface ParsedScanTask {
@@ -148,8 +150,9 @@ function parseEvidenceIndexes(value: unknown): number[] {
     if (typeof item === 'number' && Number.isInteger(item) && item > 0) {
       result.push(item)
     } else if (typeof item === 'string') {
-      const match = item.match(/\d+/)
-      if (match) result.push(Number(match[0]))
+      // 只接受纯序号（如 "3"、"#3"）；从消息 ID 等文本里截数字会绑到别的消息上。
+      const match = item.trim().match(/^#?(\d+)$/)
+      if (match) result.push(Number(match[1]))
     }
   }
   return [...new Set(result)]
@@ -194,8 +197,8 @@ export const TODO_SCAN_SYSTEM_PROMPT = `你是 Relation 的待办识别助手。
 其他要求：
 - 不要只凭关键词判断，必须理解上下文和说话人。
 - 不要编造聊天中不存在的事项。
-- 只能引用给定聊天记录中真实存在的消息序号作为证据；无法引用证据时 evidence 留空。
-- 截止时间：只有能从上下文可靠换算成绝对日期时间时才填写 dueAt（ISO 格式，如 2026-11-28T18:00:00）；否则 dueAt 为 null，并把原来的说法放进 dueHint。
+- 只能引用给定聊天记录中真实存在的消息序号作为证据；每项必须包含至少一条对应消息的有效序号，无法引用证据则不输出该项。没有任务时返回 {"tasks":[]}。
+- 截止时间：只有能从上下文可靠换算成绝对日期时间时才填写 dueAt（ISO 格式，如 2026-11-28T18:00:00）；否则 dueAt 为 null，并把原来的说法放进 dueHint。聊天里没有提到任何时间时，dueAt 必须为 null，不要推测或补一个日期。
 - 不要输出任何解释或 Markdown，只输出一个 JSON 对象。
 
 JSON 结构：
@@ -220,7 +223,7 @@ JSON 结构：
 没有识别到事项时返回 {"tasks": []}。`
 
 function clip(text: string, max: number): string {
-  return text.length <= max ? text : `${text.slice(0, max)}…`
+  return text.length <= max ? text : `${text.slice(0, max - 1)}…`
 }
 
 export function buildScanPrompt(
@@ -238,8 +241,18 @@ export function buildScanPrompt(
     }`,
     '说明：转写中「我」或「我(昵称)」是当前登录用户，其他名字是其他成员；请据此判断任务归属。',
     '',
-    '【聊天记录】',
   ]
+
+  if (context.memoryContext?.trim()) {
+    lines.push(
+      '【长期记忆背景（仅用于识别历史承诺与习惯，不得当作事实）】',
+      context.memoryContext.trim(),
+      '使用要求：待确认信息只能作为假设；不要提及其他联系人。',
+      '',
+    )
+  }
+
+  lines.push('【聊天记录】')
 
   context.messages.forEach((message, index) => {
     const alias = message.senderIsSelf
@@ -277,7 +290,7 @@ export function parseScanTasks(raw: string, messageIds: string[]): ParsedScanTas
   const parsed = extractJson(raw)
   if (!parsed) throw new Error('模型返回的内容不是合法 JSON，请重试或换一个模型。')
 
-  let list: unknown[] = []
+  let list: unknown[] | undefined
   if (Array.isArray(parsed)) {
     list = parsed
   } else if (parsed && typeof parsed === 'object') {
@@ -286,20 +299,25 @@ export function parseScanTasks(raw: string, messageIds: string[]): ParsedScanTas
     if (Array.isArray(candidate)) list = candidate
   }
 
+  if (!list || list.length > 200) throw new Error('模型返回的待办列表格式或数量异常，本段未保存。')
   const tasks: ParsedScanTask[] = []
   for (const item of list) {
-    if (!item || typeof item !== 'object') continue
+    if (!item || typeof item !== 'object') throw new Error('待办格式异常，本段未保存。')
     const record = item as Record<string, unknown>
     const title = pickString(record, ['title', '标题', 'task', '任务'])
-    if (!title) continue
+    if (!title) throw new Error('待办缺少标题，本段未保存。')
 
     const attribution = normalizeAttribution(record.attribution ?? record['归属'])
     // 他人的任务直接丢弃，不得错误归属给用户。
     if (attribution === 'other') continue
 
-    const evidence = parseEvidenceIndexes(record.evidence ?? record['证据'])
+    const rawEvidence = record.evidence ?? record['证据']
+    const evidence = parseEvidenceIndexes(rawEvidence)
       .map((index) => messageIds[index - 1])
       .filter((id): id is string => typeof id === 'string')
+    if (!Array.isArray(rawEvidence) || !evidence.length || evidence.length > 200 ||
+      rawEvidence.some(value => !messageIds[(parseEvidenceIndexes([value])[0] ?? 0) - 1]))
+      throw new Error('待办证据缺失或编号越界，本段未保存。')
 
     const confidence = normalizeConfidence(record.confidence ?? record['可信度'])
     tasks.push({
@@ -311,12 +329,12 @@ export function parseScanTasks(raw: string, messageIds: string[]): ParsedScanTas
       category: normalizeCategory(record.category ?? record['类别']),
       dueAt: parseAbsoluteTime(record.dueAt ?? record.deadline ?? record['截止时间']),
       dueHint:
-        pickString(record, ['dueHint', 'due', '截止', '时间说明']) || null,
-      proposer: pickString(record, ['proposer', '提出者', 'sender', '发起人']) || null,
+        clip(pickString(record, ['dueHint', 'due', '截止', '时间说明']), 200) || null,
+      proposer: clip(pickString(record, ['proposer', '提出者', 'sender', '发起人']), 200) || null,
       taskKind: normalizeTaskKind(record.taskKind ?? record.kind ?? record['类型']),
       attribution,
       attributionReason:
-        pickString(record, ['attributionReason', 'reason', '依据', '判断依据']) || null,
+        clip(pickString(record, ['attributionReason', 'reason', '依据', '判断依据']), 1000) || null,
       confidence: attribution === 'uncertain' && confidence === 'high' ? 'medium' : confidence,
       evidenceMessageIds: evidence,
     })
@@ -325,6 +343,7 @@ export function parseScanTasks(raw: string, messageIds: string[]): ParsedScanTas
 }
 
 export interface RequestScanChunkInput {
+  tracking?: { token: string; contactId: string; conversationId: string }
   provider: ResolvedAnalysisProvider
   context: ScanContext
   messageIds: string[]
@@ -338,6 +357,11 @@ export interface RequestScanChunkInput {
 export async function requestScanChunk(input: RequestScanChunkInput): Promise<ParsedScanTask[]> {
   const prompt = buildScanPrompt(input.context)
   const completion = await requestChatCompletion({
+    tracking: input.tracking && {
+      token: input.tracking.token, contactId: input.tracking.contactId, stage: 'todo-scan',
+      context: [input.tracking.conversationId, input.messageIds],
+      validate: text => { parseScanTasks(text, input.messageIds); return true },
+    },
     config: input.provider.config,
     body: {
       model: input.provider.model,
@@ -352,6 +376,7 @@ export async function requestScanChunk(input: RequestScanChunkInput): Promise<Pa
   })
 
   if (!completion.ok) throw new Error(completion.message)
+  if (completion.truncated) throw new Error('模型输出不完整，本段未保存，请缩小扫描范围。')
   if (!completion.content.trim()) throw new Error('模型没有返回可解析的内容，请重试。')
   return parseScanTasks(completion.content, input.messageIds)
 }

@@ -44,14 +44,14 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
     return (
       <div className="flex min-h-dvh items-center justify-center px-4">
-        <div className="w-full max-w-md rounded-xl border border-line bg-surface p-6 shadow-card">
+        <div className="surface-plain w-full max-w-md rounded-lg p-6 shadow-card">
           <div className="flex items-center gap-2.5">
             <BrandMark />
             <span className="text-sm font-semibold tracking-[0.08em] text-ink">RELATION</span>
           </div>
           <div className="mt-5 flex items-center gap-2">
             <Icon name="alert" size={18} className="text-danger" />
-            <h1 className="font-serif text-lg text-ink">页面没有正常渲染</h1>
+            <h1 className="text-lg font-semibold tracking-tight text-ink">页面没有正常渲染</h1>
             <Badge tone="outline">{view.code}</Badge>
           </div>
           <p className="mt-2 text-[13px] text-ink-muted text-pretty">

@@ -1,3 +1,6 @@
+import { Select } from '@/components/ui/Input'
+import { analysisProfile } from './cloud-analysis'
+import { digest } from './reuse'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { requireToken, useAuthStore } from '@/features/auth/store'
@@ -23,25 +26,55 @@ import {
   type AnalysisProject,
 } from '@/features/analysis/projects'
 import { CloudReportView } from '@/features/analysis/CloudReportView'
+import { EvidenceDialog } from '@/features/evidence/EvidenceDialog'
 import {
   FailureNotice,
   ModelSelect,
   SessionStatusCard,
   ThinkingLevelSelect,
+  type ContactIdentity,
 } from '@/features/analysis/AnalysisUi'
 import { resolveSelection, useModelOptions } from '@/features/analysis/models'
+import { FocusInput } from '@/features/analysis/FocusInput'
+import {
+  distillFocus,
+  loadFocusDraft,
+  normalizeFocusInput,
+  saveFocusDraft,
+  type AnalysisFocusInput,
+} from '@/features/analysis/focus'
 import { useThinkingLevel } from '@/features/analysis/thinking-preference'
 import { resolveAnalysisProvider } from '@/features/analysis/provider'
 import { useSessionRunner } from '@/features/analysis/useSessionRunner'
+import { AnalysisMaterialSelect } from '@/features/media/MediaOptions'
+import { useAnalysisMedia } from '@/features/media/useAnalysisMedia'
 import { listReports, saveReport, type CloudReport } from '@/features/reports/cloud'
+import { listContactOverview, type CloudContactOverview } from '@/features/import/cloud'
+import { fetchMemoryContext } from '@/features/memory/api'
+import { autoUpdateMemories } from '@/features/memory/extract'
+import { usePlatformStore } from '@/store/usePlatformStore'
+import { ContactAvatar } from '@/components/common/ContactAvatar'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Dialog } from '@/components/ui/Dialog'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { Icon } from '@/components/ui/Icon'
 import { SectionHeading } from '@/components/ui/SectionHeading'
 import { useToast } from '@/components/ui/Toast'
+
+const PLATFORM_LABELS: Record<string, string> = {
+  wechat: '微信',
+  qq: 'QQ',
+  file: '文件导入',
+}
+
+/** 身份解析的输入：只按联系人自身 ID 匹配，不做同名或跨平台匹配。 */
+interface IdentitySource {
+  contactId?: string | null
+  name?: string | null
+  platform?: string | null
+  isGroup?: boolean
+}
 
 function formatDateTime(value: string): string {
   const date = new Date(value)
@@ -115,7 +148,7 @@ interface UploadedFile {
  * - 批次归属于分析项目，上传记录与进度持久化在服务端；
  * - 多份已完成报告可以整合为一份跨阶段报告，整合只读取报告内容，不重读原始聊天。
  */
-export function AnalysisWorkbench() {
+export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: boolean } = {}) {
   const authenticated = useAuthStore((state) => state.status === 'authenticated')
   const token = useAuthStore((state) => state.token)
   const user = useAuthStore((state) => state.user)
@@ -130,55 +163,162 @@ export function AnalysisWorkbench() {
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null)
   const [sessions, setSessions] = useState<AnalysisSession[] | null>(null)
   const [reports, setReports] = useState<CloudReport[]>([])
+  const [contacts, setContacts] = useState<CloudContactOverview[]>([])
   const [current, setCurrent] = useState<AnalysisSession | null>(null)
   const [starting, setStarting] = useState(false)
   const [viewing, setViewing] = useState<CloudReportContent | null>(null)
+  const [viewingMeta, setViewingMeta] = useState<{
+    contactId?: string | null
+    identity: ContactIdentity | null
+    focus: AnalysisFocusInput | null
+  } | null>(null)
   const [reportOpen, setReportOpen] = useState(false)
+  const [evidenceIds, setEvidenceIds] = useState<string[]>([])
   const [creating, setCreating] = useState(false)
 
+  const [focus, setFocus] = useState<AnalysisFocusInput>(() => loadFocusDraft())
   const [selectedReportIds, setSelectedReportIds] = useState<string[]>([])
   const [integrateOpen, setIntegrateOpen] = useState(false)
   const [integrating, setIntegrating] = useState(false)
   const [integrateError, setIntegrateError] = useState<AnalysisFailureView | null>(null)
   const [integratePhase, setIntegratePhase] = useState<string | null>(null)
 
+  const platform = usePlatformStore((state) => state.platform)
+
   const refresh = useCallback(async () => {
     if (!authenticated) return
     const accessToken = requireToken()
-    const [projectList, sessionList, reportList] = await Promise.all([
+    const [projectList, sessionList, reportList, contactList] = await Promise.all([
       listProjects(accessToken),
       listSessions(accessToken, { limit: 100 }),
-      listReports(accessToken, 200),
+      listReports(accessToken, 200, undefined, platform),
+      // 头像只取当前平台下该联系人自身的地址，不做同名或跨平台匹配。
+      listContactOverview(accessToken, platform),
     ])
+    // 快速来回切换平台时，丢弃已经过期的报告结果。
+    if (usePlatformStore.getState().platform !== platform) {
+      return { projectList, sessionList, reportList: [] }
+    }
     setProjects(projectList)
     setSessions(sessionList)
     setReports(reportList)
+    setContacts(contactList)
     return { projectList, sessionList, reportList }
-  }, [authenticated])
+  }, [authenticated, platform])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void refresh().catch(() => {
         setSessions([])
         setProjects([])
+        setContacts([])
       })
     }, 0)
     return () => window.clearTimeout(timer)
   }, [refresh])
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setSelectedReportIds([])
+      // 先清空报告与联系人列表，避免新平台请求失败时继续展示其他平台的内容。
+      setReports([])
+      setContacts([])
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [platform])
+
+  /** 当前平台下的联系人索引：只按联系人自身 ID 精确匹配。 */
+  const contactById = useMemo(
+    () => new Map(contacts.map((contact) => [contact.id, contact])),
+    [contacts],
+  )
+
+  const identityOf = useCallback(
+    (source: IdentitySource): ContactIdentity | null => {
+      const found = source.contactId ? contactById.get(source.contactId) : undefined
+      const name = found?.displayName ?? source.name ?? null
+      if (!name) return null
+      return {
+        name,
+        avatarUrl: found?.avatarUrl ?? null,
+        platform: found?.source ?? source.platform ?? null,
+        isGroup: found ? found.kind === 'group' : Boolean(source.isGroup),
+      }
+    },
+    [contactById],
+  )
+
+  /** 从报告内容里取回身份与重点；旧格式报告没有 scope 时回退到列表数据。 */
+  const openReportContent = useCallback(
+    (
+      content: unknown,
+      fallback: {
+        contactId?: string | null
+        name?: string | null
+        platform?: string | null
+        isGroup?: boolean
+        focus?: AnalysisFocusInput | null
+      },
+    ) => {
+      const scope = (content as Partial<CloudReportContent> | null | undefined)?.scope
+      setViewing(content as CloudReportContent)
+      setViewingMeta({
+        contactId: fallback.contactId,
+        identity: identityOf({
+          contactId: fallback.contactId ?? null,
+          name: scope?.contactName ?? fallback.name ?? null,
+          platform: fallback.platform ?? null,
+          isGroup: scope?.isGroup ?? fallback.isGroup,
+        }),
+        focus: fallback.focus ?? null,
+      })
+      setReportOpen(true)
+    },
+    [identityOf],
+  )
+
+  /** 已保存报告对应的分析任务重点；找不到任务时不做猜测。 */
+  const focusOfReport = useCallback(
+    (reportId: string | null | undefined) =>
+      (sessions ?? []).find((item) => item.reportId && item.reportId === reportId)?.focus ?? null,
+    [sessions],
+  )
+
+  /** 图片分析是可选的独立增强；默认纯文本，不读取图片、不调用视觉模型。 */
+  const media = useAnalysisMedia({ token: token ?? '', contactId: current?.contactId ?? null })
+
   const runner = useSessionRunner({
     token: token ?? '',
     thinkingLevel,
+    mediaMode: media.mode, visionKey: media.visionModelKey,
     onSession: (next) => {
       setCurrent(next)
       setSessions((previous) =>
         previous ? previous.map((item) => (item.id === next.id ? next : item)) : previous,
       )
     },
-    onCompleted: (result) => {
-      setViewing(result.report)
-      setReportOpen(true)
+    onCompleted: (result, provider) => {
+      openReportContent(result.report, {
+        contactId: result.report.scope.contactId,
+        name: result.report.scope.contactName,
+        focus: current?.focus ?? focus,
+      })
       void refresh()
+      // 分析完成后增量更新长期记忆：只读取尚未用于记忆提取的新消息，
+      // 失败不影响报告与当前界面。
+      if (token && result.report.scope.contactId && result.reportId) {
+        void autoUpdateMemories({
+          token,
+          provider,
+          contactId: result.report.scope.contactId,
+          contactName: result.report.scope.contactName,
+          platform,
+          isGroup: result.report.scope.isGroup,
+          trigger: 'analysis',
+          sourceId: result.reportId,
+          thinkingLevel,
+        }).catch(() => undefined)
+      }
       // 批次完成后只切换到下一批，不自动调用模型；是否继续由用户决定。
       setCurrent((previous) => {
         if (!previous) return previous
@@ -191,6 +331,21 @@ export function AnalysisWorkbench() {
         return next ?? previous
       })
     },
+    resolveMemoryContext: async (session) => {
+      if (!token || !session.contactId) return null
+      try {
+        const context = await fetchMemoryContext(token, {
+          kind: 'analysis',
+          contactId: session.contactId,
+          maxChars: 1400,
+        })
+        return context.text || null
+      } catch {
+        // 记忆上下文不可用时按无记忆分析，不影响主流程。
+        return null
+      }
+    },
+    resolveImageContext: media.resolveImageContext,
   })
 
   const activeProject = useMemo(
@@ -264,26 +419,10 @@ export function AnalysisWorkbench() {
       }
       const checksum = await checksumOf(file.name, raw)
       const accessToken = requireToken()
+      const nextFocus = normalizeFocusInput(focus)
+      const focusKey = nextFocus
 
-      // 同一文件重复上传：复用已有项目与批次，不重新分析、不重复扣费。
-      const duplicates = await listSessions(accessToken, { fileChecksum: checksum, limit: 20 })
-      if (duplicates.length > 0) {
-        const projectId = duplicates[0]?.projectId ?? null
-        setActiveProjectId(projectId)
-        setSessions((previous) => {
-          if (!previous) return previous
-          const merged = [...previous]
-          for (const item of duplicates) {
-            if (!merged.some((entry) => entry.id === item.id)) merged.push(item)
-          }
-          return merged
-        })
-        const pending = duplicates.find((item) => item.status !== 'completed') ?? duplicates[0] ?? null
-        setCurrent(pending)
-        toast.show({ title: '已识别为同一文件，复用已有分析项目与批次', tone: 'info' })
-        return
-      }
-
+      // Exact session fingerprints below include the parsed slice, model and instructions.
       const uploadedInfo: UploadedFile = {
         name: file.name,
         messages,
@@ -331,6 +470,7 @@ export function AnalysisWorkbench() {
       }).ranges
       const safeRanges =
         ranges.length > 0 ? ranges : [{ from: 0, to: messages.length, tokens: 0 }]
+      const fileProfile = await analysisProfile([planModel.providerId, planModel.model, thinkingLevel, focusKey])
       const createdSessions: AnalysisSession[] = []
       for (let index = 0; index < safeRanges.length; index += 1) {
         const range = safeRanges[index]
@@ -352,7 +492,9 @@ export function AnalysisWorkbench() {
           rangeFirstAt: slice[0]?.timestamp ?? null,
           rangeLastAt: slice[slice.length - 1]?.timestamp ?? null,
           title,
-          fingerprint: `${checksum}:${index}`,
+          fingerprint: 'file:v3:' + fileProfile + ':' + await digest([projectRecord.id, checksum, index, range.from, range.to, slice,
+            focusKey, planModel.providerId, planModel.model, thinkingLevel]),
+          focus: nextFocus,
           messages: slice,
           messageTotal: slice.length,
           messageChars: slice.reduce((sum, message) => sum + message.text.length, 0),
@@ -401,6 +543,17 @@ export function AnalysisWorkbench() {
   async function analyzeBatch(session: AnalysisSession) {
     if (session.status === 'completed') {
       if (session.reportId) await viewReport(session.reportId)
+      return
+    }
+    if (
+      media.mode === 'media' &&
+      session.contactId &&
+      (media.imageCount === 0 || !media.visionModelKey)
+    ) {
+      toast.show({
+        title: '尚未提取图片或未选择视觉模型，无法进行图片分析；请先在导入页完成媒体提取',
+        tone: 'warn',
+      })
       return
     }
     const provider = await resolveProvider()
@@ -456,6 +609,17 @@ export function AnalysisWorkbench() {
 
   async function handleGenerate() {
     if (!current) return
+    if (
+      media.mode === 'media' &&
+      current.contactId &&
+      (media.imageCount === 0 || !media.visionModelKey)
+    ) {
+      toast.show({
+        title: '尚未提取图片或未选择视觉模型，无法进行图片分析；请先在导入页完成媒体提取',
+        tone: 'warn',
+      })
+      return
+    }
     const provider = await resolveProvider()
     if (!provider) return
     setStarting(true)
@@ -489,10 +653,15 @@ export function AnalysisWorkbench() {
 
   async function viewReport(reportId: string) {
     const saved = await loadSavedReport(requireToken(), reportId)
-    if (saved) {
-      setViewing(saved.content as CloudReportContent)
-      setReportOpen(true)
-    }
+    if (!saved) return
+    const session = (sessions ?? []).find((item) => item.reportId === reportId)
+    openReportContent(saved.content, {
+      contactId: saved.contactId ?? session?.contactId ?? null,
+      name: session?.contactName ?? saved.title,
+      platform: session?.source === 'file' ? 'file' : null,
+      isGroup: session?.isGroup,
+      focus: session?.focus ?? null,
+    })
   }
 
   function toggleReport(id: string) {
@@ -547,6 +716,8 @@ export function AnalysisWorkbench() {
           ? activeProject.title
           : common.title || '关系分析'
       const generated = await integrateReports({
+        reuseScope: { token: requireToken(), contactId: common.contactId, context: ['project', projectId, common.conversationId, focus] },
+        focus: distillFocus(focus),
         provider,
         reports: inputs,
         projectTitle: scopeTitle,
@@ -570,8 +741,11 @@ export function AnalysisWorkbench() {
       await refresh()
       setSelectedReportIds([])
       setIntegrateOpen(false)
-      setViewing(saved.content as CloudReportContent)
-      setReportOpen(true)
+      openReportContent(saved.content, {
+        contactId: common.contactId,
+        name: scopeTitle,
+        focus,
+      })
       toast.show({ title: '整合报告已生成并保存', tone: 'success' })
     } catch (cause) {
       setIntegrateError(
@@ -605,19 +779,58 @@ export function AnalysisWorkbench() {
   const canIntegrate =
     selectedReports.length >= 2 && selectedScopes.size === 1 && !integrating
 
+  // 分析入口当前选中的对象：优先看项目归属，其次看正在处理的批次。
+  const entryIdentity = identityOf({
+    contactId: activeProject?.contactId ?? current?.contactId ?? null,
+    name: current?.contactName ?? activeProject?.title ?? null,
+    platform: current?.source === 'file' ? 'file' : null,
+    isGroup: current?.isGroup,
+  })
+  const currentIdentity = identityOf({
+    contactId: current?.contactId ?? null,
+    name: current?.contactName ?? current?.title ?? null,
+    platform: current?.source === 'file' ? 'file' : null,
+    isGroup: current?.isGroup,
+  })
+
   return (
     <>
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <Card className="flex flex-col gap-4 p-5">
+      <div className={integrateOnly ? "mx-auto max-w-4xl" : "grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"}>
+        {!integrateOnly && <Card className="flex flex-col gap-4 p-5">
           <SectionHeading
             level={3}
             title="上传聊天文件"
             description="支持微信、QQ 等导出的 TXT / JSON / JSONL / HTML。超出单次容量时自动拆分为多个批次。"
           />
 
+          {entryIdentity ? (
+            <div className="glass flex items-center gap-3 rounded-lg p-3">
+              <ContactAvatar
+                name={entryIdentity.name}
+                avatarUrl={entryIdentity.avatarUrl ?? null}
+                platform={entryIdentity.platform ?? null}
+                size="lg"
+                ring
+                showPlatformBadge
+                isGroup={entryIdentity.isGroup}
+              />
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="truncate text-[13px] font-medium text-ink">
+                  {entryIdentity.name}
+                </span>
+                <span className="text-[11px] text-ink-muted">
+                  {entryIdentity.platform
+                    ? (PLATFORM_LABELS[entryIdentity.platform] ?? '未知来源')
+                    : '未知来源'}
+                  {entryIdentity.isGroup ? ' · 群聊' : ''}
+                </span>
+              </div>
+            </div>
+          ) : null}
+
           <label className="flex flex-col gap-1 text-[11px] text-ink-muted">
             归入分析项目
-            <select
+            <Select
               value={activeProjectId ?? ''}
               disabled={busy}
               onChange={(event) => selectProject(event.target.value || null)}
@@ -629,8 +842,17 @@ export function AnalysisWorkbench() {
                   {project.title}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
+
+          <FocusInput
+            value={focus}
+            onChange={(value) => {
+              setFocus(value)
+              saveFocusDraft(value)
+            }}
+            disabled={busy}
+          />
 
           <input
             type="file"
@@ -708,6 +930,24 @@ export function AnalysisWorkbench() {
 
           {current ? (
             <>
+              {current.contactId ? (
+                <AnalysisMaterialSelect
+                  value={media.mode}
+                  onChange={media.setMode}
+                  imageCount={media.imageCount}
+                  visionModels={media.visionOptions}
+                  visionModelKey={media.visionModelKey}
+                  onVisionModelChange={media.setVisionModelKey}
+                  disabled={busy}
+                  busy={busy}
+                  notice={media.notice}
+                  progressText={
+                    media.progress
+                      ? `图片理解进度：${media.progress.done}/${media.progress.total}（缓存复用 ${media.progress.cached}）`
+                      : null
+                  }
+                />
+              ) : null}
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   variant="primary"
@@ -750,6 +990,7 @@ export function AnalysisWorkbench() {
                 error={runner.error}
                 control={runner.control}
                 canPause={runner.phase?.kind === 'reading' || current.status === 'reading'}
+                contact={currentIdentity}
                 onPause={runner.pause}
                 onStop={() => runner.stop(current)}
                 onContinue={() => void handleContinue()}
@@ -761,10 +1002,10 @@ export function AnalysisWorkbench() {
               />
             </>
           ) : null}
-        </Card>
+        </Card>}
 
         <div className="flex flex-col gap-5">
-          <Card className="flex flex-col gap-3 p-5">
+          {!integrateOnly && <Card className="flex flex-col gap-3 p-5">
             <SectionHeading
               level={3}
               title="分析项目与批次"
@@ -869,7 +1110,7 @@ export function AnalysisWorkbench() {
                 )}
               </>
             ) : null}
-          </Card>
+          </Card>}
 
           <Card className="flex flex-col gap-3 p-5">
             <SectionHeading
@@ -884,33 +1125,52 @@ export function AnalysisWorkbench() {
             ) : (
               <>
                 <ul className="flex flex-col gap-2">
-                  {integrationCandidates.map((report) => (
-                    <li key={report.id} className="flex items-start gap-2 text-[11px] text-ink-soft">
-                      <input
-                        type="checkbox"
-                        className="mt-0.5"
-                        checked={selectedReportIds.includes(report.id)}
-                        onChange={() => toggleReport(report.id)}
-                      />
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-ink">{report.title}</span>
-                        <span className="text-[10px] text-ink-muted">
-                          {formatDateTime(report.createdAt)}
-                          {report.modelName ? ` · ${report.modelName}` : ''}
-                        </span>
-                      </span>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          setViewing(report.content as CloudReportContent)
-                          setReportOpen(true)
-                        }}
+                  {integrationCandidates.map((report) => {
+                    const identity = identityOf({ contactId: report.contactId, name: report.title })
+                    return (
+                      <li
+                        key={report.id}
+                        className="flex items-start gap-2 text-[11px] text-ink-soft"
                       >
-                        查看
-                      </Button>
-                    </li>
-                  ))}
+                        <input
+                          type="checkbox"
+                          className="mt-0.5"
+                          checked={selectedReportIds.includes(report.id)}
+                          onChange={() => toggleReport(report.id)}
+                        />
+                        {identity ? (
+                          <ContactAvatar
+                            name={identity.name}
+                            avatarUrl={identity.avatarUrl ?? null}
+                            platform={identity.platform ?? null}
+                            size="sm"
+                            showPlatformBadge
+                            isGroup={identity.isGroup}
+                          />
+                        ) : null}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-ink">{report.title}</span>
+                          <span className="text-[10px] text-ink-muted">
+                            {formatDateTime(report.createdAt)}
+                            {report.modelName ? ` · ${report.modelName}` : ''}
+                          </span>
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() =>
+                            openReportContent(report.content, {
+                              contactId: report.contactId,
+                              name: report.title,
+                              focus: focusOfReport(report.id),
+                            })
+                          }
+                        >
+                          查看
+                        </Button>
+                      </li>
+                    )
+                  })}
                 </ul>
                 <Button
                   variant="primary"
@@ -940,64 +1200,98 @@ export function AnalysisWorkbench() {
             {integratedReports.length > 0 ? (
               <div className="flex flex-col gap-2 border-t border-line pt-3">
                 <p className="text-[11px] font-medium text-ink-soft">已生成的整合报告</p>
-                {integratedReports.map((report) => (
-                  <div key={report.id} className="flex items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate text-[11px] text-ink">
-                      {report.title}
-                    </span>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        setViewing(report.content as CloudReportContent)
-                        setReportOpen(true)
-                      }}
-                    >
-                      查看
-                    </Button>
-                  </div>
-                ))}
+                {integratedReports.map((report) => {
+                  const identity = identityOf({ contactId: report.contactId, name: report.title })
+                  return (
+                    <div key={report.id} className="flex items-center gap-2">
+                      {identity ? (
+                        <ContactAvatar
+                          name={identity.name}
+                          avatarUrl={identity.avatarUrl ?? null}
+                          platform={identity.platform ?? null}
+                          size="sm"
+                          showPlatformBadge
+                          isGroup={identity.isGroup}
+                        />
+                      ) : null}
+                      <span className="min-w-0 flex-1 truncate text-[11px] text-ink">
+                        {report.title}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          openReportContent(report.content, {
+                            contactId: report.contactId,
+                            name: report.title,
+                            focus: focusOfReport(report.id),
+                          })
+                        }
+                      >
+                        查看
+                      </Button>
+                    </div>
+                  )
+                })}
               </div>
             ) : null}
           </Card>
 
-          <Card className="flex flex-col gap-3 p-5">
+          {!integrateOnly && <Card id="report-history" className="flex scroll-mt-20 flex-col gap-3 p-5">
             <SectionHeading level={3} title="历史报告" description="每次分析都会保存为独立记录。" />
             {reports.length === 0 ? (
               <p className="text-[12px] text-ink-muted">还没有保存的报告。</p>
             ) : (
               <ul className="flex flex-col gap-2">
-                {reports.slice(0, 10).map((report) => (
-                  <li
-                    key={report.id}
-                    className="flex flex-col gap-1 rounded-md border border-line bg-surface px-3 py-2"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate text-[12px] text-ink">
-                        {report.title}
-                      </span>
-                      {report.reportKind === 'integrated' ? <Badge tone="accent">整合</Badge> : null}
-                    </div>
-                    <p className="text-[10px] text-ink-muted">
-                      {formatDateTime(report.createdAt)}
-                      {report.modelName ? ` · ${report.modelName}` : ''}
-                    </p>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="self-start"
-                      onClick={() => {
-                        setViewing(report.content as CloudReportContent)
-                        setReportOpen(true)
-                      }}
+                {reports.slice(0, 10).map((report) => {
+                  const identity = identityOf({ contactId: report.contactId, name: report.title })
+                  return (
+                    <li
+                      key={report.id}
+                      className="flex flex-col gap-1 rounded-md border border-line bg-surface px-3 py-2"
                     >
-                      查看报告
-                    </Button>
-                  </li>
-                ))}
+                      <div className="flex items-center gap-2">
+                        {identity ? (
+                          <ContactAvatar
+                            name={identity.name}
+                            avatarUrl={identity.avatarUrl ?? null}
+                            platform={identity.platform ?? null}
+                            size="sm"
+                            showPlatformBadge
+                            isGroup={identity.isGroup}
+                          />
+                        ) : null}
+                        <span className="min-w-0 flex-1 truncate text-[12px] text-ink">
+                          {report.title}
+                        </span>
+                        {report.reportKind === 'integrated' ? (
+                          <Badge tone="accent">整合</Badge>
+                        ) : null}
+                      </div>
+                      <p className="text-[10px] text-ink-muted">
+                        {formatDateTime(report.createdAt)}
+                        {report.modelName ? ` · ${report.modelName}` : ''}
+                      </p>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="self-start"
+                        onClick={() =>
+                          openReportContent(report.content, {
+                            contactId: report.contactId,
+                            name: report.title,
+                            focus: focusOfReport(report.id),
+                          })
+                        }
+                      >
+                        查看报告
+                      </Button>
+                    </li>
+                  )
+                })}
               </ul>
             )}
-          </Card>
+          </Card>}
         </div>
       </div>
 
@@ -1007,20 +1301,13 @@ export function AnalysisWorkbench() {
         </Card>
       ) : null}
 
-      <Card tone="muted" className="mt-4 flex items-start gap-2 p-4">
-        <Icon name="alert" size={14} className="mt-0.5 text-warn" />
-        <p className="text-[11px] leading-relaxed text-ink-muted text-pretty">
-          报告是对聊天记录的有限解读，不是心理测量，也不构成对任何人的判断。重要结论会附上可回查的聊天证据。
-        </p>
-      </Card>
-
       <Dialog
         open={integrateOpen}
         onClose={() => {
           if (!integrating) setIntegrateOpen(false)
         }}
         title="整合关系报告"
-        description="整合只发送已保存的报告内容、结论与证据索引，不会重新读取原始聊天记录。"
+        description="只整合已保存的报告内容，不重新读取聊天记录。"
         size="md"
         footer={
           <>
@@ -1040,9 +1327,16 @@ export function AnalysisWorkbench() {
       >
         <div className="flex flex-col gap-3 text-[12px] text-ink-soft">
           <p>
-            将对 {selectedReportIds.length} 份报告做跨阶段综合分析，可能需要 1 次以上模型请求，
-            会产生额外 token 费用。原始批次报告会保留，整合失败也不影响已有报告。
+            整合 {selectedReportIds.length} 份报告会产生额外 token 费用；原始报告保持不变。
           </p>
+          <FocusInput
+            value={focus}
+            onChange={(value) => {
+              setFocus(value)
+              saveFocusDraft(value)
+            }}
+            disabled={integrating}
+          />
           <ThinkingLevelSelect
             providerId={selection?.providerId}
             model={selection?.model}
@@ -1072,15 +1366,24 @@ export function AnalysisWorkbench() {
       </Dialog>
 
       <Dialog open={reportOpen} onClose={() => setReportOpen(false)} title="关系分析报告" size="lg">
-        {viewing ? <CloudReportView content={viewing} /> : null}
+        {viewing ? (
+          <CloudReportView
+            content={viewing} ownerId={viewingMeta?.contactId}
+            identity={viewingMeta?.identity ?? null}
+            focus={viewingMeta?.focus ?? null}
+            onViewEvidence={viewingMeta?.contactId ? setEvidenceIds : undefined}
+            history={reports.filter((report) => Boolean(viewingMeta?.contactId) && report.contactId === viewingMeta?.contactId)}
+          />
+        ) : null}
       </Dialog>
+      <EvidenceDialog contactId={viewingMeta?.contactId} conversationId={viewing?.scope?.conversationId} open={evidenceIds.length > 0} ids={evidenceIds} onClose={() => setEvidenceIds([])} />
     </>
   )
 }
 
 function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded border border-line bg-surface-muted/60 px-2 py-1.5">
+    <div className="rounded-md border border-line bg-surface-muted/60 px-2.5 py-2">
       <p className="text-[10px] text-ink-muted">{label}</p>
       <p className="text-ink tabular-nums">{value}</p>
     </div>

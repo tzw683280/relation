@@ -11,14 +11,20 @@
 import { createServer } from 'node:http'
 import { spawn } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ENGINE_SCRIPT = path.join(HERE, 'engine_cli.py')
+const CACHE_SCRIPT = path.join(HERE, 'wechat_cache.py')
+const QQ_PROBE_SCRIPT = path.join(HERE, 'connectors', 'qq_probe.py')
+const QQ_READER_SCRIPT = path.join(HERE, 'connectors', 'qq_reader.py')
 const PORT = Number(process.env.RELATION_ENGINE_PORT || 47653)
 const HOST = '127.0.0.1'
-const PYTHON = process.env.RELATION_ENGINE_PYTHON || path.join(HERE, '.venv', 'Scripts', 'python.exe')
+const RUNTIME_PYTHON = path.join(HERE, '..', 'runtime', 'python', 'python.exe')
+const PYTHON = process.env.RELATION_ENGINE_PYTHON || (existsSync(RUNTIME_PYTHON) ? RUNTIME_PYTHON : path.join(HERE, '.venv', 'Scripts', 'python.exe'))
+const QQ_PYTHON = process.env.RELATION_QQ_PYTHON || PYTHON
 const ENGINE_VERSION = '0.3.0'
 const ENGINE_NAME = (process.env.RELATION_ENGINE_NAME || 'Windows 本地助手').slice(0, 80)
 
@@ -142,9 +148,9 @@ function fail(res, status, code, message, origin) {
   json(res, status, { ok: false, error: { code, message } }, origin)
 }
 
-function runEngine(args, timeoutMs = 120_000, input = null) {
+function runEngine(args, timeoutMs = 120_000, input = null, script = ENGINE_SCRIPT, python = PYTHON) {
   return new Promise((resolve) => {
-    const child = spawn(PYTHON, [ENGINE_SCRIPT, ...args], {
+    const child = spawn(python, ['-B', script, ...args], {
       cwd: HERE,
       shell: false,
       windowsHide: true,
@@ -156,12 +162,12 @@ function runEngine(args, timeoutMs = 120_000, input = null) {
       child.kill()
       resolve({ ok: false, code: 'ENGINE_TIMEOUT', message: '读取引擎响应超时' })
     }, timeoutMs)
-    child.stdout.on('data', (chunk) => {
-      out += chunk.toString('utf8')
+    child.stdout.setEncoding('utf8').on('data', (chunk) => {
+      out += chunk
       if (out.length > 32 * 1024 * 1024) child.kill()
     })
-    child.stderr.on('data', (chunk) => {
-      err += chunk.toString('utf8').slice(0, 4000)
+    child.stderr.setEncoding('utf8').on('data', (chunk) => {
+      err += chunk.slice(0, 4000)
     })
     child.on('error', (error) => {
       clearTimeout(timer)
@@ -188,6 +194,106 @@ function runEngine(args, timeoutMs = 120_000, input = null) {
       child.stdin.end(input)
     }
   })
+}
+
+let qqProbeInFlight = null
+
+function runQqProbe() {
+  qqProbeInFlight ??= runEngine([], 16_000, null, QQ_PROBE_SCRIPT).finally(() => { qqProbeInFlight = null })
+  return qqProbeInFlight
+}
+
+function runQqReader(args, timeoutMs = 300_000) {
+  return runEngine(args, timeoutMs, null, QQ_READER_SCRIPT, QQ_PYTHON)
+}
+
+/**
+ * 微信解密缓存清理：异步执行，失败只记日志，不阻塞启动。
+ * 只输出数量，不输出账号标识、完整目录或聊天内容。
+ */
+let cacheCleanupInFlight = null
+
+function cleanupWechatCache() {
+  cacheCleanupInFlight ??= runEngine(['cleanup'], 90_000, null, CACHE_SCRIPT, PYTHON)
+    .then((result) => {
+      if (!result.ok || result.payload?.ok === false) {
+        console.warn('微信解密缓存清理失败（已忽略，不影响启动）')
+        return
+      }
+      const deleted = Number(result.payload?.data?.deleted) || 0
+      if (deleted > 0) console.log(`微信解密缓存清理完成：删除 ${deleted} 个过期目录`)
+    })
+    .catch(() => console.warn('微信解密缓存清理异常（已忽略）'))
+    .finally(() => {
+      cacheCleanupInFlight = null
+    })
+  return cacheCleanupInFlight
+}
+
+/** 仅允许不带 Origin 的本机调用，或来自 loopback 页面的调用。 */
+function isLocalOrigin(origin) {
+  if (!origin) return true
+  try {
+    const parsed = new URL(origin)
+    return (
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === '[::1]'
+    )
+  } catch {
+    return false
+  }
+}
+
+/**
+ * 缓存清理的鉴权：
+ * 1. 浏览器直连时使用短期本机会话；
+ * 2. 本机 API 转发时没有会话，改用 Launcher 注入的本机访问令牌，
+ *    并通过回环地址上的 /health 与 /api/v1/auth/me 校验。
+ */
+async function authorizeLocalCacheRequest(req, origin) {
+  if (sessionOf(req)) return true
+  const apiOrigin = CLOUD_API_ORIGIN || cloudApiFor(origin)
+  if (!/^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(apiOrigin || '')) return false
+  return verifyLocalQqRequest(req.headers.authorization, apiOrigin).catch(() => false)
+}
+
+/**
+ * QQ 隐私保护：界面与日志都不需要完整 QQ 号、本地数据目录和密钥状态。
+ * - 响应体裁剪：只保留功能必需字段（uin 用于会话/导入的账号隔离），其余技术字段不下发；
+ * - 错误文本脱敏：去掉完整账号、本地路径与长数字，避免错误提示泄露隐私。
+ */
+const QQ_SENSITIVE_KEYS = new Set(['dataDir', 'dbDir', 'mediaDir', 'dbSize', 'walSize', 'keyCached', 'candidates'])
+
+function stripQqSensitive(value) {
+  if (!value || typeof value !== 'object') return value
+  if (Array.isArray(value)) return value.map(stripQqSensitive)
+  const out = {}
+  for (const [key, item] of Object.entries(value)) {
+    if (QQ_SENSITIVE_KEYS.has(key)) continue
+    out[key] = stripQqSensitive(item)
+  }
+  return out
+}
+
+function sanitizeQqMessage(text) {
+  if (typeof text !== 'string' || !text) return text
+  return text
+    .replace(/qq:\d{5,20}:/g, 'qq:***:')
+    .replace(/[A-Za-z]:\\[^\s"']+/g, '本地数据目录')
+    .replace(/\b\d{5,20}\b/g, '***')
+}
+
+async function verifyLocalQqRequest(authorization, apiOrigin = CLOUD_API_ORIGIN) {
+  if (!apiOrigin || typeof authorization !== 'string' ||
+      !/^Bearer [A-Za-z0-9._-]{16,128}$/.test(authorization)) return false
+  const options = { redirect: 'error', signal: AbortSignal.timeout(2500) }
+  const health = await fetch(`${apiOrigin}/health`, options)
+  if (!health.ok || (await health.json())?.data?.localMode !== true) return false
+  const user = await fetch(`${apiOrigin}/api/v1/auth/me`, { ...options, headers: { authorization } })
+  const valid = user.ok && (await user.json())?.ok === true
+  if (!user.ok) await user.body?.cancel().catch(() => undefined)
+  return valid
 }
 
 async function readSecret(name) {
@@ -437,7 +543,7 @@ const server = createServer(async (req, res) => {
     res.writeHead(204, {
       ...corsHeaders(allowedOrigin),
       'access-control-allow-methods': 'GET,POST,PUT,DELETE,OPTIONS',
-      'access-control-allow-headers': `content-type,${SESSION_HEADER}`,
+      'access-control-allow-headers': `authorization,content-type,${SESSION_HEADER}`,
       'access-control-max-age': '600',
     })
     res.end()
@@ -457,6 +563,7 @@ const server = createServer(async (req, res) => {
           engine: 'relation-wechat-engine',
           version: ENGINE_VERSION,
           apiOrigin: CLOUD_API_ORIGIN,
+          qqClientStatus: true,
           pid: process.pid,
           loopbackOnly: true,
         },
@@ -627,7 +734,9 @@ const server = createServer(async (req, res) => {
           allowedOrigin,
         )
       } catch (error) {
-        if (error?.code === 'DEVICE_REVOKED') {
+        // 设备记录已失效或是被重置：清掉本机绑定，让页面回到「待配对」，
+        // 用户可以直接重新配对，而不是卡在「已连接但所有操作都失败」。
+        if (error?.code === 'DEVICE_REVOKED' || error?.code === 'DEVICE_NOT_PAIRED') {
           await clearBinding().catch(() => undefined)
         }
         throw error
@@ -763,6 +872,129 @@ const server = createServer(async (req, res) => {
       }
     }
 
+    if (url.pathname.startsWith('/qq/')) {
+      const apiOrigin = CLOUD_API_ORIGIN || cloudApiFor(origin)
+      if (!/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(apiOrigin || '') ||
+          (origin && !isAllowedOrigin(origin))) {
+        return fail(res, 403, 'QQ_LOCAL_ONLY', 'QQ 读取仅供本机 Relation 使用', allowedOrigin)
+      }
+      if (!await verifyLocalQqRequest(req.headers.authorization, apiOrigin).catch(() => false)) {
+        return fail(res, 401, 'UNAUTHORIZED', '请通过 Relation 桌面启动器连接本机 API', allowedOrigin)
+      }
+      if (req.method === 'GET' && url.pathname === '/qq/status') {
+        const result = await runQqReader(['status'], 120_000)
+        if (!result.ok || result.payload?.ok !== true) {
+          return fail(res, 502, 'QQ_STATUS_FAILED',
+            sanitizeQqMessage(result.message || result.payload?.error) || '无法检查本机 QQ', allowedOrigin)
+        }
+        return json(res, 200, { ok: true, data: stripQqSensitive(result.payload) }, allowedOrigin)
+      }
+      if (req.method === 'GET' && url.pathname === '/qq/sessions') {
+        const args = ['sessions']
+        const account = url.searchParams.get('account')
+        if (account && /^[1-9]\d{4,19}$/.test(account)) args.push('--account', account)
+        const result = await runQqReader(args, 300_000)
+        if (!result.ok) {
+          return fail(res, 502, result.code || 'QQ_SESSIONS_FAILED',
+            sanitizeQqMessage(result.message) || '无法读取 QQ 会话列表', allowedOrigin)
+        }
+        if (result.payload?.ok !== true) {
+          return fail(res, 502, 'QQ_SESSIONS_FAILED',
+            sanitizeQqMessage(result.payload?.error) || '无法读取 QQ 会话列表', allowedOrigin)
+        }
+        return json(res, 200, { ok: true, data: stripQqSensitive(result.payload) }, allowedOrigin)
+      }
+      if (req.method === 'POST' &&
+          (url.pathname === '/qq/payload' || url.pathname === '/qq/read')) {
+        let body = {}
+        try {
+          const raw = await readBody(req)
+          body = raw ? JSON.parse(raw) : {}
+        } catch {
+          return fail(res, 400, 'VALIDATION', '请求体格式不正确', allowedOrigin)
+        }
+        const args = [url.pathname === '/qq/read' ? 'read' : 'payload']
+        if (body?.kind !== undefined && !['private', 'group'].includes(body.kind)) {
+          return fail(res, 400, 'VALIDATION', 'QQ 会话类型不正确', allowedOrigin)
+        }
+        if (typeof body?.kind === 'string') args.push('--kind', body.kind)
+        if (typeof body?.chatId === 'string' && body.chatId) args.push('--chat', body.chatId)
+        for (const [field, flag] of [['start', '--start'], ['end', '--end']]) {
+          if (typeof body?.[field] === 'string' && body[field]) args.push(flag, body[field])
+        }
+        if (Number.isInteger(body?.afterTs)) args.push('--after-ts', String(body.afterTs))
+        if ((typeof body?.afterId === 'string' && /^\d+$/.test(body.afterId)) ||
+            Number.isInteger(body?.afterId)) {
+          args.push('--after-id', String(body.afterId))
+        }
+        if (Number.isInteger(body?.limit)) args.push('--limit', String(body.limit))
+        if (typeof body?.account === 'string' && /^[1-9]\d{4,19}$/.test(body.account)) {
+          args.push('--account', body.account)
+        }
+        if (Array.isArray(body?.sessions) && body.sessions.length > 0) {
+          const externalPattern = /^qq:\d{5,20}:(private|group):[\w-]{1,80}$/
+          const cleaned = body.sessions.slice(0, 200).map((item) => {
+            if (typeof item === 'string') return externalPattern.test(item) ? item : null
+            if (!item || typeof item !== 'object') return null
+            if (typeof item.externalId !== 'string' || !externalPattern.test(item.externalId)) return null
+            const entry = { externalId: item.externalId }
+            if (Number.isInteger(item.afterTs)) entry.afterTs = item.afterTs
+            if (typeof item.afterId === 'string' && /^\d+$/.test(item.afterId)) entry.afterId = item.afterId
+            else if (Number.isInteger(item.afterId)) entry.afterId = item.afterId
+            return entry
+          }).filter(Boolean)
+          if (cleaned.length > 0) args.push('--sessions', JSON.stringify(cleaned))
+        }
+        const result = await runQqReader(args, 300_000)
+        if (!result.ok) {
+          return fail(res, 502, result.code || 'QQ_READ_FAILED',
+            sanitizeQqMessage(result.message) || 'QQ 读取失败', allowedOrigin)
+        }
+        if (result.payload?.ok !== true) {
+          return fail(res, 502, 'QQ_READ_FAILED',
+            sanitizeQqMessage(result.payload?.error) || 'QQ 读取失败', allowedOrigin)
+        }
+        return json(res, 200, { ok: true, data: stripQqSensitive(result.payload) }, allowedOrigin)
+      }
+      if (req.method === 'POST' && url.pathname === '/qq/media') {
+        let body = {}
+        try {
+          const raw = await readBody(req, 64 * 1024)
+          body = raw ? JSON.parse(raw) : {}
+        } catch {
+          return fail(res, 400, 'VALIDATION', '请求体格式不正确', allowedOrigin)
+        }
+        const externalPattern = /^qq:\d{5,20}:(private|group):[\w-]{1,80}$/
+        const sessions = Array.isArray(body?.sessions)
+          ? body.sessions.filter((item) => typeof item === 'string' && externalPattern.test(item)).slice(0, 200)
+          : []
+        if (sessions.length === 0) {
+          return fail(res, 400, 'VALIDATION', '请至少选择一个有效的会话', allowedOrigin)
+        }
+        const args = ['media', '--sessions', JSON.stringify(sessions)]
+        if (typeof body?.account === 'string' && /^[1-9]\d{4,19}$/.test(body.account)) {
+          args.push('--account', body.account)
+        }
+        for (const [field, flag] of [['start', '--start'], ['end', '--end']]) {
+          if (typeof body?.[field] === 'string' && body[field]) args.push(flag, body[field])
+        }
+        if (Number.isInteger(body?.limit)) {
+          args.push('--limit', String(Math.min(Math.max(body.limit, 1), 50000)))
+        }
+        const result = await runQqReader(args, 600_000)
+        if (!result.ok) {
+          return fail(res, 502, result.code || 'QQ_MEDIA_FAILED',
+            sanitizeQqMessage(result.message) || 'QQ 媒体提取失败', allowedOrigin)
+        }
+        if (result.payload?.ok !== true) {
+          return fail(res, 502, 'QQ_MEDIA_FAILED',
+            sanitizeQqMessage(result.payload?.error) || 'QQ 媒体提取失败', allowedOrigin)
+        }
+        return json(res, 200, { ok: true, data: stripQqSensitive(result.payload) }, allowedOrigin)
+      }
+      return fail(res, 404, 'QQ_ROUTE', 'QQ 接口不存在', allowedOrigin)
+    }
+
     if (req.method === 'GET' && url.pathname === '/engine/status') {
       if (!requireSession(req, res, allowedOrigin)) return
       const result = await runEngine(['status'], 30_000)
@@ -773,6 +1005,37 @@ const server = createServer(async (req, res) => {
       if (!requireSession(req, res, allowedOrigin)) return
       const result = await runEngine(['accounts'], 60_000)
       return respond(res, result, allowedOrigin)
+    }
+
+    /** 清理本机微信解密缓存：仅本机来源，返回删除的目录数量，不返回路径。 */
+    if (req.method === 'POST' && url.pathname === '/wechat/cache/purge') {
+      if (!isLocalOrigin(origin)) {
+        return fail(res, 403, 'LOCAL_ONLY', '缓存清理仅允许本机操作', allowedOrigin)
+      }
+      if (!await authorizeLocalCacheRequest(req, origin)) {
+        return fail(res, 401, 'UNAUTHORIZED', '本机助手会话已失效，请重新连接', allowedOrigin)
+      }
+      let body = {}
+      try {
+        const raw = await readBody(req)
+        body = raw ? JSON.parse(raw) : {}
+      } catch {
+        return fail(res, 400, 'VALIDATION', '请求体格式不正确', allowedOrigin)
+      }
+      const account = body?.account
+      if (account !== undefined && account !== null &&
+          !(typeof account === 'string' && WXID_RE.test(account))) {
+        return fail(res, 400, 'VALIDATION', 'wxid 格式不正确', allowedOrigin)
+      }
+      const args = typeof account === 'string' && account
+        ? ['purge', '--account', account]
+        : ['purge-all']
+      const result = await runEngine(args, 90_000, null, CACHE_SCRIPT, PYTHON)
+      if (!result.ok || result.payload?.ok === false) {
+        return fail(res, 502, 'CACHE_PURGE_FAILED', '清理本机微信解密缓存失败', allowedOrigin)
+      }
+      const deleted = Number(result.payload?.data?.deleted) || 0
+      return json(res, 200, { ok: true, data: { deleted } }, allowedOrigin)
     }
 
     if (req.method === 'POST' && url.pathname === '/wechat/connect') {
@@ -835,6 +1098,47 @@ const server = createServer(async (req, res) => {
       if (start !== null) args.push('--start', String(start))
       if (end !== null) args.push('--end', String(end))
       const result = await runEngine(args, 180_000)
+      return respond(res, result, allowedOrigin)
+    }
+
+    /** 提取图片与表情：只写本机媒体目录并返回逐消息关联，不返回绝对路径。 */
+    if (req.method === 'POST' && url.pathname === '/wechat/media') {
+      if (!requireSession(req, res, allowedOrigin)) return
+      let body = {}
+      try {
+        const raw = await readBody(req)
+        body = raw ? JSON.parse(raw) : {}
+      } catch {
+        return fail(res, 400, 'VALIDATION', '请求体格式不正确', allowedOrigin)
+      }
+      const session = body?.session
+      if (!validateSessionId(session)) {
+        return fail(res, 400, 'VALIDATION', 'session 参数缺失或格式不正确', allowedOrigin)
+      }
+      const wxid = body?.wxid
+      if (wxid !== undefined && wxid !== null && !(typeof wxid === 'string' && WXID_RE.test(wxid))) {
+        return fail(res, 400, 'VALIDATION', 'wxid 格式不正确', allowedOrigin)
+      }
+      const args = []
+      if (typeof wxid === 'string' && wxid) args.push('--wxid', wxid)
+      args.push('media', '--session', session)
+      for (const [field, flag, limit] of [
+        ['start', '--start', 4_000_000_000],
+        ['end', '--end', 4_000_000_000],
+        ['maxItems', '--max-items', 20_000],
+      ]) {
+        const value = body?.[field]
+        if (value === undefined || value === null) continue
+        if (!Number.isInteger(value) || value < 0 || value > limit) {
+          return fail(res, 400, 'VALIDATION', `${field} 参数超出范围`, allowedOrigin)
+        }
+        args.push(flag, String(value))
+      }
+      if (body?.noKeyScan === true) args.push('--no-key-scan')
+      const result = await runEngine(args, 600_000)
+      if (result.ok && result.payload?.data && typeof result.payload.data === 'object') {
+        delete result.payload.data.mediaDir
+      }
       return respond(res, result, allowedOrigin)
     }
 
@@ -984,6 +1288,8 @@ server.listen(PORT, HOST, () => {
     `云端地址：${CLOUD_API_OVERRIDE || '同源（生产）或 http://localhost:3000（开发）'}`,
   )
   console.log('请在 Relation 网页中完成本机助手配对；端口不要暴露到局域网。')
+  // 启动时异步清理过期缓存；失败只记日志，不影响服务可用性。
+  void cleanupWechatCache()
 })
 
 for (const signal of ['SIGINT', 'SIGTERM']) {

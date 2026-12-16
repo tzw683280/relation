@@ -6,6 +6,7 @@ import process from 'node:process'
 import { promisify } from 'node:util'
 
 import { config } from '../config.js'
+import { logger, redactText } from '../lib/logger.js'
 import { pool } from './pool.js'
 
 const execFileAsync = promisify(execFile)
@@ -164,7 +165,7 @@ async function createBackupIfPossible(): Promise<string | null> {
       ['--format=custom', '--no-owner', '--no-privileges', '--file', filePath, config.databaseUrl],
       { timeout: 120_000, windowsHide: true },
     )
-    console.log(`[migrate] 已创建升级前备份：${filePath}`)
+    logger.info('migration_backup_created', { code: 'OK' })
     return filePath
   } catch (error) {
     const isMissing =
@@ -182,7 +183,7 @@ async function createBackupIfPossible(): Promise<string | null> {
 
 function truncateError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error)
-  return message.slice(0, MAX_ERROR_LENGTH)
+  return redactText(message).slice(0, MAX_ERROR_LENGTH)
 }
 
 async function startRun(name: string, checksum: string, backupPath: string | null): Promise<number> {
@@ -216,7 +217,18 @@ function sqlForEnvironment(sql: string): string {
   return sql.replace(/CREATE\s+EXTENSION[^;]*;/gi, '-- [local] CREATE EXTENSION skipped\n')
 }
 
-export async function runMigrations(migrationsDir: string): Promise<string[]> {
+export interface MigrationHooks {
+  /**
+   * 在执行待应用的迁移之前调用（只在确实有待应用迁移时触发，
+   * 因此不会每次启动都产生备份）。抛错会中止本次迁移。
+   */
+  beforeApply?: (pending: string[]) => Promise<void>
+}
+
+export async function runMigrations(
+  migrationsDir: string,
+  hooks?: MigrationHooks,
+): Promise<string[]> {
   const client = await pool.connect()
   try {
     if (!config.localMode) {
@@ -244,6 +256,9 @@ export async function runMigrations(migrationsDir: string): Promise<string[]> {
       if (pending.length === 0) return []
 
       for (const file of pending) assertNoDestructiveSql(file.sql)
+
+      // 升级前保护：只在有待应用迁移时创建快照，避免每次启动重复备份。
+      await hooks?.beforeApply?.(pending.map((file) => file.name))
 
       const backupPath = await createBackupIfPossible()
       const done: string[] = []

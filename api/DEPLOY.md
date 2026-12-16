@@ -1,6 +1,7 @@
 # Relation 后端部署说明
 
-> **生产部署请优先使用仓库根目录的 `deploy/docker-compose.prod.yml`。**
+> 本文仅供旧云端部署与迁移维护。Windows 正式版由 Launcher 管理本机 API 和 PGlite，无需独立服务器、域名或 Docker。见[本地模式](../docs/LOCAL-FIRST.md)。
+> 维护旧云端部署时使用仓库根目录的 `deploy/docker-compose.prod.yml`。
 > 它包含 web 镜像、Nginx 同源 `/api/` 反代、SPA 回退、仅容器内可见的 PostgreSQL、
 > 持久化的数据库卷与迁移备份卷。开发环境仍可使用本文件下方的 `api/docker-compose.yml`。
 >

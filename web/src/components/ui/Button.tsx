@@ -3,24 +3,25 @@ import type { ComponentPropsWithRef } from 'react'
 import { cn } from '@/lib/cn'
 import { Icon, type IconName } from '@/components/ui/Icon'
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'stage'
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'glass' | 'danger' | 'stage'
 export type ButtonSize = 'sm' | 'md' | 'lg'
 
 const base =
-  'inline-flex items-center justify-center gap-2 rounded-md font-medium whitespace-nowrap transition-[background-color,border-color,color,box-shadow] duration-150 disabled:pointer-events-none disabled:opacity-45'
+  'inline-flex items-center justify-center gap-2 rounded-md font-medium whitespace-nowrap transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-[var(--ease-soft)] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45'
 
 const variantClass: Record<ButtonVariant, string> = {
-  primary: 'bg-accent text-on-accent shadow-card hover:bg-accent-hover active:translate-y-px',
+  primary: 'bg-accent text-on-accent shadow-card hover:bg-accent-hover',
   secondary:
-    'border border-line-strong bg-surface text-ink hover:border-ink-muted hover:bg-surface-muted active:translate-y-px',
+    'border border-line bg-surface text-ink hover:border-line-strong hover:bg-surface-muted',
   ghost: 'text-ink-soft hover:bg-surface-muted hover:text-ink',
+  glass: 'glass-chip text-ink hover:brightness-102',
   danger:
-    'border border-danger/30 bg-danger-soft text-danger hover:border-danger/50 hover:bg-danger/15',
-  stage: 'bg-gold text-on-gold hover:brightness-108 active:translate-y-px',
+    'border border-danger/25 bg-danger-soft text-danger hover:border-danger/40 hover:bg-danger/12',
+  stage: 'bg-gold text-on-gold hover:brightness-106',
 }
 
 const sizeClass: Record<ButtonSize, string> = {
-  sm: 'h-8 px-3 text-[13px]',
+  sm: 'h-8 px-3.5 text-[13px]',
   md: 'h-10 px-4 text-sm',
   lg: 'h-11 px-5 text-[15px]',
 }

@@ -16,7 +16,7 @@ public sealed class BridgeManager : IAsyncDisposable
 {
     private readonly LauncherPaths _paths;
     private readonly LauncherConfig _config;
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(1) };
+    private readonly HttpClient _http = new(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(1) };
     private Process? _process;
     private NativeJob? _job;
 
@@ -174,7 +174,8 @@ public sealed class BridgeManager : IAsyncDisposable
                 : null;
             var apiOrigin = data.TryGetProperty("apiOrigin", out var originValue) ? originValue.GetString() : null;
             var pid = data.TryGetProperty("pid", out var pidValue) ? pidValue.GetInt32() : 0;
-            return new EngineHealth(engine, version, apiOrigin, pid);
+            var qqClientStatus = data.TryGetProperty("qqClientStatus", out var qqValue) && qqValue.ValueKind == JsonValueKind.True;
+            return new EngineHealth(engine, version, apiOrigin, pid, qqClientStatus);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -271,10 +272,10 @@ public sealed class BridgeManager : IAsyncDisposable
         await StopAsync();
     }
 
-    private sealed record EngineHealth(string? Engine, string? Version, string? ApiOrigin, int Pid)
+    private sealed record EngineHealth(string? Engine, string? Version, string? ApiOrigin, int Pid, bool QqClientStatus)
     {
         public bool Matches(string apiOrigin) =>
             string.Equals(Engine, "relation-wechat-engine", StringComparison.Ordinal) &&
-            string.Equals(ApiOrigin, apiOrigin, StringComparison.Ordinal);
+            string.Equals(ApiOrigin, apiOrigin, StringComparison.Ordinal) && QqClientStatus;
     }
 }

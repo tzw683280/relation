@@ -13,7 +13,7 @@ export function NotFoundPage() {
         <span className="text-sm font-semibold tracking-[0.08em] text-ink">RELATION</span>
       </div>
       <p className="font-mono text-[11px] tracking-[0.3em] text-ink-muted">404</p>
-      <h1 className="font-serif text-2xl text-ink">这个页面不存在</h1>
+      <h1 className="text-2xl font-semibold tracking-tight text-ink">这个页面不存在</h1>
       <p className="max-w-sm text-[13px] text-ink-muted text-pretty">
         链接可能已失效，或路由尚未建立。你的本地数据不受影响。
       </p>

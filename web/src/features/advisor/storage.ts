@@ -9,7 +9,7 @@ import type {
 } from '@/features/advisor/types'
 
 /**
- * 沟通顾问历史的云端存储。
+ * 旧版沟通顾问的咨询历史，按用户和联系人读取。
  * - 关联用户与联系人，刷新、重新登录或换浏览器后可以恢复；
  * - 只保存问题、AI 建议与用户反馈，不保存完整聊天记录；
  * - 按账号隔离，不能读取或覆盖他人的咨询。
@@ -85,27 +85,31 @@ function toSession(item: ServerConsultation, userId: string): AdvisorSession {
 export async function listAdvisorSessions(
   token: string,
   userId: string,
-  contactId?: string | null,
+  contactId: string,
 ): Promise<AdvisorSession[]> {
   const search = new URLSearchParams()
-  if (contactId) search.set('contactId', contactId)
+  if (!contactId) throw new Error('缺少联系人。')
+  search.set('contactId', contactId)
   const query = search.toString()
   const data = await apiRequest<{ items: ServerConsultation[] }>(
     `/api/v1/advisor${query ? `?${query}` : ''}`,
     { token },
   )
-  return data.items.map((item) => toSession(item, userId))
+  return data.items.filter((item) => item.contactId === contactId).map((item) => toSession(item, userId))
 }
 
 export async function getAdvisorSession(
   token: string,
   userId: string,
   id: string,
+  contactId: string,
 ): Promise<AdvisorSession | null> {
+  if (!contactId) throw new Error('缺少联系人。')
   const data = await apiRequest<{ item: ServerConsultation }>(
-    `/api/v1/advisor/${encodeURIComponent(id)}`,
+    `/api/v1/advisor/${encodeURIComponent(id)}?contactId=${encodeURIComponent(contactId)}`,
     { token },
   )
+  if (data.item.contactId !== contactId) throw new Error('咨询记录与联系人不匹配。')
   return toSession(data.item, userId)
 }
 
@@ -113,6 +117,7 @@ export async function saveAdvisorSession(
   token: string,
   session: AdvisorSession,
 ): Promise<AdvisorSession> {
+  if (!session.contactId) throw new Error('缺少联系人。')
   const data = await apiRequest<{ item: ServerConsultation }>(
     `/api/v1/advisor/${encodeURIComponent(session.id)}`,
     {
@@ -135,9 +140,11 @@ export async function saveAdvisorSession(
       },
     },
   )
+  if (data.item.contactId !== session.contactId) throw new Error('咨询记录与联系人不匹配。')
   return toSession(data.item, session.userId)
 }
 
-export async function deleteAdvisorSession(token: string, id: string): Promise<void> {
-  await apiRequest(`/api/v1/advisor/${encodeURIComponent(id)}`, { method: 'DELETE', token })
+export async function deleteAdvisorSession(token: string, id: string, contactId: string): Promise<void> {
+  if (!contactId) throw new Error('缺少联系人。')
+  await apiRequest(`/api/v1/advisor/${encodeURIComponent(id)}?contactId=${encodeURIComponent(contactId)}`, { method: 'DELETE', token })
 }

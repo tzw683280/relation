@@ -33,16 +33,16 @@ export function EmptyState({
     >
       <span
         className={cn(
-          'inline-flex size-12 items-center justify-center rounded-full border shadow-card',
+          'inline-flex size-12 items-center justify-center rounded-full border',
           isStage
             ? 'border-stage-line bg-stage-line/60 text-stage-muted'
-            : 'border-line bg-gradient-to-br from-accent-soft via-surface to-mist-soft text-ink-soft',
+            : 'border-line bg-surface-muted text-ink-soft',
         )}
       >
         <Icon name={icon} size={21} />
       </span>
       <div className="flex max-w-md flex-col gap-1.5">
-        <p className={cn('font-serif text-base', isStage ? 'text-stage-ink' : 'text-ink')}>
+        <p className={cn('text-base font-semibold', isStage ? 'text-stage-ink' : 'text-ink')}>
           {title}
         </p>
         <p

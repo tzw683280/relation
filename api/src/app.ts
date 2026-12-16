@@ -22,7 +22,10 @@ import { feedbackRoutes } from './features/feedback/routes.js'
 import { importBatchRoutes } from './features/import-batches/routes.js'
 import { legacyRoutes } from './features/legacy/routes.js'
 import { localMigrationRoutes } from './features/local-migration/routes.js'
+import { mediaRoutes } from './features/media/routes.js'
+import { memoryRoutes } from './features/memories/routes.js'
 import { messageRoutes } from './features/messages/routes.js'
+import { qqRoutes, qqAssetRoutes, qqAvatarRoutes } from './features/qq/routes.js'
 import { reportRoutes } from './features/reports/routes.js'
 import { settingsRoutes } from './features/settings/routes.js'
 import { styleRoutes } from './features/styles/routes.js'
@@ -32,6 +35,7 @@ import type { AppEnv } from './lib/auth.js'
 import { errorCodes } from './lib/errors.js'
 import { handleError, jsonError, ok } from './lib/http.js'
 import { logger } from './lib/logger.js'
+import { getStartupWarnings } from './lib/startup-status.js'
 
 export const app = new Hono<AppEnv>()
 
@@ -113,7 +117,10 @@ app.get('/health', async (c) => {
       db,
       service: config.localMode ? 'relation-local-api' : 'relation-api',
       localMode: config.localMode,
-      ...(config.localMode ? { pid: process.pid } : {}),
+      // 本机模式把启动期提示（如数据密钥缺失）上报给 Launcher 显示在状态栏。
+      ...(config.localMode
+        ? { pid: process.pid, warnings: getStartupWarnings() }
+        : {}),
       timestamp: new Date().toISOString(),
     }),
   )
@@ -132,7 +139,12 @@ app.route('/api/v1/feedback', feedbackRoutes)
 app.route('/api/v1/import-batches', importBatchRoutes)
 app.route('/api/v1/legacy-imports', legacyRoutes)
 app.route('/api/v1/local-migration', localMigrationRoutes)
+app.route('/api/v1/media', mediaRoutes)
+app.route('/api/v1/memories', memoryRoutes)
 app.route('/api/v1/messages', messageRoutes)
+app.route('/api/v1/qq', qqRoutes)
+app.route('/api/v1/qq-avatars', qqAvatarRoutes)
+app.route('/api/v1/qq-assets', qqAssetRoutes)
 app.route('/api/v1/reports', reportRoutes)
 app.route('/api/v1/settings', settingsRoutes)
 app.route('/api/v1/styles', styleRoutes)

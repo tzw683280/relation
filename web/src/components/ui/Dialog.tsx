@@ -60,6 +60,8 @@ export function Dialog({
     }
 
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      const stack = document.querySelectorAll('[role="dialog"][aria-modal="true"]')
+      if (stack[stack.length - 1] !== panel || event.defaultPrevented) return
       if (event.key === 'Escape') {
         event.preventDefault()
         onCloseRef.current()
@@ -106,7 +108,7 @@ export function Dialog({
         tabIndex={-1}
         aria-label="点击背景关闭对话框"
         onClick={onClose}
-        className="absolute inset-0 cursor-default bg-scrim/55 backdrop-blur-[2px] animate-fade-in"
+        className="absolute inset-0 cursor-default bg-scrim/30 animate-fade-in"
       />
       <div
         ref={panelRef}
@@ -116,7 +118,7 @@ export function Dialog({
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
         className={cn(
-          'relative flex max-h-[88vh] w-full flex-col overflow-hidden rounded-t-xl border border-line bg-surface shadow-pop animate-fade-up sm:rounded-xl',
+          'border border-line bg-surface shadow-[0_18px_65px_rgba(60,46,24,0.14)] relative flex max-h-[88vh] w-full flex-col overflow-hidden rounded-t-xl animate-scale-in sm:rounded-xl',
           size === 'sm' && 'sm:max-w-md',
           size === 'md' && 'sm:max-w-lg',
           size === 'lg' && 'sm:max-w-2xl',
@@ -124,7 +126,7 @@ export function Dialog({
       >
         <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
           <div className="flex flex-col gap-1">
-            <h2 id={titleId} className="font-serif text-lg leading-snug text-ink">
+            <h2 id={titleId} className="text-[17px] leading-snug font-semibold text-ink">
               {title}
             </h2>
             {description ? (
@@ -137,7 +139,7 @@ export function Dialog({
             type="button"
             onClick={onClose}
             aria-label={closeLabel}
-            className="-mr-1 inline-flex size-8 items-center justify-center rounded-md text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink"
+            className="-mr-1 inline-flex size-8 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink"
           >
             <Icon name="x" size={17} />
           </button>
@@ -146,7 +148,7 @@ export function Dialog({
           <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
         ) : null}
         {footer ? (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface-muted/60 px-5 py-3">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3">
             {footer}
           </div>
         ) : null}

@@ -6,6 +6,7 @@ import { z } from 'zod'
 import { pool } from '../../db/pool.js'
 import { requireAuth, userIdOf, type AppEnv } from '../../lib/auth.js'
 import { AppError, errorCodes } from '../../lib/errors.js'
+import { decryptJson, encryptJson } from '../../lib/data-crypto.js'
 import { ok } from '../../lib/http.js'
 import {
   deriveBaselineDimensions,
@@ -82,7 +83,7 @@ function rowToStage(r: Record<string, unknown>) {
     status: r.status ?? 'completed',
     batchKey: r.batch_key ?? null,
     messageIds: Array.isArray(r.message_ids) ? (r.message_ids as string[]) : [],
-    reportContent: r.report_content ?? null,
+    reportContent: decryptJson(r.report_content),
     lastError: r.last_error ?? null,
     reportLinkSource: r.report_link_source ?? null,
     createdAt: r.created_at,
@@ -142,7 +143,7 @@ async function readBaselineReportContent(
   if (!row) return null
   // 报告可以没有联系人（历史报告），但不能属于另一个联系人。
   if (row.contact_id && row.contact_id !== contactId) return null
-  return row.content
+  return decryptJson(row.content)
 }
 
 /** 从已保存报告推导逐维度证据；不调用模型，只过滤真实存在的消息。 */
@@ -347,11 +348,11 @@ archiveRoutes.post('/:contactId/coverage/backfill', async (c) => {
   try {
     await client.query('BEGIN')
 
-    // 精确依据：分析会话记录的实际发送消息。
+    // 只从已完成报告回填；阅读阶段的已保存分段仍属于原任务的恢复进度。
     const sessionIds = await client.query(
       `SELECT DISTINCT value AS id
        FROM analysis_sessions s, jsonb_array_elements_text(s.analyzed_message_ids) AS value
-       WHERE s.user_id = $1 AND s.contact_id = $2`,
+       WHERE s.user_id = $1 AND s.contact_id = $2 AND s.status = 'completed'`,
       [userId, contactId],
     )
     const confirmed = sessionIds.rows.map((row) => row.id as string)
@@ -362,7 +363,7 @@ archiveRoutes.post('/:contactId/coverage/backfill', async (c) => {
          SELECT $1, m.id, 'analyzed'
          FROM messages m
          JOIN conversations c ON c.id = m.conversation_id
-         WHERE m.user_id = $2 AND c.contact_id = $3 AND m.id = ANY($4::uuid[])
+         WHERE m.user_id = $2 AND c.contact_id = $3 AND m.id::text = ANY($4::text[])
          ON CONFLICT (archive_id, message_id) DO UPDATE SET status = 'analyzed'
          RETURNING message_id`,
         [archive.id, userId, contactId, confirmed],
@@ -438,7 +439,7 @@ archiveRoutes.post('/:contactId/orphan-reports/:reportId/link', async (c) => {
     throw new AppError(errorCodes.conflict, '该阶段已经有关联报告', 409)
   }
 
-  const evidenceIds = extractReportEvidenceIds(reportRow.content)
+  const evidenceIds = extractReportEvidenceIds(decryptJson(reportRow.content))
   if (evidenceIds.length === 0) {
     throw new AppError(errorCodes.conflict, '报告没有可验证的原始消息证据，不能关联', 409)
   }
@@ -640,7 +641,7 @@ archiveRoutes.post('/:contactId/stages/:stageId/complete', async (c) => {
           contactId,
           conversationId,
           body.reportTitle ?? '阶段关系报告',
-          JSON.stringify(body.reportContent),
+          encryptJson(body.reportContent),
           stage.provider ?? null,
           stage.model ?? null,
         ],
@@ -661,7 +662,7 @@ archiveRoutes.post('/:contactId/stages/:stageId/complete', async (c) => {
         userId,
         contactId,
         reportId,
-        body.reportContent ? JSON.stringify(body.reportContent) : null,
+        encryptJson(body.reportContent),
       ],
     )
 
@@ -798,7 +799,7 @@ archiveRoutes.post('/:contactId/stages', async (c) => {
         body.status,
         batchKey,
         JSON.stringify(validIds),
-        body.reportContent ? JSON.stringify(body.reportContent) : null,
+        encryptJson(body.reportContent),
         body.lastError ?? null,
       ],
     )
@@ -878,7 +879,7 @@ archiveRoutes.patch('/:contactId/stages/:stageId', async (c) => {
       body.reportId ?? null,
       body.changeLevel ?? null,
       body.changeSummary ? JSON.stringify(body.changeSummary) : null,
-      body.reportContent ? JSON.stringify(body.reportContent) : null,
+      encryptJson(body.reportContent),
       body.status ?? null,
       body.lastError ?? null,
     ],

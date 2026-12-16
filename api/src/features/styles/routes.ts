@@ -3,6 +3,7 @@ import { z } from 'zod'
 
 import { pool } from '../../db/pool.js'
 import { requireAuth, userIdOf, type AppEnv } from '../../lib/auth.js'
+import { decryptJson, encryptJson } from '../../lib/data-crypto.js'
 import { AppError, errorCodes } from '../../lib/errors.js'
 import { ok } from '../../lib/http.js'
 
@@ -21,7 +22,7 @@ function rowToStyle(r: Record<string, unknown>) {
     id: r.id,
     contactId: r.contact_id,
     contactName: r.contact_name,
-    profile: r.profile,
+    profile: decryptJson(r.profile) ?? {},
     source: r.source ?? {},
     version: Number(r.version ?? 1),
     provider: r.provider ?? null,
@@ -75,7 +76,7 @@ styleRoutes.get('/', async (c) => {
   const legacyProfiles = legacy.rows.map((item) => ({
     id: item.id,
     contactName: item.contact_name,
-    profile: item.profile,
+    profile: decryptJson(item.profile) ?? {},
     source: item.source ?? {},
     legacyUpdatedAt: item.legacy_updated_at ?? null,
     importedAt: item.imported_at,
@@ -98,7 +99,7 @@ styleRoutes.get('/', async (c) => {
       item: rowToStyle(row),
       versions: versions.rows.map((item) => ({
         version: Number(item.version),
-        profile: item.profile,
+        profile: decryptJson(item.profile) ?? {},
         source: item.source ?? {},
         provider: item.provider ?? null,
         model: item.model ?? null,
@@ -165,7 +166,7 @@ styleRoutes.put('/:contactId', async (c) => {
           current.id,
           userId,
           body.contactName,
-          JSON.stringify(body.profile),
+          encryptJson(body.profile),
           JSON.stringify(body.source),
           nextVersion,
           body.provider ?? null,
@@ -182,7 +183,7 @@ styleRoutes.put('/:contactId', async (c) => {
           userId,
           contactId,
           body.contactName,
-          JSON.stringify(body.profile),
+          encryptJson(body.profile),
           JSON.stringify(body.source),
           body.provider ?? null,
           body.model ?? null,
@@ -200,7 +201,7 @@ styleRoutes.put('/:contactId', async (c) => {
         userId,
         styleId,
         nextVersion,
-        JSON.stringify(body.profile),
+        encryptJson(body.profile),
         JSON.stringify(body.source),
         body.provider ?? null,
         body.model ?? null,

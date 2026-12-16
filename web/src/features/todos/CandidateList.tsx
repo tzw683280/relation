@@ -3,12 +3,11 @@ import { useMemo, useState } from 'react'
 import { requireToken } from '@/features/auth/store'
 import { acceptCandidates, ignoreCandidate } from '@/features/todos/cloud'
 import {
-  attributionLabels,
-  confidenceLabels,
   taskKindLabels,
-  todoCategoryLabels,
   type ScanCandidate,
 } from '@/features/todos/types'
+import type { CloudContactOverview } from '@/features/import/cloud'
+import { ContactAvatar } from '@/components/common/ContactAvatar'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
@@ -28,25 +27,24 @@ function formatDateTime(iso: string | null): string {
   )}:${pad(date.getMinutes())}`
 }
 
-const kindTone = {
-  explicit: 'accent',
-  promise: 'success',
-  reply: 'neutral',
-  followup: 'neutral',
-  inferred: 'gold',
-} as const
-
 export interface CandidateListProps {
   candidates: ScanCandidate[]
   onChanged: () => void
-  onOpenEvidence: (ids: string[], title?: string) => void
+  onOpenEvidence: (ids: string[], title?: string, contactId?: string | null, conversationId?: string | null) => void
+  /** 按 contactId 精确索引的联系人；头像只取自该联系人自身数据。 */
+  contacts?: ReadonlyMap<string, CloudContactOverview>
 }
 
 /**
  * 待确认事项：AI 识别结果不会自动成为正式待办，
  * 必须由用户勾选（可先修改内容）后点击「添加到待办」。
  */
-export function CandidateList({ candidates, onChanged, onOpenEvidence }: CandidateListProps) {
+export function CandidateList({
+  candidates,
+  onChanged,
+  onOpenEvidence,
+  contacts,
+}: CandidateListProps) {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [overrides, setOverrides] = useState<Record<string, TodoFormValue>>({})
   const [editing, setEditing] = useState<ScanCandidate | null>(null)
@@ -98,6 +96,10 @@ export function CandidateList({ candidates, onChanged, onOpenEvidence }: Candida
 
   const handleAccept = async () => {
     if (selectedCandidates.length === 0) return
+    if (selectedCandidates.length > 500) {
+      setError('一次最多确认 500 项，请分批选择。')
+      return
+    }
     setBusy(true)
     setError(null)
     setNotice(null)
@@ -119,9 +121,11 @@ export function CandidateList({ candidates, onChanged, onOpenEvidence }: Candida
         result.skipped.length > 0
           ? `，跳过 ${result.skipped.length} 项（${result.skipped[0]?.reason ?? '证据校验未通过'}）`
           : ''
-      setNotice(`已添加到待办 ${result.accepted.length} 项${skippedText}`)
-      setSelected(new Set())
-      setOverrides({})
+      const existing = result.accepted.filter(item => item.existing).length
+      setNotice(`新增 ${result.accepted.length - existing} 项，已存在 ${existing} 项${skippedText}`)
+      const remaining = new Set(result.skipped.map(item => item.candidateId))
+      setSelected(remaining)
+      setOverrides(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => remaining.has(id))))
       onChanged()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '添加到待办失败，请重试')
@@ -135,19 +139,19 @@ export function CandidateList({ candidates, onChanged, onOpenEvidence }: Candida
       <EmptyState
         icon="spark"
         title="暂无待确认事项"
-        description="AI 识别的事项先进入这里，勾选确认后成为正式待办。"
+        description="识别结果不会自动保存，勾选后点击「添加到待办」才会正式保存。"
       />
     )
   }
 
   return (
     <div className="flex flex-col gap-4">
-      <Card tone="muted" className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+      <div className="glass flex flex-wrap items-center justify-between gap-3 rounded-lg px-4 py-3">
         <div className="flex flex-wrap items-center gap-3">
           <label className="inline-flex cursor-pointer items-center gap-2 text-[13px] text-ink-soft">
             <input
               type="checkbox"
-              className="size-4"
+              className="size-4 accent-accent"
               checked={allSelected}
               onChange={toggleAll}
               aria-label="全选待确认事项"
@@ -165,40 +169,41 @@ export function CandidateList({ candidates, onChanged, onOpenEvidence }: Candida
         >
           {busy ? '处理中…' : `添加到待办${selectedCandidates.length > 0 ? `（${selectedCandidates.length}）` : ''}`}
         </Button>
-      </Card>
+      </div>
 
       {error ? <p className="text-xs text-danger">{error}</p> : null}
       {notice ? <p className="text-xs text-success">{notice}</p> : null}
 
       {candidates.map((candidate) => {
         const evidenceCount = candidate.evidenceMessageIds.length
+        const contact = candidate.contactId ? (contacts?.get(candidate.contactId) ?? null) : null
+        const sourceName = contact?.displayName ?? candidate.sourceName ?? '未知来源'
         return (
           <Card key={candidate.id} className="p-4">
             <div className="flex items-start gap-3">
               <input
                 type="checkbox"
-                className="mt-1 size-4 shrink-0"
+                className="mt-1 size-4 shrink-0 accent-accent"
                 checked={selected.has(candidate.id)}
                 onChange={() => toggle(candidate.id)}
                 aria-label={`选择待确认事项：${candidate.title}`}
               />
+              {candidate.contactId ? (
+                <ContactAvatar
+                  className="mt-0.5"
+                  name={sourceName}
+                  avatarUrl={contact?.avatarUrl}
+                  platform={contact?.source}
+                  size="md"
+                  isGroup={candidate.sourceKind === 'group'}
+                  showPlatformBadge
+                />
+              ) : null}
               <div className="flex min-w-0 flex-1 flex-col gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-[15px] font-medium text-ink">{candidate.title}</h3>
-                  <Badge tone={kindTone[candidate.taskKind]}>
-                    {taskKindLabels[candidate.taskKind]}
-                  </Badge>
-                  <Badge tone="outline">{todoCategoryLabels[candidate.category]}</Badge>
-                  <Badge
-                    tone={candidate.attribution === 'uncertain' ? 'warn' : 'neutral'}
-                    dot={candidate.attribution === 'uncertain'}
-                  >
-                    {attributionLabels[candidate.attribution]}
-                  </Badge>
-                  {candidate.confidence ? (
-                    <span className="text-[11px] text-ink-muted">
-                      {confidenceLabels[candidate.confidence]}
-                    </span>
+                  {candidate.taskKind === 'inferred' ? (
+                    <Badge tone="gold">{taskKindLabels.inferred}</Badge>
                   ) : null}
                 </div>
 
@@ -206,36 +211,34 @@ export function CandidateList({ candidates, onChanged, onOpenEvidence }: Candida
 
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-ink-muted">
                   <span>
-                    来源：{candidate.sourceName ?? '未知'}
+                    {sourceName}
                     {candidate.sourceKind === 'group' ? '（群聊）' : '（联系人）'}
                   </span>
-                  {candidate.proposer ? <span>提出者：{candidate.proposer}</span> : null}
-                  <span>
-                    截止：
-                    {candidate.dueAt
-                      ? formatDateTime(candidate.dueAt)
-                      : candidate.dueHint
-                        ? `聊天中未给出确定日期（${candidate.dueHint}）`
-                        : '未识别到'}
-                  </span>
+                  {candidate.dueAt ? (
+                    <span>截止：{formatDateTime(candidate.dueAt)}</span>
+                  ) : candidate.dueHint ? (
+                    <span>聊天中未给出确定日期（{candidate.dueHint}）</span>
+                  ) : null}
                 </div>
 
-                {candidate.attributionReason ? (
-                  <p className="rounded-md bg-surface-muted/70 px-3 py-2 text-[12px] text-ink-muted">
-                    判断依据：{candidate.attributionReason}
-                  </p>
-                ) : null}
-
                 <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    disabled={evidenceCount === 0}
-                    onClick={() => onOpenEvidence(candidate.evidenceMessageIds, candidate.title)}
-                    leadingIcon="chat"
-                  >
-                    {evidenceCount > 0 ? `查看原文（${evidenceCount}）` : '无聊天证据'}
-                  </Button>
+                  {evidenceCount > 0 ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() =>
+                        onOpenEvidence(
+                          candidate.evidenceMessageIds,
+                          candidate.title,
+                          candidate.contactId,
+                          candidate.conversationId,
+                        )
+                      }
+                      leadingIcon="chat"
+                    >
+                      查看原文（{evidenceCount}）
+                    </Button>
+                  ) : null}
                   <Button size="sm" variant="ghost" onClick={() => setEditing(candidate)}>
                     修改内容
                   </Button>

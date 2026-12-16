@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef } from 'react'
 
 import { PageHeader } from '@/components/common/PageHeader'
+import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { Icon } from '@/components/ui/Icon'
 import { Select } from '@/components/ui/Input'
 import { SectionHeading } from '@/components/ui/SectionHeading'
 import { useToast } from '@/components/ui/Toast'
@@ -12,7 +14,6 @@ import {
   featureIds,
   featureLabels,
   providers,
-  providerName,
   type FeatureId,
 } from '@/constants/providers'
 import { useAuthStore } from '@/features/auth/store'
@@ -106,39 +107,29 @@ export function ModelsPage() {
       <PageHeader
         eyebrow="模型"
         title="模型接入"
-        description="一个供应商一份 API Key，可为不同功能指定模型。"
+        description="为每个供应商保存一份 API Key，并为不同功能指定默认模型。"
         accent="amber"
         actions={
-          <button
-            type="button"
-            onClick={() => openHelp('usage')}
-            className="text-[13px] text-accent hover:underline"
-          >
+          <Button variant="ghost" size="sm" leadingIcon="help" onClick={() => openHelp('usage')}>
             查看说明
-          </button>
+          </Button>
         }
       />
 
       <AssistantPairingCard onPaired={() => void load()} />
 
-      <Card tone="muted" className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-        <p className="text-[13px] text-ink-soft">
-          模型请求由本机助手读取 API Key 并直连供应商；Key 不上传云端，也不进入日志、备份或界面。
-        </p>
-        <button
-          type="button"
-          onClick={() => openHelp('privacy')}
-          className="text-[13px] text-accent hover:underline"
-        >
-          数据与隐私
-        </button>
-      </Card>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        {providers.map((provider) => (
-          <ProviderConfigCard key={provider.id} provider={provider} />
-        ))}
-      </div>
+      <section className="flex flex-col gap-3">
+        <SectionHeading
+          title="供应商"
+          description="API Key 由本机助手读取并直连供应商，不上传云端，也不进入日志或备份。"
+          level={2}
+        />
+        <div className="grid gap-4 sm:grid-cols-2">
+          {providers.map((provider) => (
+            <ProviderConfigCard key={provider.id} provider={provider} />
+          ))}
+        </div>
+      </section>
 
       <section className="flex flex-col gap-3">
         <SectionHeading
@@ -149,7 +140,8 @@ export function ModelsPage() {
         <Card className="flex flex-col gap-4 p-4">
           {status === 'loading' ? <p className="text-sm text-ink-muted">读取配置…</p> : null}
           {status === 'error' ? (
-            <p className="text-sm text-danger">
+            <p className="flex items-start gap-1.5 text-sm text-danger">
+              <Icon name="alert" size={15} className="mt-0.5" />
               读取本机模型配置失败：请确认本机助手已运行并与当前账号配对，然后刷新页面重试。
             </p>
           ) : null}
@@ -191,28 +183,8 @@ export function ModelsPage() {
               })}
             </div>
           )}
-          {configured.length > 0 ? (
-            <p className="text-xs text-ink-muted">
-              当前解析：
-              {featureIds
-                .map((feature) => {
-                  const selection = featureDefaults[feature]
-                  return `${featureLabels[feature]} ${
-                    selection ? `${providerName(selection.providerId)} / ${selection.model}` : '未指定'
-                  }`
-                })
-                .join('；')}
-            </p>
-          ) : null}
         </Card>
       </section>
-
-      <Card tone="muted" className="px-4 py-3">
-        <p className="text-xs text-ink-muted">
-          模型清单由 Relation 统一维护，所有用户看到的模型 ID 与能力信息一致。是否可调用取决于你自己的
-          API Key 与账号权限，可在模型列表中测试当前账号。
-        </p>
-      </Card>
     </div>
   )
 }

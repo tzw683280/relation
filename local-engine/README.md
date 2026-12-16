@@ -18,13 +18,13 @@ local-engine/
 ├─ engine_cli.py     # 引擎命令行（输出 JSON）
 ├─ bridge.mjs        # 受限本地 HTTP 桥
 ├─ credential_store.py # Windows Credential Manager 读写
-├─ requirements.txt  # psutil / pycryptodomex / zstandard
+├─ requirements.txt  # psutil / pycryptodomex / zstandard / sqlcipher3
 └─ .bridge-token     # 旧版本遗留文件，当前版本不再使用
 ```
 
 ## 启动与自启动
 
-需要 Python 3.11+ 与 Node.js 20+。
+完整本机开发在 web/ 运行 `npm run dev:codex`，已有服务无需重复启动。以下为独立调试流程，版本参考[运行时说明](../docs/WINDOWS-DISTRIBUTION.md)。
 
 ```powershell
 cd local-engine
@@ -38,10 +38,10 @@ node bridge.mjs      # http://127.0.0.1:47653
 | 变量 | 说明 |
 | --- | --- |
 | `RELATION_ALLOWED_ORIGINS` | 允许访问本机助手的生产站点来源，逗号分隔；未配置时只信任本机 loopback 页面 |
-| `RELATION_CLOUD_API_URL` | 云端 API 地址；未配置时生产站点按同源访问，开发回退到 `http://localhost:3000` |
+| `RELATION_CLOUD_API_URL` | 本机模式由 Launcher 或开发脚本指向实际回环 API。旧部署可使用站点同源，独立开发回退到 `http://localhost:3000` |
 | `RELATION_ENGINE_PORT` | 本地端口，默认 `47653` |
 | `RELATION_ENGINE_NAME` | 配对时显示的设备名称 |
-| `RELATION_ENGINE_PYTHON` | Python 解释器路径；未配置时使用 `.venv\Scripts\python.exe`，打包后由 Launcher 指向内置 Python |
+| `RELATION_ENGINE_PYTHON` | 显式路径优先，其次 `runtime/python/python.exe`，最后回退到 `local-engine/.venv/Scripts/python.exe`。Launcher 和完整开发脚本指定内置解释器。QQ 可通过 `RELATION_QQ_PYTHON` 单独覆盖。 |
 
 ### Windows 登录自启动（开发/内测）
 
@@ -106,7 +106,7 @@ powershell -ExecutionPolicy Bypass -File scripts\uninstall-autostart.ps1
 正式分发不要求普通用户安装 Node.js 或 Python：
 
 - 安装包内置便携 Node.js，由 Launcher 启动 `bridge.mjs`；
-- Python 侧使用内置便携 Python 3.13；
+- Python 侧使用内置便携 Python 3.15.3；
 - Launcher 注入 `RELATION_ENGINE_PYTHON`、`RELATION_ALLOWED_ORIGINS` 和 `RELATION_CLOUD_API_URL`；
 - 用户数据和 API Key 不随升级或卸载删除；
 - 继续使用 GPL-3.0 的 `wx4`，保留许可证、版权和第三方声明。

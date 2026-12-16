@@ -18,8 +18,14 @@ export async function fetchHealth(): Promise<HealthInfo> {
   return { localMode: data.localMode === true, service: data.service, db: data.db }
 }
 
-export async function exportCloudData(token: string): Promise<CloudBackupData> {
-  return apiRequest<CloudBackupData>('/api/v1/backup/export', { token })
+export async function exportCloudData(
+  token: string,
+  includeMedia = false,
+): Promise<CloudBackupData> {
+  return apiRequest<CloudBackupData>(
+    `/api/v1/backup/export${includeMedia ? '?includeMedia=1' : ''}`,
+    { token },
+  )
 }
 
 export interface RestoreResult {

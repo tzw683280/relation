@@ -18,7 +18,7 @@ const state = vi.hoisted(() => ({
   run: vi.fn(),
   cancel: vi.fn(),
   clearError: vi.fn(),
-  fetchAllContactMessages: vi.fn(),
+  getContactCoverage: vi.fn(),
   loadSavedReport: vi.fn(),
   createSession: vi.fn(),
   listSessions: vi.fn(),
@@ -28,15 +28,18 @@ const state = vi.hoisted(() => ({
 
 vi.mock('@/features/auth/store', () => ({
   requireToken: () => 'token',
+  currentToken: () => null,
   useAuthStore: (selector: (state: { user: null }) => unknown) => selector({ user: null }),
 }))
+vi.mock('@/features/media/api', () => ({ getMediaStats: async () => ({ images: 0 }) }))
 vi.mock('@/features/analysis/engine', () => ({
-  fetchAllContactMessages: state.fetchAllContactMessages,
+  MIN_ANALYSIS_MESSAGES: 6,
   loadSavedReport: state.loadSavedReport,
 }))
 vi.mock('@/features/analysis/sessions', () => ({
   createSession: state.createSession,
   listSessions: state.listSessions,
+  getContactCoverage: state.getContactCoverage,
 }))
 vi.mock('@/features/analysis/models', () => ({
   useModelOptions: () => ({
@@ -128,7 +131,7 @@ beforeEach(() => {
     state.run,
     state.cancel,
     state.clearError,
-    state.fetchAllContactMessages,
+    state.getContactCoverage,
     state.loadSavedReport,
     state.createSession,
     state.listSessions,
@@ -137,7 +140,9 @@ beforeEach(() => {
   ]) {
     fn.mockReset()
   }
-  state.fetchAllContactMessages.mockResolvedValue([])
+  state.getContactCoverage.mockResolvedValue({
+    total: 10, analyzed: 10, historicalAnalyzed: 10, skipped: 10, pending: 0, messageIds: [], cursors: [],
+  })
   state.listSessions.mockResolvedValue([])
 })
 
@@ -183,5 +188,33 @@ describe('关系报告弹窗的关闭行为', () => {
     expect(await screen.findByText('分析完成')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '查看报告' })).toBeInTheDocument()
     expect(state.run).not.toHaveBeenCalled()
+  })
+
+  it('无新增时只显示本机覆盖结果，不解析模型、不创建任务', async () => {
+    renderDialog(vi.fn())
+    expect(await screen.findByText('聊天记录没有新增内容，无需重复分析。')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '生成关系报告' })).not.toBeInTheDocument()
+    expect(state.createSession).not.toHaveBeenCalled()
+    expect(state.resolveSelection).not.toHaveBeenCalled()
+    expect(state.run).not.toHaveBeenCalled()
+  })
+
+  it('有历史背景时，单条补录可入批且只保存本地返回的待分析 ID', async () => {
+    const result = {
+      total: 11, analyzed: 10, historicalAnalyzed: 10, skipped: 10, pending: 1,
+      messageIds: ['backfill-1'], cursors: [],
+    }
+    state.getContactCoverage.mockResolvedValue(result)
+    state.resolveSelection.mockResolvedValue({ config: { providerId: 'deepseek' }, model: 'deepseek-flash' })
+    state.createSession.mockResolvedValue({ item: makeSession({ status: 'ready' }), created: true })
+    const user = userEvent.setup()
+    renderDialog(vi.fn())
+    await user.click(await screen.findByRole('checkbox', { name: /我同意将待分析/ }))
+    await user.click(screen.getByRole('button', { name: '生成关系报告' }))
+    await waitFor(() => expect(state.run).toHaveBeenCalledOnce())
+    expect(state.createSession.mock.calls[0]?.[1]).toMatchObject({
+      contactInput: { messageIds: ['backfill-1'], historicalAnalyzed: 10, mode: 'incremental' },
+      messageTotal: 1,
+    })
   })
 })

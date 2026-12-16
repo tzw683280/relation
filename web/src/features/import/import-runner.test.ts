@@ -63,6 +63,7 @@ interface FetchOptions {
   /** 引擎报告的总数（默认等于真实消息数），用于模拟数量不一致。 */
   reportedTotal?: number
   cloudTotal?: number
+  differentConversation?: boolean
 }
 
 function installFetch(messages: ReturnType<typeof makeMessages>, options: FetchOptions = {}) {
@@ -90,7 +91,9 @@ function installFetch(messages: ReturnType<typeof makeMessages>, options: FetchO
       return Promise.resolve(envelope({ item: { id: 'contact-1' } }))
     }
     if (url.includes('/api/v1/conversations')) {
-      return Promise.resolve(envelope({ item: { id: 'conv-1' } }))
+      return Promise.resolve(envelope({ item: { id: 'conv-1', contactId: 'contact-1',
+        externalId: options.differentConversation ? 'other@chatroom' : 'wxid_a',
+        kind: options.differentConversation ? 'group' : 'direct' } }))
     }
     if (url.includes('/api/v1/messages/batch')) {
       const body = JSON.parse(
@@ -189,6 +192,11 @@ describe('全量导入：自动分批', () => {
     expect(failing.batchSizes.reduce((sum, size) => sum + size, 0)).toBe(BATCH_SIZE)
     const persisted = JSON.parse(localStorage.getItem(`relation.import.jobs.v1:${SCOPE}`) ?? '{}')
     expect(persisted.jobs[0].offset).toBe(BATCH_SIZE)
+
+    const mismatched = installFetch(messages, { differentConversation: true })
+    await expect(runImportJob('token', job.id)).rejects.toThrow('原任务与本机会话不匹配')
+    expect(mismatched.pageOffsets).toEqual([])
+    expect(storedJob(job.id)?.offset).toBe(BATCH_SIZE)
 
     const retry = installFetch(messages)
     const result = await runImportJob('token', job.id)

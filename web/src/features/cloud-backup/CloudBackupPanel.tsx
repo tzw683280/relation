@@ -15,9 +15,9 @@ import {
   type CloudBackupPreview,
 } from '@/features/cloud-backup/file'
 import { toAppError } from '@/lib/errors'
+import { clearLegacyBusinessData } from '@/lib/db/legacy-cleanup'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
-import { Card } from '@/components/ui/Card'
 import { Dialog } from '@/components/ui/Dialog'
 import { Icon } from '@/components/ui/Icon'
 import { Input } from '@/components/ui/Input'
@@ -66,12 +66,15 @@ export function CloudBackupPanel() {
   const [exportConfirm, setExportConfirm] = useState('')
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
+  // 媒体二进制默认不进入备份：体积可能很大；由用户显式选择是否一起打包。
+  const [exportIncludeMedia, setExportIncludeMedia] = useState(false)
 
   const closeExport = () => {
     setExportOpen(false)
     setExportPassword('')
     setExportConfirm('')
     setExportError(null)
+    setExportIncludeMedia(false)
   }
 
   const handleExport = async () => {
@@ -87,14 +90,14 @@ export function CloudBackupPanel() {
     setExporting(true)
     try {
       const token = requireToken()
-      const data = await exportCloudData(token)
+      const data = await exportCloudData(token, exportIncludeMedia)
       const content = await encryptCloudBackup(data, exportPassword)
       downloadFile(cloudBackupFileName(), content)
       const total = Object.values(data.tables).reduce((sum, rows) => sum + rows.length, 0)
       closeExport()
       toast.show({
         title: '本机数据加密备份已导出',
-        description: `${total} 条记录，包含聊天正文与关系档案，不包含 API Key。请妥善保管备份密码，忘记后无法恢复。`,
+        description: `${total} 条记录${exportIncludeMedia ? '（含媒体文件）' : '（不含媒体文件）'}，包含聊天正文与关系档案，不包含 API Key。请妥善保管备份密码，忘记后无法恢复。`,
         tone: 'success',
       })
     } catch (error) {
@@ -115,6 +118,7 @@ export function CloudBackupPanel() {
 
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deletePhrase, setDeletePhrase] = useState('')
+  const [deleteConfirming, setDeleteConfirming] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
 
@@ -190,6 +194,17 @@ export function CloudBackupPanel() {
     setDeleteOpen(false)
     setDeletePhrase('')
     setDeleteError(null)
+    setDeleteConfirming(false)
+  }
+
+  /** 第一次点击只做校验并进入二次确认，真正的删除只能由第二次点击触发。 */
+  const requestDelete = () => {
+    setDeleteError(null)
+    if (deletePhrase.trim() !== '删除全部本机数据') {
+      setDeleteError('请输入完整确认短语「删除全部本机数据」')
+      return
+    }
+    setDeleteConfirming(true)
   }
 
   const handleDelete = async () => {
@@ -202,10 +217,17 @@ export function CloudBackupPanel() {
     try {
       const token = requireToken()
       const result = await deleteCloudData(token)
+      // 当前业务库已删除后，再清理历史 IndexedDB 中的旧业务数据；设备密钥保留。
+      const legacyCleared = await clearLegacyBusinessData().catch(() => null)
       closeDelete()
       toast.show({
         title: '本机业务数据已删除',
-        description: `共删除 ${result.totalRecords} 条记录；本机 API Key 与程序文件不受影响。`,
+        description:
+          `共删除 ${result.totalRecords} 条记录；本机 API Key、账号与程序文件不受影响。` +
+          (legacyCleared && legacyCleared.total > 0
+            ? '旧版本地 IndexedDB 业务数据已清理（设备密钥保留）。'
+            : '') +
+          '微信/QQ 本地缓存会在下次启动或清理任务中处理；不会删除你自行保存的备份文件。',
         tone: 'success',
       })
     } catch (error) {
@@ -217,7 +239,10 @@ export function CloudBackupPanel() {
 
   return (
     <>
-      <Card className="flex flex-col gap-4 p-5 lg:flex-row lg:items-center lg:justify-between">
+      <section
+        aria-label="本机数据备份"
+        className="glass flex flex-col gap-4 rounded-lg p-5 lg:flex-row lg:items-center lg:justify-between"
+      >
         <div className="flex min-w-0 flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-2 text-sm font-semibold text-ink">
@@ -239,11 +264,20 @@ export function CloudBackupPanel() {
           <Button size="sm" variant="secondary" onClick={() => setRestoreOpen(true)}>
             导入备份恢复
           </Button>
-          <Button size="sm" variant="danger" onClick={() => setDeleteOpen(true)}>
+          <Button
+            size="sm"
+            variant="danger"
+            onClick={() => {
+              setDeletePhrase('')
+              setDeleteError(null)
+              setDeleteConfirming(false)
+              setDeleteOpen(true)
+            }}
+          >
             删除本机数据
           </Button>
         </div>
-      </Card>
+      </section>
 
       <Dialog
         open={exportOpen}
@@ -280,6 +314,22 @@ export function CloudBackupPanel() {
             onChange={(event) => setExportConfirm(event.target.value)}
             disabled={exporting}
           />
+          <label className="flex items-start gap-2 rounded-md border border-line bg-surface-plain px-3 py-2.5">
+            <input
+              type="checkbox"
+              checked={exportIncludeMedia}
+              onChange={(event) => setExportIncludeMedia(event.target.checked)}
+              disabled={exporting}
+              className="mt-0.5 size-4 accent-accent"
+            />
+            <span className="flex flex-col gap-0.5">
+              <span className="text-[12px] font-medium text-ink">同时备份聊天媒体文件</span>
+              <span className="text-[10px] leading-relaxed text-ink-muted">
+                包含已提取的图片与静态/动态表情（按内容去重，单次最多 256 MiB）。
+                不勾选时只备份媒体元数据与图片识别缓存，备份体积更小。
+              </span>
+            </span>
+          </label>
           {exportError ? (
             <p role="alert" className="flex items-center gap-1 text-xs text-danger">
               <Icon name="alert" size={13} />
@@ -288,8 +338,7 @@ export function CloudBackupPanel() {
           ) : null}
           <div className="rounded-md border border-line bg-surface-muted/40 px-3 py-2 text-[10px] leading-relaxed text-ink-muted">
             备份包含聊天正文与关系分析结果，但不包含任何 API Key、访问令牌或设备密钥。
-            文件由你自行保存，Relation 不会上传到网盘或第三方存储。
-          </div>
+            文件由你自行保存，Relation 不会上传到网盘或第三方存储。          </div>
         </div>
       </Dialog>
 
@@ -428,31 +477,52 @@ export function CloudBackupPanel() {
         open={deleteOpen}
         onClose={closeDelete}
         title="删除本机全部业务数据"
-        description="会删除联系人、聊天记录、报告、档案、风格、顾问历史、反馈与待办；本机 API Key 保留。"
+        description="会删除联系人、聊天记录、报告、档案、风格、顾问历史、反馈与待办；本机 API Key、账号与设置中的非敏感项保留。"
         size="sm"
         footer={
-          <>
-            <Button variant="ghost" onClick={closeDelete} disabled={deleting}>
-              取消
-            </Button>
-            <Button variant="danger" onClick={() => void handleDelete()} disabled={deleting}>
-              {deleting ? '正在删除…' : '永久删除'}
-            </Button>
-          </>
+          deleteConfirming ? (
+            <>
+              <Button variant="ghost" onClick={() => setDeleteConfirming(false)} disabled={deleting}>
+                返回
+              </Button>
+              <Button variant="danger" onClick={() => void handleDelete()} disabled={deleting}>
+                {deleting ? '正在删除…' : '我已知晓，永久删除'}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="ghost" onClick={closeDelete} disabled={deleting}>
+                取消
+              </Button>
+              <Button variant="danger" onClick={requestDelete} disabled={deleting}>
+                永久删除
+              </Button>
+            </>
+          )
         }
       >
         <div className="flex flex-col gap-3">
           <div className="rounded-md border border-danger/25 bg-danger-soft/50 px-3 py-2 text-[11px] leading-relaxed text-ink-soft">
             此操作不可撤销。建议先导出加密备份；删除后不会影响其它 Windows 用户的数据。
+            历史 IndexedDB 旧业务数据也会一并清理（保留设备密钥）；微信/QQ 本地缓存会在下次启动或清理任务中处理，你自行保存的备份文件不会被删除。
           </div>
-          <Input
-            label="输入确认短语"
-            value={deletePhrase}
-            onChange={(event) => setDeletePhrase(event.target.value)}
-            placeholder="删除全部本机数据"
-            hint="必须完整输入「删除全部本机数据」"
-            disabled={deleting}
-          />
+          {deleteConfirming ? (
+            <div className="rounded-md border border-danger/40 bg-danger-soft/70 px-3 py-2 text-[11px] leading-relaxed text-danger">
+              <p className="font-medium">最后确认：删除后无法恢复。</p>
+              <p className="mt-1 text-ink-soft">
+                请确认已经导出加密备份并试过打开它。继续后将立即删除本机联系人、聊天记录、报告、关系档案、长期记忆、顾问记录与待办；本机 API Key 与账号不受影响。
+              </p>
+            </div>
+          ) : (
+            <Input
+              label="输入确认短语"
+              value={deletePhrase}
+              onChange={(event) => setDeletePhrase(event.target.value)}
+              placeholder="删除全部本机数据"
+              hint="必须完整输入「删除全部本机数据」"
+              disabled={deleting}
+            />
+          )}
           {deleteError ? (
             <p role="alert" className="flex items-center gap-1 text-xs text-danger">
               <Icon name="alert" size={13} />

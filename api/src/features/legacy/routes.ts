@@ -5,6 +5,7 @@ import { z } from 'zod'
 
 import { pool } from '../../db/pool.js'
 import { requireAuth, userIdOf, type AppEnv } from '../../lib/auth.js'
+import { encryptJson, encryptText } from '../../lib/data-crypto.js'
 import { AppError, errorCodes } from '../../lib/errors.js'
 import { ok } from '../../lib/http.js'
 
@@ -187,7 +188,7 @@ legacyRoutes.post('/persona-styles', async (c) => {
             item.contactId,
             sourceKey,
             item.contactName,
-            JSON.stringify(item.profile),
+            encryptJson(item.profile),
             JSON.stringify(item.source),
             item.legacyUpdatedAt ?? null,
           ],
@@ -339,11 +340,11 @@ legacyRoutes.post('/advisor-history', async (c) => {
             reportTitle,
             item.contactName ?? null,
             reportCreatedAt,
-            item.problem.slice(0, 120) || '沟通咨询',
-            item.problem,
-            item.otherMessage,
-            item.intent,
-            JSON.stringify(item.messages),
+            encryptText(item.problem.slice(0, 120) || '沟通咨询'),
+            encryptText(item.problem),
+            encryptText(item.otherMessage),
+            encryptText(item.intent),
+            encryptJson(item.messages),
             JSON.stringify(feedback),
             item.createdAt ?? null,
             item.updatedAt ?? null,
@@ -374,11 +375,11 @@ legacyRoutes.post('/advisor-history', async (c) => {
                 reportTitle,
                 item.contactName ?? null,
                 reportCreatedAt,
-                item.problem.slice(0, 120) || '沟通咨询',
-                item.problem,
-                item.otherMessage,
-                item.intent,
-                JSON.stringify(item.messages),
+                encryptText(item.problem.slice(0, 120) || '沟通咨询'),
+                encryptText(item.problem),
+                encryptText(item.otherMessage),
+                encryptText(item.intent),
+                encryptJson(item.messages),
                 JSON.stringify(feedback),
                 item.createdAt ?? null,
                 item.updatedAt ?? null,

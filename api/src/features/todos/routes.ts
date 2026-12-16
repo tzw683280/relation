@@ -1,3 +1,4 @@
+import { matchesConversation, matchesMessage } from '../conversations/identity.js'
 import { createHash, randomUUID } from 'node:crypto'
 
 import { Hono } from 'hono'
@@ -5,8 +6,10 @@ import { z } from 'zod'
 
 import { pool } from '../../db/pool.js'
 import { requireAuth, userIdOf, type AppEnv } from '../../lib/auth.js'
+import { decryptText, encryptText } from '../../lib/data-crypto.js'
 import { AppError, errorCodes } from '../../lib/errors.js'
 import { ok } from '../../lib/http.js'
+import { platformOfQuery, platformSources } from '../../lib/platform.js'
 
 /**
  * 待办事项：手动新建 + 用户主动触发的聊天记录扫描结果。
@@ -52,12 +55,12 @@ function stringArray(value: unknown): string[] {
 function rowToTodo(r: Record<string, unknown>) {
   return {
     id: r.id,
-    title: r.title,
-    description: r.description ?? '',
+    title: decryptText(r.title as string | null) ?? '',
+    description: decryptText(r.description as string | null) ?? '',
     status: r.status,
     category: r.category,
     dueAt: r.due_at ?? null,
-    note: r.note ?? null,
+    note: decryptText(r.note as string | null),
     sourceKind: r.source_kind,
     contactId: r.contact_id ?? null,
     conversationId: r.conversation_id ?? null,
@@ -106,8 +109,8 @@ function rowToCandidate(r: Record<string, unknown>): CandidateRecord {
     id: r.id as string,
     scanId: r.scan_id as string,
     status: r.status as string,
-    title: r.title as string,
-    description: (r.description as string | null) ?? '',
+    title: decryptText(r.title as string | null) ?? '',
+    description: decryptText(r.description as string | null) ?? '',
     category: r.category as string,
     dueAt: (r.due_at as Date | null) ?? null,
     dueHint: (r.due_hint as string | null) ?? null,
@@ -164,9 +167,9 @@ async function assertConversationsOwned(
 ): Promise<Map<string, { id: string; contactId: string | null; title: string; kind: string; contactName: string | null }>> {
   if (conversationIds.length === 0) return new Map()
   const result = await pool.query(
-    `SELECT c.id, c.contact_id, c.title, c.kind, ct.display_name AS contact_name
+    `SELECT c.id, c.contact_id, c.title, c.kind, c.external_id, ct.source, ct.external_id AS owner_key, ct.display_name AS contact_name
      FROM conversations c
-     LEFT JOIN contacts ct ON ct.id = c.contact_id
+     JOIN contacts ct ON ct.id = c.contact_id AND ct.user_id = c.user_id
      WHERE c.user_id = $1 AND c.id = ANY($2::uuid[])`,
     [userId, conversationIds],
   )
@@ -175,6 +178,7 @@ async function assertConversationsOwned(
     { id: string; contactId: string | null; title: string; kind: string; contactName: string | null }
   >()
   for (const row of result.rows as Array<Record<string, unknown>>) {
+    if (!matchesConversation(row.source, row.owner_key, row.external_id, row.kind)) continue
     map.set(row.id as string, {
       id: row.id as string,
       contactId: (row.contact_id as string | null) ?? null,
@@ -202,25 +206,33 @@ async function assertContactsOwned(userId: string, contactIds: string[]): Promis
   }
 }
 
-/** 证据消息必须真实存在且属于当前用户；可限定在同一会话内。 */
-async function validEvidenceIds(
-  userId: string,
-  ids: string[],
-  conversationId: string | null,
-): Promise<Set<string>> {
-  if (ids.length === 0) return new Set()
-  const result = await pool.query<{ id: string }>(
-    `SELECT id FROM messages
-     WHERE user_id = $1 AND id = ANY($2::uuid[])
-       AND ($3::uuid IS NULL OR conversation_id = $3)`,
-    [userId, ids, conversationId],
+// Use the transaction connection for every check, including PGlite's single connection.
+async function verifyEvidence(
+  client: import('pg').PoolClient, userId: string,
+  item: Pick<ReturnType<typeof rowToCandidate>, 'conversationId' | 'contactId' | 'sourceKind' | 'evidenceMessageIds'>,
+  range?: z.infer<typeof scanRangeSchema>,
+) {
+  const ids = [...new Set(item.evidenceMessageIds)]
+  if (!ids.length || !item.contactId || !item.conversationId) return false
+  const result = await client.query(
+    `SELECT m.id, m.external_id AS message_key, m.metadata, v.external_id, ct.external_id AS owner_key, ct.source
+     FROM messages m JOIN conversations v ON v.id=m.conversation_id AND v.user_id=m.user_id
+     JOIN contacts ct ON ct.id=v.contact_id AND ct.user_id=v.user_id
+     WHERE m.user_id=$1 AND v.id=$2 AND v.contact_id=$3 AND v.kind=$4 AND m.id=ANY($5::uuid[])
+       AND ($6::timestamptz IS NULL OR m.sent_at >= $6)
+       AND ($7::timestamptz IS NULL OR m.sent_at <= $7) FOR SHARE`,
+    [userId, item.conversationId, item.contactId, item.sourceKind, ids,
+      range?.mode === 'custom' ? range.start : null, range?.mode === 'custom' ? range.end : null],
   )
-  return new Set(result.rows.map((row) => row.id))
+  return result.rows.length === ids.length && result.rows.every(row =>
+    matchesConversation(row.source, row.owner_key, row.external_id, item.sourceKind) &&
+    matchesMessage(row.source, row.external_id, row.message_key, row.metadata))
 }
 
 const dueAtSchema = z.coerce.date().nullish()
 
 const createTodoSchema = z.object({
+  contactId: z.string().uuid().optional(),
   title: z.string().trim().min(1).max(200),
   description: z.string().max(4000).optional().default(''),
   dueAt: dueAtSchema,
@@ -331,6 +343,20 @@ todoRoutes.use('*', requireAuth)
 /* -------------------------------------------------------------------------- */
 
 todoRoutes.get('/counts', async (c) => {
+  const platform = platformOfQuery(c.req.query('platform'))
+  const params: unknown[] = [userIdOf(c)]
+  let scope = ''
+  if (platform) {
+    params.push(platformSources(platform))
+    scope = ` AND (contact_id IS NULL OR contact_id IN (
+      SELECT id FROM contacts WHERE user_id = $1 AND source = ANY($${params.length})
+    ))`
+  }
+  const owner = c.req.query('contactId')
+  if (owner) {
+    params.push(z.string().uuid().parse(owner))
+    scope += ' AND contact_id = $' + params.length
+  }
   const result = await pool.query(
     `SELECT
        count(*) FILTER (WHERE status = 'pending')::int AS pending,
@@ -339,8 +365,8 @@ todoRoutes.get('/counts', async (c) => {
        count(*) FILTER (
          WHERE status = 'pending' AND due_at IS NOT NULL AND due_at <= now() + interval '7 days'
        )::int AS upcoming
-     FROM todos WHERE user_id = $1`,
-    [userIdOf(c)],
+     FROM todos WHERE user_id = $1${scope}`,
+    params,
   )
   const row = (result.rows[0] ?? {}) as Record<string, unknown>
   const pending = Number(row.pending ?? 0)
@@ -360,24 +386,38 @@ todoRoutes.get('/counts', async (c) => {
 /** 已导入的群聊与联系人（按会话聚合），供扫描对象选择。 */
 todoRoutes.get('/targets', async (c) => {
   const userId = userIdOf(c)
+  const platform = platformOfQuery(c.req.query('platform'))
+  const targetParams: unknown[] = [userId]
+  let targetWhere = 'c.user_id = $1'
+  if (platform) {
+    targetParams.push(platformSources(platform))
+    targetWhere += ` AND (c.contact_id IS NULL OR ct.source = ANY($${targetParams.length}))`
+  }
+  const owner = z.uuid().optional().parse(c.req.query('contactId'))
+  if (owner) {
+    targetParams.push(owner)
+    targetWhere += ' AND c.contact_id = $' + targetParams.length
+  }
   const [conversationRows, senderRows] = await Promise.all([
     pool.query(
-      `SELECT c.id, c.contact_id, c.title, c.kind, ct.display_name AS contact_name,
+      `SELECT c.id, c.contact_id, c.title, c.kind, c.external_id, ct.source, ct.external_id AS owner_key, ct.display_name AS contact_name,
               count(m.id)::int AS message_count, min(m.sent_at) AS first_at, max(m.sent_at) AS last_at
        FROM conversations c
-       LEFT JOIN contacts ct ON ct.id = c.contact_id
+       JOIN contacts ct ON ct.id = c.contact_id AND ct.user_id=c.user_id
        LEFT JOIN messages m ON m.conversation_id = c.id AND m.user_id = c.user_id
-       WHERE c.user_id = $1
-       GROUP BY c.id, ct.display_name
+       WHERE ${targetWhere}
+       GROUP BY c.id, ct.display_name, ct.source, ct.external_id
        ORDER BY max(m.sent_at) DESC NULLS LAST, c.updated_at DESC`,
-      [userId],
+      targetParams,
     ),
     pool.query(
       `SELECT conversation_id, sender_name, sender_is_self, count(*)::int AS count
-       FROM messages
-       WHERE user_id = $1 AND sender_name IS NOT NULL AND sender_name <> ''
+       FROM messages m
+       JOIN conversations c ON c.id=m.conversation_id AND c.user_id=m.user_id
+       JOIN contacts ct ON ct.id=c.contact_id AND ct.user_id=c.user_id
+       WHERE ${targetWhere} AND sender_name IS NOT NULL AND sender_name <> ''
        GROUP BY conversation_id, sender_name, sender_is_self`,
-      [userId],
+      targetParams,
     ),
   ])
 
@@ -398,7 +438,7 @@ todoRoutes.get('/targets', async (c) => {
   }
 
   const items = (conversationRows.rows as Array<Record<string, unknown>>)
-    .filter((row) => Number(row.message_count ?? 0) > 0)
+    .filter((row) => Number(row.message_count ?? 0) > 0 && matchesConversation(row.source, row.owner_key, row.external_id, row.kind))
     .map((row) => {
       const conversationId = row.id as string
       const kind = row.kind === 'group' ? 'group' : 'direct'
@@ -487,7 +527,7 @@ todoRoutes.post('/scan/estimate', async (c) => {
   const history = (historyResult.rows as Array<Record<string, unknown>>)
     .filter((row) => {
       const targets = Array.isArray(row.targets) ? row.targets : []
-      return targets.some((target) =>
+      return targets.length > 0 && targets.every((target) =>
         conversationIds.includes((target as { conversationId?: string }).conversationId ?? ''),
       )
     })
@@ -521,10 +561,13 @@ todoRoutes.post('/scan/estimate', async (c) => {
 todoRoutes.get('/scans', async (c) => {
   const userId = userIdOf(c)
   const limit = Math.min(Number(c.req.query('limit') ?? 30) || 30, 100)
+  const owner = z.uuid().optional().parse(c.req.query('contactId'))
   const result = await pool.query(
     `SELECT ${BATCH_COLS} FROM todo_scan_batches
-     WHERE user_id = $1 ORDER BY created_at DESC LIMIT $2`,
-    [userId, limit],
+     WHERE user_id = $1 AND ($3::text IS NULL OR (jsonb_array_length(targets)>0 AND NOT EXISTS (
+       SELECT 1 FROM jsonb_array_elements(targets) t WHERE t->>'contactId' IS DISTINCT FROM $3::text
+     ))) ORDER BY created_at DESC LIMIT $2`,
+    [userId, limit, owner ?? null],
   )
   return c.json(ok({ items: result.rows.map((row) => rowToBatch(row as Record<string, unknown>)) }))
 })
@@ -532,10 +575,15 @@ todoRoutes.get('/scans', async (c) => {
 todoRoutes.post('/scans', async (c) => {
   const userId = userIdOf(c)
   const body = createBatchSchema.parse(await c.req.json())
-  await assertConversationsOwned(
+  const owned = await assertConversationsOwned(
     userId,
     body.targets.map((target) => target.conversationId),
   )
+  for (const target of body.targets) {
+    const conversation = owned.get(target.conversationId)
+    if (!target.contactId || conversation?.contactId !== target.contactId || conversation.kind !== target.kind)
+      throw new AppError(errorCodes.validation, '扫描目标与联系人或会话类型不一致')
+  }
   await assertContactsOwned(
     userId,
     body.targets
@@ -565,8 +613,8 @@ todoRoutes.patch('/scans/:id', async (c) => {
     `UPDATE todo_scan_batches SET
        status = $3,
        error = $4,
-       candidate_count = COALESCE($5, candidate_count),
-       checkpoint = COALESCE($6, checkpoint),
+       candidate_count = (SELECT count(*) FROM todo_scan_candidates WHERE scan_id=$1 AND user_id=$2),
+       checkpoint = COALESCE($5::jsonb, checkpoint),
        completed_at = CASE WHEN $3 IN ('running', 'paused') THEN NULL ELSE now() END
      WHERE id = $1 AND user_id = $2
      RETURNING ${BATCH_COLS}`,
@@ -575,7 +623,6 @@ todoRoutes.patch('/scans/:id', async (c) => {
       userId,
       body.status,
       body.error ?? null,
-      body.candidateCount ?? null,
       body.checkpoint ? JSON.stringify(body.checkpoint) : null,
     ],
   )
@@ -590,79 +637,73 @@ todoRoutes.post('/scans/:id/candidates', async (c) => {
   const scanId = c.req.param('id')
   const body = saveCandidatesSchema.parse(await c.req.json())
 
-  const batch = await pool.query(
-    'SELECT id, status FROM todo_scan_batches WHERE id = $1 AND user_id = $2',
-    [scanId, userId],
-  )
-  if (batch.rows.length === 0) throw new AppError(errorCodes.notFound, '扫描记录不存在', 404)
-
-  const conversationIds = [...new Set(body.items.map((item) => item.conversationId))]
-  await assertConversationsOwned(userId, conversationIds)
-  await assertContactsOwned(
-    userId,
-    body.items.map((item) => item.contactId).filter((id): id is string => typeof id === 'string'),
-  )
-
-  const allEvidenceIds = [...new Set(body.items.flatMap((item) => item.evidenceMessageIds))]
-  const evidenceOwner = new Map<string, Set<string>>()
-  for (const conversationId of conversationIds) {
-    evidenceOwner.set(conversationId, await validEvidenceIds(userId, allEvidenceIds, conversationId))
-  }
-
+  const client = await pool.connect()
   let inserted = 0
   let duplicates = 0
-  let skipped = 0
-
-  for (const item of body.items) {
-    const owned = evidenceOwner.get(item.conversationId) ?? new Set<string>()
-    const evidence = item.evidenceMessageIds.filter((id) => owned.has(id))
-    // 模型给出的证据无法回查时，不创建候选，避免展示编造的证据。
-    if (item.evidenceMessageIds.length > 0 && evidence.length === 0) {
-      skipped += 1
-      continue
+  try {
+    await client.query('BEGIN')
+    const batch = await client.query(
+      'SELECT targets, "range" FROM todo_scan_batches WHERE id=$1 AND user_id=$2 FOR UPDATE',
+      [scanId, userId],
+    )
+    const row = batch.rows[0]
+    if (!row) throw new AppError(errorCodes.notFound, '扫描记录不存在', 404)
+    const targets = createBatchSchema.shape.targets.parse(row.targets)
+    const range = scanRangeSchema.parse(row.range)
+    for (const item of body.items) {
+      const target = targets.find(t => t.conversationId === item.conversationId &&
+        t.contactId === item.contactId && t.kind === item.sourceKind)
+      if (!target || !item.contactId || !await verifyEvidence(client, userId, { ...item, contactId: item.contactId }, range))
+        throw new AppError(errorCodes.validation, '候选证据与本次扫描范围不符，本批未保存')
+      const evidence = [...new Set(item.evidenceMessageIds)]
+      const dedupeKey = buildDedupeKey(item.conversationId, item.title, evidence)
+      const result = await client.query(
+        `INSERT INTO todo_scan_candidates
+           (user_id, scan_id, title, description, category, due_at, due_hint, source_kind,
+            contact_id, conversation_id, source_name, proposer, task_kind, attribution,
+            attribution_reason, confidence, evidence_message_ids, dedupe_key)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::uuid[], $18)
+         ON CONFLICT (user_id, dedupe_key) DO NOTHING
+         RETURNING id`,
+        [
+          userId,
+          scanId,
+          encryptText(item.title),
+          encryptText(item.description),
+          item.category,
+          item.dueAt ?? null,
+          item.dueHint ?? null,
+          item.sourceKind,
+          item.contactId ?? null,
+          item.conversationId,
+          target.name,
+          item.proposer ?? null,
+          item.taskKind,
+          item.attribution,
+          item.attributionReason ?? null,
+          item.confidence ?? null,
+          evidence,
+          dedupeKey,
+        ],
+      )
+      if (result.rows.length > 0) inserted += 1
+      else duplicates += 1
     }
-    const dedupeKey = buildDedupeKey(item.conversationId, item.title, evidence)
-    const result = await pool.query(
-      `INSERT INTO todo_scan_candidates
-         (user_id, scan_id, title, description, category, due_at, due_hint, source_kind,
-          contact_id, conversation_id, source_name, proposer, task_kind, attribution,
-          attribution_reason, confidence, evidence_message_ids, dedupe_key)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::uuid[], $18)
-       ON CONFLICT (user_id, dedupe_key) DO NOTHING
-       RETURNING id`,
-      [
-        userId,
-        scanId,
-        item.title,
-        item.description,
-        item.category,
-        item.dueAt ?? null,
-        item.dueHint ?? null,
-        item.sourceKind,
-        item.contactId ?? null,
-        item.conversationId,
-        item.sourceName ?? null,
-        item.proposer ?? null,
-        item.taskKind,
-        item.attribution,
-        item.attributionReason ?? null,
-        item.confidence ?? null,
-        evidence,
-        dedupeKey,
-      ],
-    )
-    if (result.rows.length > 0) inserted += 1
-    else duplicates += 1
-  }
 
-  if (inserted > 0) {
-    await pool.query(
-      'UPDATE todo_scan_batches SET candidate_count = candidate_count + $3 WHERE id = $1 AND user_id = $2',
-      [scanId, userId, inserted],
-    )
+    if (inserted > 0) {
+      await client.query(
+        'UPDATE todo_scan_batches SET candidate_count = candidate_count + $3 WHERE id = $1 AND user_id = $2',
+        [scanId, userId, inserted],
+      )
+    }
+    await client.query('COMMIT')
+  } catch (error) {
+    await client.query('ROLLBACK')
+    throw error
+  } finally {
+    client.release()
   }
-
-  return c.json(ok({ inserted, duplicates, skipped }))
+  return c.json(ok({ inserted, duplicates, skipped: 0 }))
 })
 
 /* -------------------------------------------------------------------------- */
@@ -675,12 +716,28 @@ todoRoutes.get('/candidates', async (c) => {
   if (status !== 'pending' && status !== 'added' && status !== 'ignored') {
     throw new AppError(errorCodes.validation, '候选状态不正确')
   }
+  const offset = Math.max(0, Math.trunc(Number(c.req.query('offset')) || 0))
   const limit = Math.min(Number(c.req.query('limit') ?? 200) || 200, 500)
+  const platform = platformOfQuery(c.req.query('platform'))
+  const params: unknown[] = [userId, status]
+  let scope = ''
+  if (platform) {
+    params.push(platformSources(platform))
+    scope = ` AND (contact_id IS NULL OR contact_id IN (
+      SELECT id FROM contacts WHERE user_id = $1 AND source = ANY($${params.length})
+    ))`
+  }
+  const owner = c.req.query('contactId')
+  if (owner) {
+    params.push(z.string().uuid().parse(owner))
+    scope += ' AND contact_id = $' + params.length
+  }
+  params.push(limit, offset)
   const result = await pool.query(
     `SELECT ${CANDIDATE_COLS} FROM todo_scan_candidates
-     WHERE user_id = $1 AND status = $2
-     ORDER BY created_at DESC LIMIT $3`,
-    [userId, status, limit],
+     WHERE user_id = $1 AND status = $2${scope}
+     ORDER BY created_at DESC, id DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
+    params,
   )
   return c.json(ok({ items: result.rows.map((row) => rowToCandidate(row as Record<string, unknown>)) }))
 })
@@ -711,7 +768,7 @@ todoRoutes.post('/candidates/accept', async (c) => {
     for (const item of body.items) {
       const candidateResult = await client.query(
         `SELECT ${CANDIDATE_COLS} FROM todo_scan_candidates
-         WHERE id = $1 AND user_id = $2 AND status = 'pending'
+         WHERE id = $1 AND user_id = $2 AND status IN ('pending', 'added')
          FOR UPDATE`,
         [item.candidateId, userId],
       )
@@ -722,18 +779,16 @@ todoRoutes.post('/candidates/accept', async (c) => {
       }
       const candidate = rowToCandidate(raw)
       const evidence = candidate.evidenceMessageIds
-      if (evidence.length > 0) {
-        const owned = await client.query(
-          `SELECT count(*)::int AS count FROM messages
-           WHERE user_id = $1 AND id = ANY($2::uuid[])
-             AND ($3::uuid IS NULL OR conversation_id = $3)`,
-          [userId, evidence, candidate.conversationId],
-        )
-        const count = Number((owned.rows[0] as { count?: number } | undefined)?.count ?? 0)
-        if (count !== new Set(evidence).size) {
-          skipped.push({ candidateId: item.candidateId, reason: '原始聊天证据无法回查' })
-          continue
-        }
+      if (candidate.status === 'added') {
+        const found = await client.query('SELECT id FROM todos WHERE id=$1 AND user_id=$2 AND contact_id=$3',
+          [candidate.todoId, userId, candidate.contactId])
+        if (candidate.todoId && found.rows.length) accepted.push({candidateId: item.candidateId, todoId: candidate.todoId, existing: true})
+        else skipped.push({candidateId: item.candidateId, reason: '已处理的待办不存在，未重复创建'})
+        continue
+      }
+      if (!await verifyEvidence(client, userId, candidate)) {
+        skipped.push({ candidateId: item.candidateId, reason: '原始聊天证据归属待核对' })
+        continue
       }
 
       const title = item.title ?? candidate.title
@@ -753,11 +808,11 @@ todoRoutes.post('/candidates/accept', async (c) => {
          RETURNING id`,
         [
           userId,
-          title,
-          description,
+          encryptText(title),
+          encryptText(description),
           category,
           dueAt,
-          note,
+          encryptText(note),
           candidate.sourceKind,
           candidate.contactId,
           candidate.conversationId,
@@ -816,10 +871,17 @@ todoRoutes.get('/', async (c) => {
   const filter = c.req.query('status') ?? 'all'
   const category = c.req.query('category')
   const contactId = c.req.query('contactId')
+  const platform = platformOfQuery(c.req.query('platform'))
 
   const where: string[] = ['user_id = $1']
   const params: unknown[] = [userId]
 
+  if (platform) {
+    params.push(platformSources(platform))
+    where.push(`(contact_id IS NULL OR contact_id IN (
+      SELECT id FROM contacts WHERE user_id = $1 AND source = ANY($${params.length})
+    ))`)
+  }
   if (filter === 'pending' || filter === 'completed' || filter === 'shelved') {
     params.push(filter)
     where.push(`status = $${params.length}`)
@@ -845,7 +907,7 @@ todoRoutes.get('/', async (c) => {
   const result = await pool.query(
     `SELECT ${TODO_COLS} FROM todos
      WHERE ${where.join(' AND ')}
-     ORDER BY due_at ASC NULLS LAST, created_at DESC
+     ORDER BY due_at ASC NULLS LAST, created_at DESC, id DESC
      LIMIT $${params.length - 1} OFFSET $${params.length}`,
     params,
   )
@@ -860,19 +922,20 @@ todoRoutes.get('/', async (c) => {
 todoRoutes.post('/', async (c) => {
   const userId = userIdOf(c)
   const body = createTodoSchema.parse(await c.req.json())
+  if (body.contactId) await assertContactsOwned(userId, [body.contactId])
   const result = await pool.query(
     `INSERT INTO todos
-       (user_id, title, description, status, category, due_at, note, source_kind, origin, dedupe_key)
-     VALUES ($1, $2, $3, 'pending', $4, $5, $6, 'manual', 'manual', $7)
+       (user_id, title, description, status, category, due_at, note, source_kind, origin, dedupe_key, contact_id)
+     VALUES ($1, $2, $3, 'pending', $4, $5, $6, 'manual', 'manual', $7, $8)
      RETURNING ${TODO_COLS}`,
     [
       userId,
-      body.title,
-      body.description,
+      encryptText(body.title),
+      encryptText(body.description),
       body.category,
       body.dueAt ?? null,
-      body.note ?? null,
-      `manual:${randomUUID()}`,
+      encryptText(body.note ?? null),
+      `manual:${randomUUID()}`, body.contactId ?? null,
     ],
   )
   return c.json(ok({ item: rowToTodo(result.rows[0] as Record<string, unknown>) }), 201)
@@ -906,13 +969,13 @@ todoRoutes.patch('/:id', async (c) => {
     [
       c.req.param('id'),
       userId,
-      body.title ?? null,
-      body.description ?? null,
+      encryptText(body.title ?? null),
+      encryptText(body.description ?? null),
       body.category ?? null,
       dueProvided,
       body.dueAt ?? null,
       noteProvided,
-      body.note ?? null,
+      encryptText(body.note ?? null),
       body.status ?? null,
     ],
   )

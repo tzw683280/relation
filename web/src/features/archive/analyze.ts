@@ -1,3 +1,4 @@
+import type { Scope } from '@/features/analysis/reuse'
 import { providerDisplayName } from '@/features/analysis/context'
 import type {
   AnalysisSourceMessage,
@@ -18,10 +19,12 @@ import type { ArchiveBaseline, ArchiveChangeResult } from '@/features/archive/ty
 
 /** 新增消息的一次变化检测；局部/显著变化时顺带产出阶段报告草稿。 */
 export async function detectChange(args: {
+  scope?: Scope
   resolved: ResolvedAnalysisProvider
   thinkingLevel: ThinkingLevel
   baseline: ArchiveBaseline
   messages: AnalysisSourceMessage[]
+  memoryContext?: string | null
   signal?: AbortSignal
 }): Promise<{
   result: ArchiveChangeResult
@@ -35,7 +38,11 @@ export async function detectChange(args: {
     )
   }
   const startedAt = performance.now()
-  const prompt = buildChangeMessages({ baseline: args.baseline, messages: args.messages })
+  const prompt = buildChangeMessages({
+    baseline: args.baseline,
+    messages: args.messages,
+    memoryContext: args.memoryContext,
+  })
   // 与人物风格分析一致：按本次实际输入估算占用，再把当前思考档位的预留叠加到正文预算上，
   // 避免思考型模型把共享输出预算全部用于推理而挤掉变化结果或阶段报告。
   const inputTokens = prompt.reduce(
@@ -43,6 +50,10 @@ export async function detectChange(args: {
     0,
   )
   const result = await requestChatCompletion({
+    tracking: args.scope && { ...args.scope, stage: 'archive-change', validate: (text) => {
+      parseChangeResponse(text, new Set(args.messages.map((item) => item.id)))
+      return true
+    } },
     config: args.resolved.config,
     thinkingLevel: args.thinkingLevel,
     signal: args.signal,

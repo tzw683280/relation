@@ -11,10 +11,10 @@
 
 ## 开发环境
 
-- Node.js >= 22、npm >= 10
-- Python 3.11+（仅本机微信助手）
+- Node.js 推荐 24.19.0、npm >= 10，开发工具链版本范围见 README
+- 本机助手使用项目便携 Python，版本和构建方式见 [Windows 分发](docs/WINDOWS-DISTRIBUTION.md)
 - .NET 10 SDK（仅 Launcher 与安装包）
-- Windows 10/11 x64（微信读取与 Launcher 仅支持 Windows）
+- 正式发行目标 Windows 11 25H2 x64 起（Build 26200+）
 
 常用命令：
 
@@ -41,7 +41,7 @@ npm run build
 
 - 保持现有目录结构，不引入与当前规模不匹配的抽象层。
 - 关系分析、备份加密与微信读取等已稳定模块，除非修复明确缺陷，不做重写。
-- 修改后至少运行对应子项目的类型检查；涉及前端时建议运行相关 Vitest 用例。
+- 按修改范围执行相关类型检查或定向用例。纯文档修改核对链接与描述即可。CI 和发布要求见 [测试规范](docs/TESTING.md)。
 - 日志不得输出聊天正文、API Key、访问令牌或备份密码。
 
 ## 许可证

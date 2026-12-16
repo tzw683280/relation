@@ -17,6 +17,8 @@ export const MAX_CHANGE_INPUT_CHARS = 120_000
 export function buildChangeMessages(args: {
   baseline: ArchiveBaseline
   messages: AnalysisSourceMessage[]
+  /** 当前联系人的长期记忆摘要；只用于理解背景，不作为变化证据。 */
+  memoryContext?: string | null
 }): Array<{ role: 'system' | 'user'; content: string }> {
   const baselineBrief = {
     contactName: args.baseline.contactName,
@@ -76,6 +78,13 @@ export function buildChangeMessages(args: {
     {
       role: 'user',
       content: [
+        ...(args.memoryContext?.trim()
+          ? [
+              '【长期记忆摘要】（仅作背景参考，不能单独作为变化证据）',
+              args.memoryContext.trim(),
+              '',
+            ]
+          : []),
         '【已有关系基线】',
         JSON.stringify(baselineBrief),
         '',

@@ -3,6 +3,7 @@ import process from 'node:process'
 
 import { runMigrations } from './db/migrate.js'
 import { closeDatabase } from './db/pool.js'
+import { redactText } from './lib/logger.js'
 
 const migrationsDir = path.resolve(process.cwd(), 'migrations')
 
@@ -20,6 +21,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  console.error('[migrate] 迁移失败：', err instanceof Error ? err.message : err)
+  console.error('[migrate] 迁移失败：', redactText(err instanceof Error ? err.message : String(err)))
   process.exitCode = 1
 })

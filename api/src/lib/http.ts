@@ -3,7 +3,7 @@ import { HTTPException } from 'hono/http-exception'
 import { ZodError } from 'zod'
 
 import { AppError, errorCodes } from './errors.js'
-import { logger } from './logger.js'
+import { logger, redactText } from './logger.js'
 
 /** 统一成功响应体。 */
 export function ok(data: unknown) {
@@ -36,8 +36,10 @@ export function handleError(err: unknown, c: Context): Response {
   if (err instanceof HTTPException) {
     return jsonError(c, err.status, errorCodes.internal, err.message)
   }
-  logger.error('unhandled error', {
-    message: err instanceof Error ? err.message : String(err),
+  logger.error('unhandled_error', {
+    code: errorCodes.internal,
+    summary:
+      err instanceof Error ? redactText(err.message).slice(0, 200) : 'unknown non-error throw',
   })
   return jsonError(c, 500, errorCodes.internal, '服务器内部错误')
 }

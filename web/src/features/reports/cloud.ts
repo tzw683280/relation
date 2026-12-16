@@ -17,14 +17,37 @@ export interface CloudReport {
 }
 
 /** 读取当前登录用户云端保存的关系分析报告；content 为当时保存的完整报告。 */
-export async function listReports(token: string, limit = 200, projectId?: string): Promise<CloudReport[]> {
+export async function listReports(
+  token: string,
+  limit = 200,
+  projectId?: string,
+  platform?: 'wechat' | 'qq',
+  contactId?: string,
+): Promise<CloudReport[]> {
+  return (await reportPage(token, limit, projectId, platform, contactId)).items
+}
+
+export async function reportPage(
+  token: string, limit: number, projectId?: string, platform?: 'wechat' | 'qq', contactId?: string, offset = 0,
+) {
   const search = new URLSearchParams({ limit: String(Math.min(Math.max(limit, 1), 500)) })
+  if (offset) search.set('offset', String(offset))
   if (projectId) search.set('projectId', projectId)
-  const data = await apiRequest<{ items: CloudReport[] }>(
+  if (platform) search.set('platform', platform)
+  if (contactId) search.set('contactId', contactId)
+  const data = await apiRequest<{ items: CloudReport[]; total?: number }>(
     `/api/v1/reports?${search.toString()}`,
     { token },
   )
-  return data.items
+  return data
+}
+
+/** 只删除这一份报告；联系人、聊天记录与其他报告保持不变。 */
+export async function deleteReport(token: string, id: string): Promise<void> {
+  await apiRequest(`/api/v1/reports/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    token,
+  })
 }
 
 export interface SaveReportInput {

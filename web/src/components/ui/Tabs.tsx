@@ -62,7 +62,7 @@ export function Tabs<T extends string>({
       role="tablist"
       aria-label={label}
       className={cn(
-        'inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-md border border-line bg-surface-muted p-1',
+        'inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full bg-surface-muted p-1',
         className,
       )}
     >
@@ -84,7 +84,7 @@ export function Tabs<T extends string>({
             onClick={() => onChange(item.value)}
             onKeyDown={(event) => handleKeyDown(event, index)}
             className={cn(
-              'inline-flex h-8 items-center gap-1.5 rounded-sm px-3 text-[13px] font-medium whitespace-nowrap transition-colors',
+              'inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-150',
               selected
                 ? 'bg-surface text-ink shadow-card'
                 : 'text-ink-muted hover:text-ink-soft disabled:opacity-45',

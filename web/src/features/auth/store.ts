@@ -14,7 +14,11 @@ export interface AuthUser {
 
 const TOKEN_KEY = 'relation.auth.token'
 
+// The local development process supplies a new token on restart. Keep it out of persistent storage.
+const devToken = import.meta.env.DEV ? import.meta.env.VITE_DEV_LOCAL_TOKEN?.trim() : undefined
+
 export function readStoredToken(): string | null {
+  if (devToken) return devToken
   try {
     return localStorage.getItem(TOKEN_KEY)
   } catch {
@@ -59,7 +63,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       logger.info('auth_restored')
     } catch (error) {
       // 会话过期或后端不可达：清空失效令牌，等待下次启动重新获取。
-      if (isUnauthorized(error)) writeStoredToken(null)
+      if (!devToken && isUnauthorized(error)) writeStoredToken(null)
       set({ status: 'anonymous', token: null, user: null })
       logger.warn('auth_restore_failed')
     }

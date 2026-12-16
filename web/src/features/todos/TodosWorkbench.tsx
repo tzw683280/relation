@@ -10,12 +10,12 @@ import {
   updateTodo,
 } from '@/features/todos/cloud'
 import { useTodoBadgeStore } from '@/features/todos/store'
+import { usePlatformStore } from '@/store/usePlatformStore'
+import { listContactOverview, type CloudContactOverview } from '@/features/import/cloud'
 import { CandidateList } from '@/features/todos/CandidateList'
 import { ScanPanel } from '@/features/todos/ScanPanel'
 import { EvidenceDialog, TodoFormDialog, type TodoFormValue } from '@/features/todos/TodoDialogs'
 import {
-  attributionLabels,
-  todoCategoryLabels,
   todoCategoryOptions,
   todoStatusLabels,
   type ScanCandidate,
@@ -25,6 +25,7 @@ import {
   type TodoFilter,
   type TodoStatus,
 } from '@/features/todos/types'
+import { ContactAvatar } from '@/components/common/ContactAvatar'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
@@ -60,105 +61,105 @@ interface TodoCardProps {
   todo: Todo
   now: number
   busy: boolean
+  /** 该待办自身关联的联系人；头像只取自这份数据。 */
+  contact: CloudContactOverview | null
   onEdit: (todo: Todo) => void
   onStatus: (todo: Todo, status: TodoStatus) => void
   onDelete: (todo: Todo) => void
   onEvidence: (todo: Todo) => void
 }
 
-function TodoCard({ todo, now, busy, onEdit, onStatus, onDelete, onEvidence }: TodoCardProps) {
+function TodoCard({ todo, now, busy, contact, onEdit, onStatus, onDelete, onEvidence }: TodoCardProps) {
   const dueTimestamp = todo.dueAt ? new Date(todo.dueAt).getTime() : null
   const overdue =
     todo.status === 'pending' && dueTimestamp !== null && dueTimestamp < now
+  const sourceName = contact?.displayName ?? todo.sourceName
   return (
     <Card className="p-4">
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-[15px] font-medium text-ink">{todo.title}</h3>
-          <Badge tone={statusTone[todo.status]}>{todoStatusLabels[todo.status]}</Badge>
-          <Badge tone="outline">{todoCategoryLabels[todo.category]}</Badge>
-          {todo.origin === 'scan' ? (
-            <Badge tone={todo.attribution === 'uncertain' ? 'warn' : 'accent'} dot>
-              {todo.attribution === 'uncertain'
-                ? attributionLabels.uncertain
-                : '来自聊天扫描'}
-            </Badge>
+      <div className="flex items-start gap-3">
+        {todo.contactId ? (
+          <ContactAvatar
+            className="mt-0.5"
+            name={sourceName ?? '未知来源'}
+            avatarUrl={contact?.avatarUrl}
+            platform={contact?.source}
+            size="md"
+            isGroup={todo.sourceKind === 'group'}
+            showPlatformBadge
+          />
+        ) : null}
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-[15px] font-medium text-ink">{todo.title}</h3>
+            <Badge tone={statusTone[todo.status]}>{todoStatusLabels[todo.status]}</Badge>
+          </div>
+
+          {todo.description ? (
+            <p className="text-[13px] whitespace-pre-wrap text-ink-soft">{todo.description}</p>
           ) : null}
-        </div>
 
-        {todo.description ? (
-          <p className="text-[13px] whitespace-pre-wrap text-ink-soft">{todo.description}</p>
-        ) : null}
+          {todo.note ? (
+            <p className="text-[12px] text-ink-muted">备注：{todo.note}</p>
+          ) : null}
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-ink-muted">
-          {todo.sourceName ? (
-            <span>
-              来源：{todo.sourceName}
-              {todo.sourceKind === 'group' ? '（群聊）' : todo.sourceKind === 'direct' ? '（联系人）' : ''}
-            </span>
-          ) : (
-            <span>来源：手动创建</span>
-          )}
-          {todo.proposer ? <span>提出者：{todo.proposer}</span> : null}
-          <span className={overdue ? 'text-danger' : undefined}>
-            截止：{todo.dueAt ? formatDateTime(todo.dueAt) : '未设置'}
-            {overdue ? '（已逾期）' : ''}
-          </span>
-          <span>创建：{formatDateTime(todo.createdAt)}</span>
-        </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-ink-muted">
+            {sourceName ? (
+              <span>
+                {sourceName}
+                {todo.sourceKind === 'group' ? '（群聊）' : todo.sourceKind === 'direct' ? '（联系人）' : ''}
+              </span>
+            ) : null}
+            {todo.dueAt ? (
+              <span className={overdue ? 'text-danger' : undefined}>
+                截止：{formatDateTime(todo.dueAt)}
+                {overdue ? '（已逾期）' : ''}
+              </span>
+            ) : null}
+          </div>
 
-        {todo.attributionReason ? (
-          <p className="rounded-md bg-surface-muted/70 px-3 py-2 text-[12px] text-ink-muted">
-            AI 判断依据：{todo.attributionReason}
-          </p>
-        ) : null}
-
-        {todo.note ? (
-          <p className="text-[12px] text-ink-muted">备注：{todo.note}</p>
-        ) : null}
-
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          {todo.status === 'pending' ? (
-            <>
-              <Button size="sm" variant="secondary" onClick={() => onStatus(todo, 'completed')} disabled={busy}>
-                标记完成
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            {todo.status === 'pending' ? (
+              <>
+                <Button size="sm" variant="secondary" onClick={() => onStatus(todo, 'completed')} disabled={busy}>
+                  标记完成
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => onStatus(todo, 'shelved')} disabled={busy}>
+                  暂时搁置
+                </Button>
+              </>
+            ) : (
+              <Button size="sm" variant="secondary" onClick={() => onStatus(todo, 'pending')} disabled={busy}>
+                恢复为待处理
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => onStatus(todo, 'shelved')} disabled={busy}>
-                暂时搁置
-              </Button>
-            </>
-          ) : (
-            <Button size="sm" variant="secondary" onClick={() => onStatus(todo, 'pending')} disabled={busy}>
-              恢复为待处理
+            )}
+            <Button size="sm" variant="ghost" onClick={() => onEdit(todo)} disabled={busy}>
+              编辑
             </Button>
-          )}
-          <Button size="sm" variant="ghost" onClick={() => onEdit(todo)} disabled={busy}>
-            编辑
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => onEvidence(todo)}
-            disabled={todo.evidenceMessageIds.length === 0}
-            leadingIcon="chat"
-          >
-            {todo.evidenceMessageIds.length > 0
-              ? `查看证据（${todo.evidenceMessageIds.length}）`
-              : '无聊天证据'}
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => onDelete(todo)} disabled={busy}>
-            删除
-          </Button>
+            {todo.evidenceMessageIds.length > 0 ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => onEvidence(todo)}
+                leadingIcon="chat"
+              >
+                查看证据（{todo.evidenceMessageIds.length}）
+              </Button>
+            ) : null}
+            <Button size="sm" variant="ghost" onClick={() => onDelete(todo)} disabled={busy}>
+              删除
+            </Button>
+          </div>
         </div>
       </div>
     </Card>
   )
 }
 
-export function TodosWorkbench() {
+export function TodosWorkbench({ contactId }: { contactId?: string } = {}) {
   const authenticated = useAuthStore((state) => state.status === 'authenticated')
   const [now, setNow] = useState(Date.now)
   const [tab, setTab] = useState<TabValue>('overview')
+  const platform = usePlatformStore((state) => state.platform)
   const [todos, setTodos] = useState<Todo[]>([])
   const [candidates, setCandidates] = useState<ScanCandidate[]>([])
   const [counts, setCounts] = useState<TodoCounts | null>(null)
@@ -173,7 +174,13 @@ export function TodosWorkbench() {
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Todo | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<Todo | null>(null)
-  const [evidence, setEvidence] = useState<{ ids: string[]; title?: string } | null>(null)
+  const [evidence, setEvidence] = useState<{
+    ids: string[]
+    conversationId?: string | null
+    title?: string
+    contactId?: string | null
+  } | null>(null)
+  const [contacts, setContacts] = useState<ReadonlyMap<string, CloudContactOverview>>(new Map())
 
   const load = useCallback(async () => {
     if (!authenticated) {
@@ -185,26 +192,64 @@ export function TodosWorkbench() {
     try {
       const token = requireToken()
       const [items, pendingCandidates, countsData] = await Promise.all([
-        listTodos(token),
-        listPendingCandidates(token),
-        loadTodoCounts(token),
+        listTodos(token, { platform, contactId }),
+        listPendingCandidates(token, platform, contactId),
+        loadTodoCounts(token, platform, contactId),
       ])
-      setTodos(items)
-      setCandidates(pendingCandidates)
+      // 快速来回切换平台时，丢弃已经过期的请求结果。
+      if (usePlatformStore.getState().platform !== platform) return
+      setTodos(items.filter(item => !contactId || item.contactId === contactId))
+      setCandidates(pendingCandidates.filter(item => !contactId || item.contactId === contactId))
       setCounts(countsData)
       // 导航红点与页面数据来自同一份真实计数。
-      useTodoBadgeStore.setState({ uncompleted: countsData.uncompleted, loaded: true })
+      if (contactId) void useTodoBadgeStore.getState().refresh()
+      else useTodoBadgeStore.setState({ uncompleted: countsData.uncompleted, loaded: true })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '读取待办失败')
     } finally {
       setLoading(false)
     }
-  }, [authenticated])
+  }, [authenticated, platform, contactId])
 
   useEffect(() => {
     const task = setTimeout(() => void load(), 0)
     return () => clearTimeout(task)
   }, [load])
+
+  useEffect(() => {
+    // 切换平台先清空上一平台的数据，避免请求失败时继续展示其他平台的待办与候选。
+    const task = setTimeout(() => {
+      setContactFilter('')
+      setTodos([])
+      setCandidates([])
+      setCounts(null)
+      setContacts(new Map())
+      setError(null)
+    }, 0)
+    return () => clearTimeout(task)
+  }, [platform])
+
+  useEffect(() => {
+    if (!authenticated) return
+    let cancelled = false
+    const task = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const overview = await listContactOverview(requireToken(), platform)
+          // 快速来回切换平台时，丢弃已经过期的请求结果，避免跨平台复用头像。
+          if (cancelled || usePlatformStore.getState().platform !== platform) return
+          setContacts(new Map(overview.map((item) => [item.id, item])))
+        } catch {
+          // 联系人读取失败不影响待办本身；头像回退首字或中性图标。
+          if (!cancelled) setContacts(new Map())
+        }
+      })()
+    }, 0)
+    return () => {
+      cancelled = true
+      window.clearTimeout(task)
+    }
+  }, [authenticated, platform])
 
   useEffect(() => {
     const task = setInterval(() => setNow(Date.now()), 60_000)
@@ -274,6 +319,7 @@ export function TodosWorkbench() {
         })
       } else {
         await createTodo(token, {
+          contactId,
           title: value.title,
           description: value.description,
           dueAt: value.dueAt,
@@ -310,7 +356,10 @@ export function TodosWorkbench() {
 
   return (
     <>
-      <PageHeader
+      {contactId ? <div className="flex justify-between items-center gap-2">
+        <p className="text-sm text-ink-muted">扫描结果需确认后才会加入待办。</p>
+        <Button size="sm" leadingIcon="plus" onClick={() => { setEditing(null); setFormOpen(true) }}>新建待办</Button>
+      </div> : <><PageHeader
         eyebrow="聊天里的下一步 · 由你确认"
         title="待办事项"
         description="从你选择的聊天记录中找出待办；确认后保留原始证据。"
@@ -338,7 +387,7 @@ export function TodosWorkbench() {
           hint="可恢复为待处理"
         />
         <StatTile label="已搁置" value={counts?.shelved ?? 0} accent="lilac" hint="仍属未完成" />
-      </div>
+      </div></>}
 
       <div className="flex flex-col gap-4">
         <Tabs
@@ -349,7 +398,7 @@ export function TodosWorkbench() {
           idPrefix="todos"
         />
 
-        <div {...tabPanelProps('todos', tab)} className="flex flex-col gap-4">
+        <div {...tabPanelProps('todos', tab)} className="flex flex-col gap-4 animate-fade-in">
           {error ? <p className="text-sm text-danger">{error}</p> : null}
           {actionError ? <p className="text-sm text-danger">{actionError}</p> : null}
           {notice ? <p className="text-sm text-success">{notice}</p> : null}
@@ -357,7 +406,7 @@ export function TodosWorkbench() {
           {tab === 'overview' || tab === 'completed' || tab === 'shelved' ? (
             <>
               {tab === 'overview' ? (
-                <Card tone="muted" className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="glass grid gap-3 rounded-lg p-3 sm:grid-cols-2 lg:grid-cols-4">
                   <Select
                     label="状态"
                     value={filter}
@@ -381,7 +430,7 @@ export function TodosWorkbench() {
                       </option>
                     ))}
                   </Select>
-                  <Select
+                  {!contactId && <Select
                     label="来源"
                     value={contactFilter}
                     onChange={(event) => setContactFilter(event.target.value)}
@@ -392,7 +441,7 @@ export function TodosWorkbench() {
                         {option.label}
                       </option>
                     ))}
-                  </Select>
+                  </Select>}
                   <div className="flex items-end">
                     <Button
                       variant="ghost"
@@ -406,7 +455,7 @@ export function TodosWorkbench() {
                       清除筛选
                     </Button>
                   </div>
-                </Card>
+                </div>
               ) : null}
 
               {loading ? (
@@ -423,7 +472,7 @@ export function TodosWorkbench() {
                   }
                   description={
                     tab === 'overview'
-                      ? '可以手动新建待办，或去「扫描聊天记录」从已导入的群聊与联系人中识别需要处理的事情。'
+                      ? '可以调整筛选条件，或直接新建待办。'
                       : '完成或搁置任务后会出现在这里。'
                   }
                   action={
@@ -453,6 +502,7 @@ export function TodosWorkbench() {
                       key={todo.id}
                       todo={todo}
                       busy={busy}
+                      contact={todo.contactId ? (contacts.get(todo.contactId) ?? null) : null}
                       onEdit={(item) => {
                         setEditing(item)
                         setFormOpen(true)
@@ -460,7 +510,12 @@ export function TodosWorkbench() {
                       onStatus={handleStatus}
                       onDelete={setDeleteTarget}
                       onEvidence={(item) =>
-                        setEvidence({ ids: item.evidenceMessageIds, title: item.title })
+                        setEvidence({
+                          ids: item.evidenceMessageIds,
+                          title: item.title,
+                          contactId: item.contactId,
+                          conversationId: item.conversationId,
+                        })
                       }
                     />
                   ))}
@@ -472,13 +527,16 @@ export function TodosWorkbench() {
           {tab === 'confirm' ? (
             <CandidateList
               candidates={candidates}
+              contacts={contacts}
               onChanged={() => void load()}
-              onOpenEvidence={(ids, title) => setEvidence({ ids, title })}
+              onOpenEvidence={(ids, title, contactId, conversationId) => setEvidence({ ids, title, contactId, conversationId })}
             />
           ) : null}
 
           {tab === 'scan' ? (
             <ScanPanel
+              contactId={contactId}
+              contacts={contacts}
               onCandidatesChanged={() => void load()}
               onGoConfirm={() => setTab('confirm')}
             />
@@ -510,10 +568,13 @@ export function TodosWorkbench() {
       />
 
       <EvidenceDialog
+        conversationId={evidence?.conversationId}
+        contactId={evidence?.contactId}
         open={evidence !== null}
         onClose={() => setEvidence(null)}
         ids={evidence?.ids ?? []}
         title={evidence?.title ? `原始聊天证据 · ${evidence.title}` : '原始聊天证据'}
+        contact={evidence?.contactId ? (contacts.get(evidence.contactId) ?? null) : null}
       />
 
       <Dialog

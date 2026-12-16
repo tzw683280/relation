@@ -19,16 +19,23 @@ Relation 自身以 GPL-3.0 发布，全文见安装目录根部的 `LICENSE`。
 | Nodemailer | `api/node_modules/nodemailer` | MIT | 可选邮件验证码（本地模式不使用） |
 | React / React DOM / Scheduler | `web/` 生产构建产物 | MIT | 前端界面，许可证全文见 `licenses/react-*` 与 `licenses/scheduler-*` |
 | React Router | `web/` 生产构建产物 | MIT | 前端路由，许可证全文见 `licenses/react-router-*` |
+| Three.js、React Three Fiber、Drei | `web/` 按需加载的画像场景 | MIT | 3D 渲染与相机交互，随前端分发的许可证见 `web/licenses/portrait-*` |
 | Zustand | `web/` 生产构建产物 | MIT | 前端状态管理，许可证全文见 `licenses/zustand-LICENSE.txt` |
 | Dexie | `web/` 生产构建产物 | Apache-2.0 | 读取遗留本机库并迁移旧数据，许可证全文见 `licenses/dexie-LICENSE.txt` |
 | Node.js | `runtime/node/` | MIT | 官方 Windows x64 运行时，仅用于运行 `bridge.mjs` |
-| Python | `runtime/python/` | PSF-2.0 | 官方 3.13 embed-amd64 运行时 |
+| Python | `runtime/python/` | PSF-2.0 | 官方 3.15.3 embed-amd64 运行时 |
 | psutil | `runtime/python/Lib/site-packages/psutil` | BSD-3-Clause | 进程与系统信息 |
 | PyCryptodomeX | `runtime/python/Lib/site-packages/Cryptodome` | BSD-2-Clause / Public Domain | 加密原语 |
 | zstandard | `runtime/python/Lib/site-packages/zstandard` | BSD-3-Clause | zstd 解压 |
+| sqlcipher3 | `runtime/python/Lib/site-packages/sqlcipher3` | zlib | QQ 本地数据库 SQLCipher 的 Python 绑定，许可证全文见 `licenses/sqlcipher3-LICENSE.txt` |
+| SQLCipher | 由 sqlcipher3 扩展内置 | BSD-3-Clause | QQ 本地数据库解密，许可证全文见 `licenses/sqlcipher-LICENSE.txt` |
 | .NET Runtime | 由 self-contained 发布内置 | MIT（Microsoft .NET Library 条款） | `licenses/dotnet-runtime-LICENSE.txt` |
 | Microsoft WebView2 SDK | `Relation.Launcher.exe` | Microsoft 软件许可条款 | `licenses/webview2-sdk-LICENSE.txt`；运行时由系统 Evergreen 提供 |
 | Inno Setup | 仅构建期使用 | Inno Setup License | 不随安装包分发可执行代码 |
+
+QQ 读取器为 Relation 独立实现，参考了 qq-dump（MIT）、dsh-qqnt-chat-export（MIT）、QQNT_Export（GPL-3.0）和 qq-win-db-key（自定义非商用开源协议）的公开技术思路，但未复制这些项目的代码或原生库。参考仓库只克隆到产品目录外的 本地研究目录 用于学习，不进入 Relation 仓库或安装包。
+
+QQ 读取新增随包分发 `sqlcipher3 0.6.5`（zlib 风格许可证）及其内置 SQLCipher（BSD-3-Clause）。两项许可证全文分别安装到 `licenses/sqlcipher3-LICENSE.txt` 和 `licenses/sqlcipher-LICENSE.txt`。QQ 检测复用随包分发的 psutil。源码版本和许可证见 [QQ 引擎交接](docs/QQ-ENGINE.md)。
 
 ## 2. GPL-3.0 与源码提供
 
@@ -57,7 +64,7 @@ GPL-3.0 不授予任何腾讯微信相关的额外权利。用户需自行确保
 ## 4. 运行时完整性
 
 - 发行前对安装包生成 SHA-256，见 `Relation-Setup-x64.exe.sha256`。
-- 版本固定：Node.js `v24.19.0`、Python `3.13.15`、wx4 `4.0.0`。
+- 版本固定：Node.js `v24.19.0`、Python `3.15.3`、wx4 `4.0.0`。
 - 不删除运行时必需文件；许可证与声明文件随包保留。
 
 ## 5. 隐私与数据

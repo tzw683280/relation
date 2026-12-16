@@ -42,6 +42,7 @@ import { Dialog } from '@/components/ui/Dialog'
 import { Icon } from '@/components/ui/Icon'
 import { SectionHeading } from '@/components/ui/SectionHeading'
 import { useToast } from '@/components/ui/Toast'
+import { ContactAvatar } from '@/components/common/ContactAvatar'
 
 function formatDate(value: string | number | null): string {
   if (value === null) return '时间未知'
@@ -399,6 +400,7 @@ export function StylePanel({
         const batch = runBatches[index]
         if (!batch) continue
         const analyzed = await analyzeStyleBatch({
+          scope: { token, contactId: contact.id, context: [batch, profile] },
           resolved,
           thinkingLevel,
           contactName: contact.displayName,
@@ -539,23 +541,38 @@ export function StylePanel({
 
             <div className="grid gap-2 sm:grid-cols-2">
               {[
-                { label: '我', side: activeStyleComparison.self },
-                { label: contact.displayName, side: activeStyleComparison.contact },
+                { label: '我', side: activeStyleComparison.self, avatar: null },
+                {
+                  label: contact.displayName,
+                  side: activeStyleComparison.contact,
+                  avatar: contact,
+                },
               ].map((entry) => (
                 <div
                   key={entry.label}
-                  className="rounded-md border border-line bg-surface-muted/40 px-3 py-2"
+                  className="flex items-start gap-2.5 rounded-md border border-line bg-surface-muted/40 px-3 py-2"
                 >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[12px] font-medium text-ink">{entry.label}</span>
-                    <Badge tone={entry.side.side === 'self' ? 'accent' : 'success'}>
-                      {metricConfidenceLabels[entry.side.confidence]}
-                    </Badge>
+                  <ContactAvatar
+                    className="mt-0.5"
+                    name={entry.avatar?.displayName ?? entry.label}
+                    avatarUrl={entry.avatar?.avatarUrl}
+                    platform={entry.avatar?.source}
+                    size="sm"
+                    isGroup={entry.avatar?.kind === 'group'}
+                    showPlatformBadge={Boolean(entry.avatar)}
+                  />
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[12px] font-medium text-ink">{entry.label}</span>
+                      <Badge tone={entry.side.side === 'self' ? 'accent' : 'success'}>
+                        {metricConfidenceLabels[entry.side.confidence]}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 text-[10px] text-ink-muted">
+                      有效文本 {entry.side.sample.textMessages.toLocaleString('zh-CN')} 条
+                      {entry.side.sample.spanDays > 0 ? ` · 覆盖约 ${entry.side.sample.spanDays} 天` : ''}
+                    </p>
                   </div>
-                  <p className="mt-1 text-[10px] text-ink-muted">
-                    有效文本 {entry.side.sample.textMessages.toLocaleString('zh-CN')} 条
-                    {entry.side.sample.spanDays > 0 ? ` · 覆盖约 ${entry.side.sample.spanDays} 天` : ''}
-                  </p>
                 </div>
               ))}
             </div>
@@ -720,17 +737,29 @@ export function StylePanel({
 
       <Card className="flex flex-col gap-3 p-5">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="flex flex-col gap-1">
-            <SectionHeading
-              level={3}
-              title="人物表达风格档案"
-              description="归纳通常的表达方式，不代表关系态度。"
+          <div className="flex min-w-0 items-start gap-3">
+            <ContactAvatar
+              className="mt-0.5"
+              name={contact.displayName}
+              avatarUrl={contact.avatarUrl}
+              platform={contact.source}
+              size="md"
+              isGroup={contact.kind === 'group'}
+              showPlatformBadge
+              ring
             />
-            <p className="text-[11px] text-ink-muted">
-              {record
-                ? `版本 ${record.version} · 已分析 ${record.source.analyzedMessages.toLocaleString('zh-CN')} 条消息 · ${formatDate(record.source.firstAt)} 至 ${formatDate(record.source.lastAt)} · ${record.source.batches} 批 · 更新于 ${formatDate(record.updatedAt)}`
-                : '还没有建立风格档案。首次建档会按消息顺序分批读取你已授权的聊天记录。'}
-            </p>
+            <div className="flex min-w-0 flex-col gap-1">
+              <SectionHeading
+                level={3}
+                title="人物表达风格档案"
+                description="归纳通常的表达方式，不代表关系态度。"
+              />
+              <p className="text-[11px] text-ink-muted">
+                {record
+                  ? `版本 ${record.version} · 已分析 ${record.source.analyzedMessages.toLocaleString('zh-CN')} 条消息 · ${formatDate(record.source.firstAt)} 至 ${formatDate(record.source.lastAt)} · ${record.source.batches} 批 · 更新于 ${formatDate(record.updatedAt)}`
+                  : '还没有建立风格档案。首次建档会按消息顺序分批读取你已授权的聊天记录。'}
+              </p>
+            </div>
           </div>
           <Badge tone={pendingMessages.length > 0 ? 'accent' : 'neutral'} dot>
             未分析消息 {pendingMessages.length.toLocaleString('zh-CN')} 条
@@ -854,15 +883,30 @@ export function StylePanel({
 
             <div className="grid gap-2 sm:grid-cols-2">
               {[
-                { label: '我', metric: activeSelfStyleMetric, sample: activeStyleComparison?.self.sample.textMessages ?? 0 },
+                {
+                  label: '我',
+                  metric: activeSelfStyleMetric,
+                  sample: activeStyleComparison?.self.sample.textMessages ?? 0,
+                  avatar: null,
+                },
                 {
                   label: contact.displayName,
                   metric: activeStyleMetric,
                   sample: activeStyleComparison?.contact.sample.textMessages ?? 0,
+                  avatar: contact,
                 },
               ].map((entry) => (
                 <div key={entry.label} className="rounded-md border border-line px-3 py-2">
-                  <p className="text-[10px] text-ink-muted">{entry.label}</p>
+                  <div className="flex items-center gap-2">
+                    <ContactAvatar
+                      name={entry.avatar?.displayName ?? entry.label}
+                      avatarUrl={entry.avatar?.avatarUrl}
+                      platform={entry.avatar?.source}
+                      size="xs"
+                      isGroup={entry.avatar?.kind === 'group'}
+                    />
+                    <p className="text-[10px] text-ink-muted">{entry.label}</p>
+                  </div>
                   <p className="mt-0.5 text-lg font-semibold tabular-nums text-ink">
                     {entry.metric.value === null ? '证据不足' : `${entry.metric.value}%`}
                   </p>
@@ -927,6 +971,7 @@ export function StylePanel({
       <EvidenceDialog
         open={evidence !== null}
         ids={evidence ?? []}
+        contact={contact}
         onClose={() => setEvidence(null)}
       />
     </div>

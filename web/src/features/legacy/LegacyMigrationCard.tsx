@@ -1,3 +1,4 @@
+import { Select } from '@/components/ui/Input'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { requireToken, useAuthStore } from '@/features/auth/store'
@@ -18,6 +19,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Dialog } from '@/components/ui/Dialog'
+import { Spinner } from '@/components/ui/Spinner'
 import { useToast } from '@/components/ui/Toast'
 
 type LegacyMode = 'persona' | 'advisor'
@@ -39,6 +41,13 @@ function formatLegacyTime(value: number | null): string {
 
 function dismissalKey(mode: LegacyMode, userId: string | null): string {
   return `relation.legacy-migration.dismissed.${mode}.${userId ?? 'anonymous'}`
+}
+
+/** 旧数据迁移需要跨平台选择目标联系人，这里显式标注平台，避免同名联系人混淆。 */
+function contactOptionLabel(contact: CloudContactOverview): string {
+  if (contact.source === 'qq') return `${contact.displayName}（QQ）`
+  if (contact.source === 'wechat' || contact.source === 'file') return `${contact.displayName}（微信）`
+  return `${contact.displayName}（${contact.source}）`
 }
 
 export function LegacyMigrationCard({ mode, currentContact, onImported }: Props) {
@@ -196,10 +205,10 @@ export function LegacyMigrationCard({ mode, currentContact, onImported }: Props)
 
   if (loading) {
     return (
-      <Card className="flex items-center gap-2 p-3 text-[11px] text-ink-muted">
-        <span className="size-3.5 animate-spin rounded-full border-2 border-accent/25 border-t-accent" />
+      <div className="flex items-center gap-2 px-1 py-2 text-[11px] text-ink-muted">
+        <Spinner size={14} />
         正在检查本机旧数据…
-      </Card>
+      </div>
     )
   }
 
@@ -210,7 +219,7 @@ export function LegacyMigrationCard({ mode, currentContact, onImported }: Props)
       <button
         type="button"
         onClick={() => void openDialog()}
-        className="self-start text-[11px] text-ink-muted underline decoration-line underline-offset-2 hover:text-accent"
+        className="self-start text-[11px] text-ink-muted underline decoration-line underline-offset-2 transition-colors hover:text-accent"
       >
         本机还有 {migratableCount} 条旧{mode === 'persona' ? '人物风格档案' : '顾问历史'}未迁移，点击处理
       </button>
@@ -219,7 +228,7 @@ export function LegacyMigrationCard({ mode, currentContact, onImported }: Props)
 
   return (
     <>
-      <Card tone="muted" className="flex flex-col gap-2 p-4">
+      <Card className="flex flex-col gap-2 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone="accent" dot>
             本机旧数据
@@ -274,7 +283,10 @@ export function LegacyMigrationCard({ mode, currentContact, onImported }: Props)
           {contactsError ? <p className="text-[11px] text-warn">{contactsError}</p> : null}
 
           {mode === 'persona' ? (
-            <ul className="flex max-h-[46vh] flex-col divide-y divide-line/70 overflow-y-auto">
+            <ul
+              data-slot="scroll"
+              className="flex max-h-[46vh] flex-col divide-y divide-line/70 overflow-y-auto"
+            >
               {snapshot.personaProfiles.map((record) => (
                 <PersonaRow
                   key={record.legacyId}
@@ -290,7 +302,10 @@ export function LegacyMigrationCard({ mode, currentContact, onImported }: Props)
               ))}
             </ul>
           ) : (
-            <ul className="flex max-h-[46vh] flex-col divide-y divide-line/70 overflow-y-auto">
+            <ul
+              data-slot="scroll"
+              className="flex max-h-[46vh] flex-col divide-y divide-line/70 overflow-y-auto"
+            >
               {snapshot.advisorSessions.map((record) => (
                 <AdvisorRow
                   key={record.legacyId}
@@ -384,6 +399,7 @@ function PersonaRow({
       <div className="flex flex-wrap items-center gap-2">
         <input
           type="checkbox"
+          className="accent-accent"
           checked={checked}
           disabled={disabled || record.status !== 'ok'}
           onChange={onToggle}
@@ -401,7 +417,7 @@ function PersonaRow({
           <label className="text-[11px] text-ink-soft" htmlFor={`legacy-target-${record.legacyId}`}>
             关联到云端联系人
           </label>
-          <select
+          <Select
             id={`legacy-target-${record.legacyId}`}
             className="min-w-48 rounded-md border border-line bg-surface px-2 py-1 text-[11px] text-ink"
             value={value}
@@ -411,10 +427,10 @@ function PersonaRow({
             <option value="">请选择（必须手动确认）</option>
             {contacts.map((contact) => (
               <option key={contact.id} value={contact.id}>
-                {contact.displayName}
+                {contactOptionLabel(contact)}
               </option>
             ))}
-          </select>
+          </Select>
           {sameName.length > 0 ? (
             <span className="text-[10px] text-ink-muted">
               云端有同名联系人，但不会自动视为同一个人。
@@ -451,6 +467,7 @@ function AdvisorRow({
       <div className="flex flex-wrap items-center gap-2">
         <input
           type="checkbox"
+          className="accent-accent"
           checked={checked}
           disabled={disabled || !selectable}
           onChange={onToggle}
@@ -468,7 +485,7 @@ function AdvisorRow({
           <label className="text-[11px] text-ink-soft" htmlFor={`legacy-target-${record.legacyId}`}>
             联系人
           </label>
-          <select
+          <Select
             id={`legacy-target-${record.legacyId}`}
             className="min-w-48 rounded-md border border-line bg-surface px-2 py-1 text-[11px] text-ink"
             value={target}
@@ -478,10 +495,10 @@ function AdvisorRow({
             <option value="">不关联联系人（保留为未关联历史）</option>
             {contacts.map((contact) => (
               <option key={contact.id} value={contact.id}>
-                {contact.displayName}
+                {contactOptionLabel(contact)}
               </option>
             ))}
-          </select>
+          </Select>
           <span className="text-[10px] text-ink-muted">
             {record.contactName === '未关联联系人' ? '旧记录没有可靠联系人归属' : `旧记录中的联系人：${record.contactName}`}
           </span>

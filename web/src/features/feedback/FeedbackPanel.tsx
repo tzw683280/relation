@@ -10,6 +10,8 @@ import {
   type FeedbackKind,
 } from '@/features/feedback/types'
 import type { ArchiveStageRecord } from '@/features/archive/types'
+import type { CloudContactOverview } from '@/features/import/cloud'
+import { ContactAvatar } from '@/components/common/ContactAvatar'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
@@ -44,9 +46,12 @@ const emptyForm = {
 export function FeedbackPanel({
   contactId,
   stages,
+  contact,
 }: {
   contactId: string
   stages: ArchiveStageRecord[]
+  /** 反馈所属联系人；传入时在面板头部显示身份头像。 */
+  contact?: CloudContactOverview | null
 }) {
   const token = requireToken()
   const toast = useToast()
@@ -149,11 +154,25 @@ export function FeedbackPanel({
 
       <Card className="flex flex-col gap-3 p-5">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <SectionHeading
-            level={3}
-            title="现实沟通反馈"
-            description="可选：记录真实沟通的结果与新理解。"
-          />
+          <div className="flex min-w-0 items-start gap-3">
+            {contact ? (
+              <ContactAvatar
+                className="mt-0.5"
+                name={contact.displayName}
+                avatarUrl={contact.avatarUrl}
+                platform={contact.source}
+                size="md"
+                isGroup={contact.kind === 'group'}
+                showPlatformBadge
+                ring
+              />
+            ) : null}
+            <SectionHeading
+              level={3}
+              title="现实沟通反馈"
+              description="可选：记录真实沟通的结果与新理解。"
+            />
+          </div>
           <Button size="sm" variant="secondary" onClick={() => setOpen((value) => !value)}>
             {open ? '收起' : '记录一次反馈'}
           </Button>

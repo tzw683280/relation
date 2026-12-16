@@ -40,16 +40,10 @@ export function StatTile({
     <div
       className={cn(
         'relative flex flex-col gap-1.5 overflow-hidden rounded-lg border px-4 py-3.5',
-        isStage ? 'border-stage-line bg-stage-raised' : 'border-line bg-surface',
+        isStage ? 'border-stage-line bg-stage-raised' : 'border-line bg-surface shadow-card',
         className,
       )}
     >
-      {accent && !isStage ? (
-        <span
-          aria-hidden="true"
-          className={cn('absolute inset-y-3 left-0 w-[3px] rounded-full', accentClass[accent])}
-        />
-      ) : null}
       <div className="flex items-center justify-between gap-2">
         <span
           className={cn(
@@ -76,7 +70,7 @@ export function StatTile({
       </div>
       <span
         className={cn(
-          'font-serif text-2xl leading-none tabular-nums',
+          'text-2xl leading-none font-semibold tracking-tight tabular-nums',
           isStage ? 'text-stage-ink' : 'text-ink',
         )}
       >

@@ -1,14 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 
-import { requireToken } from '@/features/auth/store'
-import { loadEvidenceMessages } from '@/features/todos/cloud'
 import { todoCategoryOptions, type TodoCategory } from '@/features/todos/types'
-import type { CloudMessage } from '@/features/import/cloud'
-import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Dialog } from '@/components/ui/Dialog'
 import { Input, Select, Textarea } from '@/components/ui/Input'
-import { Spinner } from '@/components/ui/Spinner'
 
 function pad(value: number): string {
   return String(value).padStart(2, '0')
@@ -19,14 +14,6 @@ function toLocalInput(iso: string | null | undefined): string {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return ''
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(
-    date.getHours(),
-  )}:${pad(date.getMinutes())}`
-}
-
-function formatMessageTime(iso: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return '时间缺失'
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
     date.getHours(),
   )}:${pad(date.getMinutes())}`
 }
@@ -160,78 +147,4 @@ function OpenTodoForm({
   )
 }
 
-export interface EvidenceDialogProps {
-  open: boolean
-  onClose: () => void
-  ids: string[]
-  title?: string
-}
-
-/** 聊天证据：只展示真实消息原文，缺失消息明确标注。 */
-export function EvidenceDialog({ open, ...props }: EvidenceDialogProps) {
-  return open ? <OpenEvidenceDialog key={JSON.stringify(props.ids)} {...props} /> : null
-}
-
-function OpenEvidenceDialog({ onClose, ids, title = '原始聊天证据' }: Omit<EvidenceDialogProps, 'open'>) {
-  const [items, setItems] = useState<CloudMessage[]>([])
-  const [missing, setMissing] = useState<string[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    void (async () => {
-      try {
-        const token = requireToken()
-        const result = await loadEvidenceMessages(token, ids)
-        if (cancelled) return
-        setItems(result.items)
-        setMissing(result.missingIds)
-      } catch (cause) {
-        if (cancelled) return
-        setError(cause instanceof Error ? cause.message : '读取聊天证据失败')
-      } finally {
-        if (!cancelled) setLoading(false)
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [ids])
-
-  return (
-    <Dialog open onClose={onClose} title={title} size="lg">
-      {loading ? (
-        <div className="flex items-center gap-2 py-6 text-sm text-ink-muted">
-          <Spinner /> 正在读取原始消息…
-        </div>
-      ) : error ? (
-        <p className="text-sm text-danger">{error}</p>
-      ) : items.length === 0 && missing.length === 0 ? (
-        <p className="text-sm text-ink-muted">这条待办没有关联的原始聊天证据。</p>
-      ) : (
-        <div className="flex flex-col gap-3">
-          {missing.length > 0 ? (
-            <p className="rounded-md border border-warn/20 bg-warn-soft/70 px-3 py-2 text-xs text-warn">
-              有 {missing.length} 条证据消息已不存在，未展示以免伪造内容。
-            </p>
-          ) : null}
-          {items.map((message) => (
-            <div key={message.id} className="rounded-md border border-line bg-surface-muted/60 p-3">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-                <Badge tone={message.senderIsSelf ? 'accent' : 'neutral'}>
-                  {message.senderIsSelf ? '我' : (message.senderName ?? '未知发送者')}
-                </Badge>
-                <span>{formatMessageTime(message.sentAt)}</span>
-                {message.kind !== 'text' ? <span>（{message.kind}）</span> : null}
-              </div>
-              <p className="mt-2 text-[13px] whitespace-pre-wrap text-ink">
-                {message.content?.trim() ? message.content : '（这条消息没有文字内容）'}
-              </p>
-            </div>
-          ))}
-        </div>
-      )}
-    </Dialog>
-  )
-}
+export { EvidenceDialog } from '@/features/evidence/EvidenceDialog'

@@ -2,12 +2,13 @@
 /**
  * 许可证白名单检查。
  * 规则：读取已安装依赖的 package.json，按 SPDX 表达式拆解 AND / OR，
- * 所有原子许可证都必须在白名单内；缺失许可证字段视为失败。
+ * 所有原子许可证都必须在白名单内。缺失元数据时仅接受已核对的版本和许可证文件哈希。
  * 用法：npm run license:check
  */
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createHash } from 'node:crypto'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const NODE_MODULES = join(ROOT, 'node_modules')
@@ -42,6 +43,9 @@ function isAllowed(expression) {
 
 const failures = []
 const checked = []
+const REVIEWED_LICENSE_FILES = new Map([
+  ['webgl-constants@1.1.1', '0969fa65680b694452c2c65981df14af5c192da24f2b1f87bdd51d8ed24efcfa'],
+])
 
 /** @param {string} dir */
 function scan(dir) {
@@ -69,8 +73,16 @@ function scan(dir) {
       continue
     }
 
-    const license = manifest.license ?? manifest.licenses?.[0]?.type ?? ''
     const label = `${manifest.name}@${manifest.version}`
+    let license = manifest.license ?? manifest.licenses?.[0]?.type ?? ''
+    if (!license && REVIEWED_LICENSE_FILES.has(label)) {
+      try {
+        const hash = createHash('sha256').update(readFileSync(join(full, 'LICENSE'))).digest('hex')
+        if (hash === REVIEWED_LICENSE_FILES.get(label)) license = 'MIT'
+      } catch {
+        // Missing or changed license files still fail the check.
+      }
+    }
     if (!license) {
       failures.push(`${label}: 缺少 license 字段`)
     } else if (!isAllowed(String(license))) {

@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/Button'
+import { Spinner } from '@/components/ui/Spinner'
 
 /**
  * 长任务统一控制状态。
@@ -55,7 +56,11 @@ export function TaskControlBar({
   if (!running && !pausing && !stopping && !resumable) return null
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div
+      role="group"
+      aria-label="任务控制"
+      className="flex flex-wrap items-center gap-2 animate-fade-in"
+    >
       {running && canPause && onPause ? (
         <Button variant="secondary" size="sm" onClick={onPause} disabled={disabled}>
           {pauseLabel}
@@ -63,11 +68,13 @@ export function TaskControlBar({
       ) : null}
       {pausing ? (
         <Button variant="secondary" size="sm" disabled>
+          <Spinner size={14} />
           正在暂停…
         </Button>
       ) : null}
       {stopping ? (
         <Button variant="ghost" size="sm" disabled>
+          <Spinner size={14} />
           正在停止…
         </Button>
       ) : null}

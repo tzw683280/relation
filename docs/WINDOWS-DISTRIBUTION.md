@@ -1,18 +1,32 @@
-# Windows 分发方案（2026-11-29 决策）
+# Windows 分发方案
 
-> 状态：Launcher 与 Inno Setup 安装包均已实现；当前正式构建为 v0.1.1（2026-12-04）。安装包未签名，尚未在干净 Windows 虚拟机完成端到端验证。  
-> 本文描述当前决策、打包路线与构建结果；第 14 节保留 2026-11-29 的原型验证记录。
+## 正式支持范围（2026-12-15）
+
+最低 Windows 11 25H2 x64（Build 26200）。按[微软发行信息](https://learn.microsoft.com/windows/release-health/windows11-release-information)采用家庭版、专业版和企业版共同支持的基线。24H2 企业版和 LTSC 不单设例外。排除 Windows 10、Server、ARM64 和 32 位系统。每次发布前复核生命周期，系统门槛不代表每个版本已逐一实测。
+
+Inno Setup 在写入前检查 MinVersion、x64os 和工作站类型。缺少 WebView2 时使用微软引导程序按当前用户安装，失败或拒绝时阻止继续。静默部署须检查退出码和日志。已发布的旧安装器不会自动获得这些检查。
 
 ## 1. 决策
 
 - 继续使用当前 `local-engine/moect/wx4` 读取微信。
+- QQ 使用同一 Bridge 和便携 Python 提供账号候选、会话及历史读取，复用本机 API 导入和导出。发行包需包含 sqlcipher3 及其许可。多账号与版本限制见 [QQ 引擎](QQ-ENGINE.md)。
 - 接受 GPL-3.0，并履行对应源码、许可证和第三方声明义务。
 - 保留 Node Bridge + Python Engine 架构。
 - 不重写 `bridge.mjs`，不把 Bridge 移植到 Python。
 - 不把自主微信读取引擎作为 Launcher 或 Windows 发布的前置条件。
-- 云端继续使用 React + Hono + PostgreSQL。
+- 旧云端部署独立维护，Windows 用户无需另装 PostgreSQL。
 
-## 2. 当前真实依赖链
+## 2. 发行与启动
+
+[构建脚本](../installer/build.ps1) 发布 win-x64 自包含 .NET 10 WinForms Launcher，暂存 API 构建与依赖、迁移、React 静态资源、Bridge、Python 源码和 Node/Python 运行时，再执行运行时检查与 Inno Setup 编译。安装包不包含开发 .venv。运行时准备见第 13 节。
+
+Launcher 通过 launcher.json 取得默认端口，实际监听以本次启动结果为准。检查回环 API 及数据库、Bridge 目标 API 和 WebView2 的实际页面渲染。生产资源应返回正确的 JavaScript MIME 类型。若脚本返回 HTML 或出现 Unexpected token '<'，先核对正在运行的 Launcher 版本与 RELATION_WEB_ROOT。旧二进制不会因源码更新而自动升级。
+
+## 历史选型资料（原第 2–5 节）
+
+以下为早期方案与候选布局，含未采用的 Tauri、远程下载和 PyInstaller。不得用作当前打包步骤。
+
+### 2. 原型依赖链
 
 ```text
 Relation.Launcher.exe（已实现）
@@ -29,12 +43,12 @@ Relation.Launcher.exe（已实现）
 
 - [bridge.mjs](../local-engine/bridge.mjs) 是长驻本机 HTTP 服务，只使用 Node 内置模块。
 - `engine_cli.py` 不是长驻进程；Bridge 每次请求通过子进程执行一次 CLI。
-- Bridge 已支持 `RELATION_ENGINE_PYTHON` 环境变量，默认仍是 `local-engine/.venv/Scripts/python.exe`。
+- Bridge 已支持 `RELATION_ENGINE_PYTHON` 环境变量，现行默认优先使用项目便携 Python。
 - `RELATION_ALLOWED_ORIGINS`、`RELATION_CLOUD_API_URL`、`RELATION_ENGINE_PORT`、`RELATION_ENGINE_NAME` 由 Launcher 注入。
 - API Key 和本机配对绑定仍在 Windows Credential Manager。
-- 云端 API、PostgreSQL、React 前端不进入安装包。
+- 现行安装包包含本机 API、PGlite 和 React 生产资源。
 
-## 3. 推荐的最简架构
+## 3. 历史候选架构
 
 ```text
 Tauri 2 Launcher（或 C# WinForms/WPF + WebView2）
@@ -105,7 +119,7 @@ RELATION_ENGINE_PORT=47653
 
 ### 方案 A：便携 Python + 源码（改动最少）
 
-把 Python 3.11 运行时、`engine_cli.py`、`moect/wx4` 和依赖放入 runtime：
+把 Python 3.15.3 运行时、`engine_cli.py`、`moect/wx4` 和依赖放入 runtime：
 
 ```text
 runtime\python\python.exe
@@ -146,27 +160,9 @@ PyInstaller 可以把 Python 解释器、`engine_cli.py`、`wx4`、`psutil`、`p
 
 ## 6. Launcher 首次启动流程
 
-1. 用户从 GitHub Releases 下载安装包。
-2. 检查 Windows 10 1809+ / Windows 11 x64。
-3. 检查 WebView2 Runtime；缺失时运行微软官方引导程序。
-4. 检查 `%LOCALAPPDATA%\Programs\Relation\runtime`。
-5. 首次启动下载 runtime 包，校验 SHA-256 后解压。
-6. 启动 `node.exe bridge.mjs`。
-7. 等待 `http://127.0.0.1:47653/health`。
-8. 打开 WebView2 加载云端前端。
-9. 用户在网页中登录并完成一次性设备配对。
-10. 关闭窗口时停止 Bridge，清理自己启动的子进程。
-
-> 注意：以上是 2026-11-29 的云端原型流程。正式发行版为本地优先，不要求登录；实际启动流程见 README 的“架构（本地优先）”一节。
-
-## 7. 进程与退出管理
-
-- Launcher 使用命名 Mutex 防止重复打开。
-- 启动 Bridge 前检查 47653 端口；已有实例时调用 `/health` 校验 `engine` 标识。
-- 使用 Windows Job Object，确保 Launcher 退出时清理子进程。
-- 退出顺序：请求停止 → 等待 → 必要时终止进程树。
-- 不按端口盲目杀进程，避免误杀其他程序。
-- 不新增无用途的常驻服务。
+1. 检查系统、架构与 WebView2，按当前用户安装。
+2. Launcher 使用随包运行时启动本机 API 和 Bridge，WebView2 打开本机前端。
+3. 退出时关闭自有服务。用户数据保留在 %LOCALAPPDATA%\Relation。
 
 ## 8. 更新与回滚
 
@@ -180,7 +176,7 @@ PyInstaller 可以把 Python 解释器、`engine_cli.py`、`wx4`、`psutil`、`p
 
 首版不要求实现完整自动更新系统。
 
-## 9. 体积估算
+## 9. 历史选型体积估算（不代表当前安装包）
 
 估算依据：Node.js Windows 便携运行时、Python 3.11 + PyInstaller/便携运行时、Tauri 与 WebView2 常见发布体积。
 
@@ -202,87 +198,33 @@ PyInstaller 可以把 Python 解释器、`engine_cli.py`、`wx4`、`psutil`、`p
 - 保留 GPL-3.0 全文和版权声明；
 - 保留 Moect / WeChatMsg 来源与 `UPSTREAM-REVISION.txt`；
 - 提供发行版本对应的完整源代码，或符合 GPL-3.0 的源码获取方式；
-- 保留 Node.js、Python、PyInstaller、Tauri、WebView2、Inno Setup 等第三方许可证；
+- 核对随包分发的 Node.js、Python、.NET、WebView2 SDK、SQLCipher 和其他组件的许可证与必要声明；
 - 不把 GPL 代码宣称为自主实现；
 - 不使用 Moect 的安装器/更新器代码冒充自主实现。
 
 根目录 [LICENSE](../LICENSE) 与 [local-engine/NOTICE.md](../local-engine/NOTICE.md) 已存在，但仅有 LICENSE 文件不等于完成全部分发义务。
 
-## 11. 已知风险
+## 11. 已知风险与验收
 
-- Bridge 默认 `.venv` 路径必须由 Launcher 覆盖。
-- PyInstaller 入口与当前 Bridge 调用方式需要兼容处理。
-- Node/Python 运行时体积较大，首次下载需要网络。
-- 未签名 Launcher 会被 SmartScreen 拦截。
-- WebView2 缺失时需要官方引导程序。
-- 重复启动、异常退出和子进程清理需要专门测试。
-- 微信版本更新可能影响 `wx4` 兼容性。
-- 公开分发微信读取能力涉及腾讯服务条款与用户授权，需要自行评估。
+便携 Python 及其原生扩展必须匹配 ABI 和架构。前端连通不代表 Bridge 已获授权。QQ 和微信需分别实测受支持的客户端。WebView2 缺失时联网安装可能失败。正式安装、升级、卸载、签名与数据保留以候选安装包的实际结果为准。
 
-## 12. 最小实施步骤
+## 12. 发布入口
 
-1. 固定 Node 与 Python 运行时版本和目录布局。
-2. 让 Launcher 注入 `RELATION_ENGINE_PYTHON`、Origin、云端 API 地址。
-3. 用便携 Python 方案在干净 Windows 虚拟机验证 Bridge + engine_cli。
-4. 制作 Tauri 或 C# Launcher 原型：单实例、启动、健康检查、退出清理。
-5. 用 Inno Setup 做按用户安装包，检测/引导 WebView2。
-6. 验证不安装 Node/Python 的机器可以启动。
-7. 验证退出后没有残留 Node/Python 进程。
-8. 补齐 GPL 与第三方许可证清单，再发布 GitHub Release。
+从仓库根目录运行 `powershell -ExecutionPolicy Bypass -File installer\build.ps1`。仅在明确要求打包时执行。核对暂存清单、许可证和安装包校验值，发布需单独获得授权。
 
-## 13. 2026-11-29 便携运行时验证结果
+## 13. 便携运行时
 
-本轮已在当前开发机完成最小验证，**尚未制作 Launcher 或安装包**。
+2026-12-15 的隔离验证记录覆盖本机 Windows 11 Build 26300、中文及特殊字符路径、内置 Python 原生模块、启动器测试副本、API 数据库健康、Bridge 调用 Python、测试凭据读写、WebView2 导航与测试进程退出。未验证干净系统、真实聊天和最终发布包。
 
-### 运行时
+在项目根目录执行以下构建机命令。目标 runtime/python 必须尚不存在。升级时先在同一层级的临时目录准备，验证后将旧版本备份至 runtime 以外，再切换。不要合并两个 ABI 的目录。
 
-- Node：官方 `v24.19.0 win-x64`，只使用 `node.exe`（Bridge 不依赖 npm 包）。
-- Python：官方 `3.13.15 embed-amd64`。
-- Python 依赖：`psutil 7.2.2`、`pycryptodomex 3.24.2`、`zstandard 0.25.0`。
-- 依赖来自现有 `.venv/Lib/site-packages`，复制到 `runtime/python/Lib/site-packages`。
-- `python313._pth` 增加了 `Lib\site-packages` 和 `..\..\local-engine`。
+    python installer/prepare-python.py
+    runtime\python\python.exe -B installer/check-runtime.py
 
-### 目录
-
-```text
-runtime/
-  node/
-    node.exe
-    LICENSE
-  python/
-    python.exe
-    python313.dll
-    python313.zip
-    Lib/
-    DLLs/
-    Scripts/
-    python313._pth
-```
-
-### 验证结果
-
-- `runtime\node\node.exe --version`：`v24.19.0`。
-- 便携 Python 可导入 `psutil`、`Cryptodome`、`zstandard`。
-- 便携 Python 加载 `wx4` 成功（`wx4 4.0.0`）。
-- `engine_cli.py status` 成功识别微信安装、登录账号与进程。
-- 使用便携 Node 启动 `bridge.mjs`，`/health` 返回正常。
-- 使用 `RELATION_ENGINE_PYTHON` 指向便携 Python 后，`/pair/status` 返回 200，说明 Bridge 能通过内置 Python 执行 `secret-get`。
-- 测试端口使用 `47654`（现有开发引擎占用 `47653`）；监听地址为 `127.0.0.1`，未暴露局域网。
-- 测试用的 Bridge 已停止，没有留下重复进程。
-
-### 体积
-
-- `runtime/node`：88.5 MB（1 个可执行文件 + 许可证）。
-- `runtime/python`：29.3 MB（639 个文件，含依赖）。
-- 合计：约 **118 MB**（未压缩）。
-
-### 仍存在的开发环境依赖
-
-- `bridge.mjs` 未设置 `RELATION_ENGINE_PYTHON` 时仍默认 `.venv\Scripts\python.exe`；Launcher 必须始终注入该变量。
-- `python313._pth` 目前按 `Relation/runtime/python` 与 `Relation/local-engine` 的相对布局写死；最终安装器必须保持该布局，或由 Launcher 改写。
-- 尚未在“没有安装 Node/Python”的干净 Windows 虚拟机验证。
-- 尚未通过 Bridge 完成一次真实微信导入；只验证了 Bridge → Python 调用、`engine_cli status` 和配对状态读取。
-- 尚未实现单实例、退出清理、WebView2 检测和安装器。
+- 使用官方 Python 3.15.3 embed-amd64 及 PyPI Windows x64 wheel，下载和复用缓存均验证 SHA-256。python315._pth 只引用相对路径。无需最终用户安装 pip。
+- psutil 7.2.2、pycryptodomex 3.24.2、zstandard 0.26.0（原生后端）、sqlcipher3 0.6.5、项目内 wx4 4.0.0。Node.js v24.19.0 win-x64。
+- Bridge 默认优先使用随包解释器，开发可显式配置 RELATION_ENGINE_PYTHON。构建脚本在暂存区再检查 Python 原生库与 Node Bridge。
+- 发布前仍需在干净系统测试首次安装、WebView2 缺失、旧版升级、真实微信与 QQ、卸载后数据保留。
 
 ## 14. 2026-11-29 Launcher P2 原型验证结果
 

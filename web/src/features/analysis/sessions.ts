@@ -6,6 +6,7 @@ import type {
   CloudReportContent,
 } from '@/features/analysis/cloud-analysis'
 import type { CompletionDiagnostics } from '@/features/analysis/provider'
+import type { AnalysisFocusInput } from '@/features/analysis/focus'
 
 /**
  * 关系分析会话的云端存取。
@@ -33,7 +34,44 @@ export interface AnalysisLastError {
   diagnostics?: CompletionDiagnostics | null
 }
 
+export interface ContactAnalysisInput {
+  profile?: string
+  messageIds: string[]
+  historicalAnalyzed: number
+  mode: 'incremental' | 'full'
+}
+
+export interface ContactAnalysisRange {
+  profile?: string
+  conversationId?: string
+  start?: string
+  end?: string
+}
+
+export interface ContactCoverage {
+  revision?: string
+  total: number
+  analyzed: number
+  historicalAnalyzed: number
+  skipped: number
+  pending: number
+  messageIds: string[]
+  cursors: Array<{
+    conversationId: string
+    sessionId: string | null
+    lastAnalyzedMessageId: string | null
+    lastAnalyzedMessageTimestamp: string | null
+    lastAnalyzedSortKey: string | null
+    analyzedMessageCount: number
+    lastSuccessfulAnalysisAt: string | null
+    analysisStatus: 'pending' | 'partial' | 'completed'
+  }>
+}
+
 export interface AnalysisSession {
+  analysisProfile?: string | null
+  /** 本次重点分析（选填）；增量分析沿用，修改重点只影响新的任务。 */
+  focus?: AnalysisFocusInput | null
   id: string
   source: 'contact' | 'file'
   contactId: string | null
@@ -55,6 +93,7 @@ export interface AnalysisSession {
   conversationTitle: string | null
   isGroup: boolean
   messages?: AnalysisSourceMessage[] | null
+  contactInput?: ContactAnalysisInput
   messageTotal: number
   messageChars: number
   cursor: number
@@ -90,10 +129,12 @@ export interface CreateSessionInput {
   conversationTitle?: string | null
   isGroup?: boolean
   messages?: AnalysisSourceMessage[] | null
+  contactInput?: ContactAnalysisInput
   messageTotal: number
   messageChars: number
   provider?: string | null
   model?: string | null
+  focus?: AnalysisFocusInput | null
 }
 
 export interface UpdateSessionInput {
@@ -109,6 +150,7 @@ export interface UpdateSessionInput {
   messageTotal?: number
   messageChars?: number
   /** 真正发送给模型的消息 ID；服务端与已有记录做并集。 */
+  dependsOn?: string
   analyzedMessageIds?: string[]
 }
 
@@ -125,6 +167,20 @@ export async function listSessions(
     { token },
   )
   return data.items
+}
+
+export function getContactCoverage(
+  token: string,
+  contactId: string,
+  range: ContactAnalysisRange = {},
+  mode: ContactAnalysisInput['mode'] = 'incremental',
+): Promise<ContactCoverage> {
+  const query = new URLSearchParams({ contactId, mode })
+  if (range.profile) query.set('profile', range.profile)
+  if (range.conversationId) query.set('conversationId', range.conversationId)
+  if (range.start) query.set('start', range.start)
+  if (range.end) query.set('end', range.end)
+  return apiRequest(`/api/v1/analysis/sessions/coverage?${query}`, { token })
 }
 
 export async function createSession(

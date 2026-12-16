@@ -22,6 +22,8 @@ export interface CloudConversation {
 }
 
 export interface CloudMessage {
+  conversationKind?: 'direct' | 'group' | null
+  platform?: string | null
   id: string
   externalId: string | null
   conversationId: string
@@ -38,6 +40,7 @@ export interface CloudMessage {
 
 export interface CloudContactOverview extends CloudContact {
   kind: 'direct' | 'group'
+  needsReview?: boolean
   conversationIds: string[]
   messageCount: number
   lastMessageAt: string | null
@@ -177,19 +180,78 @@ export async function importConversation(
   }
 }
 
-export async function listCloudConversations(token: string): Promise<CloudConversation[]> {
+/** 读取单个会话；会话不存在时抛出 404，用于校验任务里持久化的会话 ID 是否仍然有效。 */
+export async function getCloudConversation(
+  token: string,
+  id: string,
+): Promise<CloudConversation> {
+  const data = await apiRequest<{ item: CloudConversation }>(
+    `/api/v1/conversations/${encodeURIComponent(id)}`,
+    { token },
+  )
+  return data.item
+}
+
+export async function listCloudConversations(  token: string,
+  platform?: 'wechat' | 'qq',
+): Promise<CloudConversation[]> {
+  const search = new URLSearchParams({ limit: '200' })
+  if (platform) search.set('platform', platform)
   const data = await apiRequest<{ items: CloudConversation[] }>(
-    '/api/v1/conversations?limit=200',
+    `/api/v1/conversations?${search.toString()}`,
     { token },
   )
   return data.items
 }
 
-export async function listContactOverview(token: string): Promise<CloudContactOverview[]> {
-  const data = await apiRequest<{ items: CloudContactOverview[] }>('/api/v1/contacts/overview', {
-    token,
-  })
+export async function listContactOverview(
+  token: string,
+  platform?: 'wechat' | 'qq',
+): Promise<CloudContactOverview[]> {
+  const search = new URLSearchParams()
+  if (platform) search.set('platform', platform)
+  const query = search.toString()
+  const data = await apiRequest<{ items: CloudContactOverview[] }>(
+    `/api/v1/contacts/overview${query ? `?${query}` : ''}`,
+    { token },
+  )
   return data.items
+}
+
+export interface AvatarRepairResult {
+  scanned: number
+  missingBefore: number
+  invalidReferences: number
+  repaired: {
+    total: number
+    qqPrivate: number
+    qqGroup: number
+    wechatDirect: number
+    wechatGroup: number
+    other: number
+  }
+  cleared: number
+  remainingMissing: number
+  duplicateNameGroups: Array<{ source: string; displayName: string; count: number }>
+}
+
+/**
+ * 历史联系人头像补全：只更新 avatar_url，不新增或删除联系人。
+ * hints 由本机助手读取的真实头像提供，用于微信等无法从本机缓存推导的平台。
+ */
+export async function repairContactAvatars(
+  token: string,
+  platform?: 'wechat' | 'qq',
+  hints?: Array<{ source?: string; externalId: string; avatarUrl: string }>,
+): Promise<AvatarRepairResult> {
+  return apiRequest<AvatarRepairResult>('/api/v1/contacts/repair-avatars', {
+    method: 'POST',
+    token,
+    body: {
+      ...(platform ? { platform } : {}),
+      ...(hints && hints.length > 0 ? { hints } : {}),
+    },
+  })
 }
 
 export async function listCloudMessages(
@@ -210,6 +272,17 @@ export async function listCloudMessages(
 
 export async function deleteCloudConversation(token: string, id: string): Promise<void> {
   await apiRequest(`/api/v1/conversations/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    token,
+  })
+}
+
+/**
+ * 删除联系人及其关联聊天记录、报告、分析进度与待办。
+ * 只按联系人 ID 在其所属用户范围内删除，不会匹配其他平台或同名联系人。
+ */
+export async function deleteCloudContact(token: string, id: string): Promise<void> {
+  await apiRequest(`/api/v1/contacts/${encodeURIComponent(id)}`, {
     method: 'DELETE',
     token,
   })

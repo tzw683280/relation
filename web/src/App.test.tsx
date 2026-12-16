@@ -15,13 +15,14 @@ function renderAt(path: string) {
 }
 
 const pageCases: ReadonlyArray<{ path: string; heading: string | RegExp }> = [
-  { path: routes.workbench, heading: /把聊天记录/ },
-  { path: routes.import, heading: /导出的聊天记录/ },
-  { path: routes.contacts, heading: '关系档案目录' },
+  { path: routes.workbench, heading: '工作台' },
+  { path: routes.import, heading: /导入微信聊天记录/ },
+  { path: routes.contacts, heading: '联系人' },
   { path: routes.contactDetail('demo-lin'), heading: '无法读取联系人' },
   { path: routes.contactDetail('missing'), heading: '无法读取联系人' },
-  { path: routes.analysis, heading: '上传聊天文件，生成可回查的关系报告' },
-  { path: routes.advisor, heading: '有边界的沟通建议' },
+  { path: routes.analysis, heading: '关系档案' },
+  { path: routes.advisor, heading: '沟通顾问' },
+  { path: routes.settings, heading: '设置' },
   { path: routes.models, heading: '模型接入' },
   { path: routes.data, heading: '数据与备份' },
   { path: '/not-a-page', heading: '这个页面不存在' },
@@ -45,12 +46,12 @@ describe('应用路由', () => {
     expect(screen.queryByText('演示数据')).not.toBeInTheDocument()
   })
 
-  it('移动端「更多」面板可导航', async () => {
+  it('移动端从设置进入模型管理', async () => {
     const user = userEvent.setup()
     renderAt(routes.workbench)
-    await user.click(screen.getByRole('button', { name: /更多/ }))
-    const dialog = screen.getByRole('dialog')
-    await user.click(within(dialog).getByRole('button', { name: /模型管理/ }))
+    const nav = screen.getByRole('navigation', { name: '移动端主导航' })
+    await user.click(within(nav).getByRole('link', { name: '设置' }))
+    await user.click(await screen.findByRole('link', { name: /模型与 API Key/ }))
     expect(await screen.findByRole('heading', { level: 1, name: '模型接入' })).toBeInTheDocument()
   })
 
@@ -75,6 +76,6 @@ describe('应用路由', () => {
     const labels = navItems.map((item) => item.label)
     expect(labels).not.toContain('帮助')
     expect(labels).not.toContain('隐私与数据')
-    expect(labels).toContain('数据管理')
+    expect(labels).toContain('设置')
   })
 })

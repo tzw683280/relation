@@ -3,6 +3,7 @@ import { create } from 'zustand'
 import { currentToken } from '@/features/auth/store'
 import { loadTodoCounts } from '@/features/todos/cloud'
 import { logger } from '@/lib/logging/logger'
+import { usePlatformStore } from '@/store/usePlatformStore'
 
 /**
  * 导航红点状态：只由真实待办数据计算。
@@ -26,7 +27,9 @@ export const useTodoBadgeStore = create<TodoBadgeState>((set) => ({
       return
     }
     try {
-      const counts = await loadTodoCounts(token)
+      const platform = usePlatformStore.getState().platform
+      const counts = await loadTodoCounts(token, platform)
+      if (platform !== usePlatformStore.getState().platform || token !== currentToken()) return
       set({ uncompleted: counts.uncompleted, loaded: true })
     } catch {
       // 计数失败不清空已有红点，也不影响待办页面本身。

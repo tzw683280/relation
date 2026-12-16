@@ -3,9 +3,17 @@ import type { ProviderConfig } from '@/features/provider-settings/storage'
 
 /** 供供应商请求体使用的类型与展示名；分析流程统一在 engine.ts 中编排。 */
 
+/** OpenAI 兼容的多模态分段；只有视觉模型请求会使用图片分段。 */
+export type ChatContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } }
+
 export interface ChatRequestBody {
   model: string
-  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>
+  messages: Array<{
+    role: 'system' | 'user' | 'assistant'
+    content: string | ChatContentPart[]
+  }>
   /**
    * 由统一请求封装按「供应商 + 模型」策略注入或移除；
    * 调用方不直接决定该参数，避免不同阶段使用不同温度。

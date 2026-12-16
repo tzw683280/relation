@@ -13,20 +13,20 @@ const toneClass = {
   default: 'border-line bg-surface',
   muted: 'border-line bg-surface-muted',
   stage: 'border-stage-line bg-stage-raised',
-  sage: 'border-sage-line/70 bg-sage-soft/50',
-  mist: 'border-mist-line/70 bg-mist-soft/50',
-  lilac: 'border-lilac-line/70 bg-lilac-soft/50',
-  amber: 'border-amber-line/70 bg-amber-soft/50',
+  sage: 'border-line bg-surface',
+  mist: 'border-line bg-surface',
+  lilac: 'border-line bg-surface',
+  amber: 'border-line bg-surface',
 } as const
 
 export function Card({ interactive, tone = 'default', className, children, ...rest }: CardProps) {
   return (
     <div
       className={cn(
-        'rounded-lg border',
+        'rounded-lg border shadow-card',
         toneClass[tone],
         interactive &&
-          'transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-card',
+          'transition-[border-color,box-shadow,transform] duration-200 ease-[var(--ease-soft)] hover:-translate-y-px hover:border-line-strong hover:shadow-raised',
         className,
       )}
       {...rest}

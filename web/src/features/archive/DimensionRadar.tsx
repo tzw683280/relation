@@ -9,8 +9,11 @@ export interface RadarAxis {
 export interface RadarSeries {
   id: string
   label: string
-  /** 任意 CSS 颜色，建议使用主题变量以便浅色 / 深色自适应。 */
-  color: string
+  /**
+   * 任意 CSS 颜色；建议使用语义令牌（var(--color-accent) 等）或 currentColor，
+   * 以便浅色 / 深色主题自适应。缺省时跟随文字颜色。
+   */
+  color?: string
   dashed?: boolean
   /** 维度 key → 0-100 的行为强度；null 表示证据不足，不绘制顶点。 */
   values: Record<string, number | null>
@@ -59,6 +62,11 @@ function labelAnchor(index: number, count: number): 'start' | 'middle' | 'end' {
   return cosine > 0 ? 'start' : 'end'
 }
 
+/** 系列颜色：缺省跟随文字颜色，避免调用方写死高饱和色。 */
+function colorOf(item: RadarSeries): string {
+  return item.color ?? 'currentColor'
+}
+
 interface PositionedPoint {
   index: number
   x: number
@@ -87,6 +95,9 @@ function adjacentSegments(points: PositionedPoint[]) {
 /**
  * 通用六边形雷达图：支持多个数据系列（不同颜色 / 虚线），
  * 缺失维度不绘制顶点、不连线、不补 0。
+ *
+ * 主题适配：网格、标签与顶点描边全部走语义令牌，系列颜色由调用方传入令牌或 currentColor，
+ * 因此浅色与深色下都保持清晰可读；展开动效为 200ms 的轻量缩放淡入（减少动态效果时自动收敛）。
  */
 export function DimensionRadar({
   axes,
@@ -101,19 +112,19 @@ export function DimensionRadar({
   const primaryValues = primary?.values ?? {}
 
   return (
-    <figure className={cn('flex w-full flex-col items-center gap-2', className)}>
+    <figure className={cn('flex w-full flex-col items-center gap-2 text-ink', className)}>
       <svg
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         role="img"
         aria-label={ariaLabel}
-        className="w-full max-w-[420px]"
+        className="w-full max-w-[420px] animate-fade-in"
       >
         {Array.from({ length: LEVELS }, (_, level) => (
           <polygon
             key={level}
             points={polygonPoints(count, (level + 1) / LEVELS)}
             fill="none"
-            stroke="var(--color-line)"
+            stroke={level === LEVELS - 1 ? 'var(--color-line-strong)' : 'var(--color-line)'}
             strokeWidth={level === LEVELS - 1 ? 1.2 : 0.8}
           />
         ))}
@@ -133,6 +144,7 @@ export function DimensionRadar({
         })}
 
         {series.map((item) => {
+          const color = colorOf(item)
           const points: PositionedPoint[] = []
           axes.forEach((axis, index) => {
             const value = item.values[axis.key]
@@ -143,13 +155,17 @@ export function DimensionRadar({
           const complete = points.length === count && count > 0
           const segments = adjacentSegments(points)
           return (
-            <g key={item.id}>
+            <g
+              key={item.id}
+              className="origin-center [transform-box:fill-box] animate-scale-in"
+              style={{ color }}
+            >
               {complete ? (
                 <polygon
                   points={points.map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ')}
-                  fill={item.color}
+                  fill={color}
                   fillOpacity={0.14}
-                  stroke={item.color}
+                  stroke={color}
                   strokeWidth={1.8}
                   strokeDasharray={item.dashed ? '5 4' : undefined}
                   strokeLinejoin="round"
@@ -162,8 +178,9 @@ export function DimensionRadar({
                     y1={segment.y1}
                     x2={segment.x2}
                     y2={segment.y2}
-                    stroke={item.color}
+                    stroke={color}
                     strokeWidth={1.6}
+                    strokeLinecap="round"
                     strokeDasharray={item.dashed ? '5 4' : undefined}
                   />
                 ))
@@ -174,7 +191,7 @@ export function DimensionRadar({
                   cx={point.x}
                   cy={point.y}
                   r={3.5}
-                  fill={item.color}
+                  fill={color}
                   stroke="var(--color-surface)"
                   strokeWidth={1.4}
                 />
@@ -199,17 +216,18 @@ export function DimensionRadar({
                 y={labelPoint.y - 2}
                 textAnchor={anchor}
                 dominantBaseline="middle"
-                fontSize={11.5}
-                fill={missing ? 'var(--color-ink-muted)' : 'var(--color-ink-soft)'}
+                fontSize={12}
+                fontWeight={500}
+                fill={missing ? 'var(--color-ink-muted)' : 'var(--color-ink)'}
               >
                 {axis.shortLabel}
               </text>
               <text
                 x={labelPoint.x}
-                y={labelPoint.y + 11}
+                y={labelPoint.y + 12}
                 textAnchor={anchor}
                 dominantBaseline="middle"
-                fontSize={9.5}
+                fontSize={10}
                 fill="var(--color-ink-muted)"
               >
                 {missing ? '证据不足' : `${value}${valueSuffix}`}
@@ -246,19 +264,22 @@ export function DimensionRadar({
 
       {series.length > 0 ? (
         <figcaption className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] text-ink-muted">
-          {series.map((item) => (
-            <span key={item.id} className="inline-flex items-center gap-1.5">
-              <span
-                className="h-2 w-4 rounded-full"
-                style={{
-                  backgroundColor: item.dashed ? 'transparent' : item.color,
-                  borderTop: item.dashed ? `2px dashed ${item.color}` : undefined,
-                }}
-                aria-hidden="true"
-              />
-              {item.label}
-            </span>
-          ))}
+          {series.map((item) => {
+            const color = colorOf(item)
+            return (
+              <span key={item.id} className="inline-flex items-center gap-1.5">
+                <span
+                  className="h-2 w-4 rounded-full"
+                  style={{
+                    backgroundColor: item.dashed ? 'transparent' : color,
+                    borderTop: item.dashed ? `2px dashed ${color}` : undefined,
+                  }}
+                  aria-hidden="true"
+                />
+                {item.label}
+              </span>
+            )
+          })}
           <span>缺失维度不连线、不补 0</span>
         </figcaption>
       ) : null}

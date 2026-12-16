@@ -4,12 +4,14 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 
 import { pool } from '../../db/pool.js'
+import { config } from '../../config.js'
 import type { AppEnv } from '../../lib/auth.js'
 import { requireAuth, userIdOf } from '../../lib/auth.js'
 import { recordAudit, requestIp } from '../../lib/audit.js'
 import { hashToken } from '../../lib/crypto.js'
 import { AppError, errorCodes } from '../../lib/errors.js'
 import { ok } from '../../lib/http.js'
+import { logger } from '../../lib/logger.js'
 
 /**
  * 设备配对。
@@ -246,7 +248,37 @@ deviceRoutes.post('/verify', requireAuth, async (c) => {
      WHERE d.engine_id = $1`,
     [body.engineId],
   )
-  const device = result.rows[0]
+  let device = result.rows[0]
+
+  if (!device && config.localMode) {
+    /*
+     * 本地优先模式只有一个账号，不存在多账号越界问题。
+     * 数据目录重建、清空数据或迁移后，凭据管理器里的本机绑定可能仍然存在，
+     * 但 devices 记录已经不存在。此时按引擎号补建绑定，避免出现
+     * 「页面显示已连接，但所有操作都提示未配对」且无法自行恢复的死锁状态。
+     */
+    const healed = await pool.query<{ id: string; user_id: string }>(
+      `INSERT INTO devices (user_id, engine_id, name, platform)
+       VALUES ($1, $2, $3, 'windows')
+       ON CONFLICT (engine_id) DO NOTHING
+       RETURNING id, user_id`,
+      [userId, body.engineId, 'Windows 本地助手'],
+    )
+    const created = healed.rows[0]
+    if (created && created.user_id === userId) {
+      const owner = await pool.query<{ email: string }>('SELECT email FROM users WHERE id = $1', [
+        userId,
+      ])
+      device = {
+        id: created.id,
+        user_id: created.user_id,
+        revoked_at: null,
+        email: owner.rows[0]?.email ?? '',
+      }
+      logger.warn('device_binding_restored', { code: 'W_DEVICE_REBOUND' })
+    }
+  }
+
   if (!device) {
     throw new AppError('DEVICE_NOT_PAIRED', '当前账号尚未与该设备配对', 403)
   }

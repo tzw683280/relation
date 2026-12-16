@@ -73,8 +73,31 @@ describe('微信代理路由已注册', () => {
   })
 })
 
-describe('P1 关系成长路由已注册', () => {
-  it.each([
+describe('QQ 路由已注册', () => {
+  it('未登录导入返回 401 而不是 404', async () => {
+    const { status, json } = await request('POST', '/api/v1/qq/import', {})
+    expect(status).toBe(401)
+    expect((json.error as Record<string, unknown>).code).toBe('UNAUTHORIZED')
+  })
+
+  it('旧头像地址不再直接返回文件内容', async () => {
+    const res = await app.request(
+      '/api/v1/qq-assets/123456/00000000000000000000000000000000-0000000000000000.jpg',
+    )
+    // 本地模式跳转到不透明令牌地址；非本地模式保持 404。
+    expect([302, 404]).toContain(res.status)
+    if (res.status === 302) {
+      expect(res.headers.get('location')).toMatch(/^\/api\/v1\/qq-avatars\/[A-Za-z0-9_-]+$/)
+    }
+  })
+
+  it('无效头像令牌返回 404', async () => {
+    const res = await app.request('/api/v1/qq-avatars/not-a-valid-token')
+    expect(res.status).toBe(404)
+  })
+})
+
+describe('P1 关系成长路由已注册', () => {  it.each([
     ['GET', '/api/v1/styles?contactId=00000000-0000-4000-8000-000000000000'],
     ['PUT', '/api/v1/styles/00000000-0000-4000-8000-000000000000'],
     ['GET', '/api/v1/advisor'],

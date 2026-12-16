@@ -36,6 +36,10 @@ const envSchema = z.object({
   RELATION_LOCAL_API_TOKEN: z.string().min(1).optional(),
   /** 数据库迁移目录覆盖；默认按工作目录或 dist 相对位置解析。 */
   RELATION_MIGRATIONS_DIR: z.string().optional(),
+  /** QQ 头像缓存目录覆盖；默认 %LOCALAPPDATA%\Relation\qq-avatars。 */
+  RELATION_QQ_AVATAR_DIR: z.string().optional(),
+  /** 聊天媒体目录覆盖；默认 %LOCALAPPDATA%\Relation\media。 */
+  RELATION_MEDIA_DIR: z.string().optional(),
 })
 
 const parsed = envSchema.safeParse(process.env)
@@ -66,8 +70,25 @@ if (data.NODE_ENV === 'production' && !localMode) {
 
 function defaultDataDir(): string {
   const localAppData = process.env.LOCALAPPDATA
-  if (localAppData) return path.join(localAppData, 'Relation')
-  return path.resolve(process.cwd(), '.relation-data')
+  if (localAppData) {
+    // 正式版由 Launcher 显式注入 RELATION_DATA_DIR（...\Relation\data）；
+    // 开发/测试默认使用独立的 dev-data，避免安装、卸载或临时测试污染开发数据。
+    return data.NODE_ENV === 'production'
+      ? path.join(localAppData, 'Relation')
+      : path.join(localAppData, 'Relation', 'dev-data')
+  }
+  return path.resolve(
+    process.cwd(),
+    data.NODE_ENV === 'production' ? '.relation-data' : '.relation-dev-data',
+  )
+}
+
+/** 默认缓存根：正式版在 ...\Relation，开发版隔离到 ...\Relation\dev-data。 */
+function defaultCacheRoot(): string {
+  const localAppData = process.env.LOCALAPPDATA
+  if (!localAppData) return path.resolve(process.cwd(), '.relation-data')
+  const home = path.join(localAppData, 'Relation')
+  return data.NODE_ENV === 'production' ? home : path.join(home, 'dev-data')
 }
 
 // 本地模式默认只信任同源（API 自己提供前端）。
@@ -96,6 +117,13 @@ export const config = {
   migrationsDir: data.RELATION_MIGRATIONS_DIR
     ? path.resolve(data.RELATION_MIGRATIONS_DIR)
     : null,
+  qqAvatarDir: data.RELATION_QQ_AVATAR_DIR
+    ? path.resolve(data.RELATION_QQ_AVATAR_DIR)
+    : path.join(defaultCacheRoot(), 'qq-avatars'),
+  /** 媒体文件目录：与本地读取引擎写入路径一致（内容寻址，天然去重）。 */
+  mediaDir: data.RELATION_MEDIA_DIR
+    ? path.resolve(data.RELATION_MEDIA_DIR)
+    : path.join(defaultCacheRoot(), 'media'),
   mail: {
     host: data.SMTP_HOST ?? null,
     port: data.SMTP_PORT,

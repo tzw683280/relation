@@ -1,6 +1,8 @@
+import { normalizeFocusInput } from './focus'
 import { useCallback, useRef, useState } from 'react'
 
 import {
+  analysisProfile,
   AnalysisFailure,
   describeAnalysisFailure,
   type AnalysisFailureView,
@@ -13,7 +15,7 @@ import {
   type EnginePhase,
   type EngineResult,
 } from '@/features/analysis/engine'
-import { updateSession, type AnalysisSession } from '@/features/analysis/sessions'
+import { getSession, updateSession, type AnalysisSession } from '@/features/analysis/sessions'
 import type { ResolvedAnalysisProvider } from '@/features/analysis/provider'
 import type { ThinkingLevel } from '@/features/analysis/model-params'
 
@@ -25,9 +27,15 @@ export type RunnerAction = 'auto' | 'read' | 'report' | 'save'
  */
 export function useSessionRunner(options: {
   token: string
+  mediaMode?: string
+  visionKey?: string | null
   thinkingLevel?: ThinkingLevel
   onSession: (session: AnalysisSession) => void
-  onCompleted: (result: EngineResult) => void
+  onCompleted: (result: EngineResult, provider: ResolvedAnalysisProvider, action: RunnerAction) => void
+  /** 启动前解析当前联系人的长期记忆摘要；失败不阻断分析。 */
+  resolveMemoryContext?: (session: AnalysisSession) => Promise<string | null>
+  /** 启动前解析图片描述素材；返回 null 表示本次按纯文本分析。 */
+  resolveImageContext?: (session: AnalysisSession) => Promise<string | null>
 }) {
   const [phase, setPhase] = useState<EnginePhase | null>(null)
   const [error, setError] = useState<AnalysisFailureView | null>(null)
@@ -36,7 +44,8 @@ export function useSessionRunner(options: {
   const abortRef = useRef<AbortController | null>(null)
   const intentRef = useRef<'pause' | 'stop' | null>(null)
   const sessionRef = useRef<AnalysisSession | null>(null)
-  const { token, thinkingLevel, onSession, onCompleted } = options
+  const { token, mediaMode, visionKey, thinkingLevel, onSession, onCompleted, resolveMemoryContext, resolveImageContext } =
+    options
 
   const run = useCallback(
     async (session: AnalysisSession, provider: ResolvedAnalysisProvider, action: RunnerAction) => {
@@ -51,12 +60,42 @@ export function useSessionRunner(options: {
       setError(null)
       setPhase(null)
       try {
+        if (!session.contactInput && session.fingerprint.startsWith('contact:v2:')) {
+          session = await getSession(token, session.id)
+          sessionRef.current = session
+        }
+        if (session.status === 'completed') return
+        // 恢复保存无需解析长期记忆或触发图片模型，即使入口仍传入 auto。
+        if (session.status === 'saving') action = 'save'
+        if (action !== 'save') {
+          const settings = [provider.config.providerId, provider.model, thinkingLevel,
+            normalizeFocusInput(session.focus ?? { text: '', presets: [] })]
+          const expected = session.contactInput?.profile
+          const fileKey = session.fingerprint.startsWith('file:v3:') ? session.fingerprint.split(':')[2] : null
+          if ((expected && expected !== await analysisProfile([...settings, mediaMode, mediaMode === 'media' ? visionKey : null])) ||
+              (fileKey && fileKey !== await analysisProfile(settings)) ||
+              (session.memory.length && (session.model !== provider.model || session.provider !== provider.config.providerId))) {
+            throw new Error('请恢复任务原来的模型、思考档位和图片设置后继续，或使用新配置创建任务。')
+          }
+        }
+        // 长期记忆只读取当前联系人；失败时按无记忆继续，绝不阻断分析。
+        const memoryContext =
+          action === 'save'
+            ? null
+            : await resolveMemoryContext?.(session).catch(() => null) ?? null
+        // 图片描述属于可选的独立视觉链路：失败时退回纯文本，不阻断分析。
+        const imageContext =
+          action === 'save'
+            ? null
+            : await resolveImageContext?.(session).catch(() => null) ?? null
         if (action === 'read') {
           await readSession({
             token,
             session,
             provider,
             thinkingLevel,
+            memoryContext,
+            imageContext,
             signal: controller.signal,
             onPhase: setPhase,
             onSession,
@@ -67,11 +106,13 @@ export function useSessionRunner(options: {
             session,
             provider,
             thinkingLevel,
+            memoryContext,
+            imageContext,
             signal: controller.signal,
             onPhase: setPhase,
             onSession,
           })
-          onCompleted(result)
+          onCompleted(result, provider, action)
         } else if (action === 'save') {
           // 只恢复保存：不调用模型，不会产生新的 token 费用。
           const result = await saveSessionReport({
@@ -81,18 +122,20 @@ export function useSessionRunner(options: {
             onPhase: setPhase,
             onSession,
           })
-          onCompleted(result)
+          onCompleted(result, provider, action)
         } else {
           const result = await runAnalysisSession({
             token,
             session,
             provider,
             thinkingLevel,
+            memoryContext,
+            imageContext,
             signal: controller.signal,
             onPhase: setPhase,
             onSession,
           })
-          onCompleted(result)
+          onCompleted(result, provider, action)
         }
       } catch (cause) {
         const aborted =
@@ -135,7 +178,7 @@ export function useSessionRunner(options: {
         intentRef.current = null
       }
     },
-    [token, thinkingLevel, onSession, onCompleted],
+    [token, mediaMode, visionKey, thinkingLevel, onSession, onCompleted, resolveMemoryContext, resolveImageContext],
   )
 
   const pause = useCallback(() => {

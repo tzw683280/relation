@@ -1,3 +1,4 @@
+import type { Scope } from '@/features/analysis/reuse'
 import { estimateTextTokens } from '@/features/analysis/capacity'
 import type { AnalysisSourceMessage } from '@/features/analysis/cloud-analysis'
 import { outputBudgetFor, type ThinkingLevel } from '@/features/analysis/model-params'
@@ -14,6 +15,7 @@ import type { StyleProfile } from '@/features/style/types'
  * 复用现有模型请求链路（供应商、参数策略、错误分类与 Key 读取），不新建接入。
  */
 export async function analyzeStyleBatch(args: {
+  scope?: Scope
   resolved: ResolvedAnalysisProvider
   thinkingLevel: ThinkingLevel
   contactName: string
@@ -37,6 +39,10 @@ export async function analyzeStyleBatch(args: {
   const inputTokens = estimateTextTokens(prompt.system) + estimateTextTokens(prompt.user)
   const startedAt = performance.now()
   const completion = await requestChatCompletion({
+    tracking: args.scope && { ...args.scope, stage: 'style', validate: (text) => {
+      parseStyleResponse(text, new Set(args.messages.map((item) => item.id)))
+      return true
+    } },
     config: args.resolved.config,
     body: {
       model: args.resolved.model,

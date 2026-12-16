@@ -8,8 +8,10 @@ export const routes = {
   todos: '/todos',
   analysis: '/analysis',
   advisor: '/advisor',
+  memory: '/memory',
   models: '/models',
   data: '/data',
+  settings: '/settings',
 } as const
 
 export type NavGroupId = 'work' | 'understand' | 'settings'
@@ -28,8 +30,6 @@ export interface NavItem {
 
 export const navGroups: ReadonlyArray<{ id: NavGroupId; label: string }> = [
   { id: 'work', label: '工作区' },
-  { id: 'understand', label: '理解' },
-  { id: 'settings', label: '设置' },
 ]
 
 export const navItems: readonly NavItem[] = [
@@ -45,33 +45,17 @@ export const navItems: readonly NavItem[] = [
   {
     to: routes.contacts,
     label: '联系人',
-    description: '关系档案',
+    description: '微信和 QQ',
     icon: 'users',
     group: 'work',
     mobilePrimary: true,
   },
   {
-    to: routes.todos,
-    label: '待办事项',
-    description: '聊天里的事',
-    icon: 'todo',
-    group: 'work',
-    mobilePrimary: true,
-  },
-  {
-    to: routes.import,
-    label: '导入',
-    description: '聊天记录',
-    icon: 'upload',
-    group: 'work',
-    mobilePrimary: true,
-  },
-  {
     to: routes.analysis,
-    label: '关系分析',
-    description: '证据化报告',
-    icon: 'analysis',
-    group: 'understand',
+    label: '关系档案',
+    description: '报告与长期记忆',
+    icon: 'persona',
+    group: 'work',
     mobilePrimary: true,
   },
   {
@@ -79,21 +63,16 @@ export const navItems: readonly NavItem[] = [
     label: '沟通顾问',
     description: '沟通建议',
     icon: 'chat',
-    group: 'understand',
+    group: 'work',
+    mobilePrimary: true,
   },
   {
-    to: routes.models,
-    label: '模型管理',
-    description: '供应商与模型',
+    to: routes.settings,
+    label: '设置',
+    description: '连接、模型与数据',
     icon: 'models',
-    group: 'settings',
-  },
-  {
-    to: routes.data,
-    label: '数据管理',
-    description: '数据与备份',
-    icon: 'database',
-    group: 'settings',
+    group: 'work',
+    mobilePrimary: true,
   },
 ]
 
@@ -110,10 +89,28 @@ export const routeMeta: Record<string, RouteMeta> = {
   [routes.import]: { title: '导入', subtitle: '解析聊天记录' },
   [routes.contacts]: { title: '联系人', subtitle: '关系档案目录' },
   [routes.todos]: { title: '待办事项', subtitle: '聊天里的下一步' },
-  [routes.analysis]: { title: '关系分析', subtitle: '证据化报告' },
+  [routes.analysis]: { title: '关系档案', subtitle: '报告与长期记忆' },
   [routes.advisor]: { title: '沟通顾问', subtitle: '有边界的沟通建议' },
+  [routes.memory]: { title: '长期记忆', subtitle: '画像、关系与变化' },
   [routes.models]: { title: '模型管理', subtitle: '供应商与功能路由' },
   [routes.data]: { title: '数据管理', subtitle: '数据与备份' },
+  [routes.settings]: { title: '设置', subtitle: '本机设置' },
+}
+
+export function primaryNavForPath(path: string): string {
+  if (path === routes.import) return routes.contacts
+  if (path === routes.memory) return routes.analysis
+  if (path === routes.models || path === routes.data) return routes.settings
+  if (path === routes.todos) return routes.contacts
+  return path
+}
+
+export function contactAnalysisLink(contactId: string, scope: { conversationId?: string | null; start?: string; end?: string }) {
+  const params = new URLSearchParams({ analyze: '1' })
+  if (scope.conversationId) params.set('conversation', scope.conversationId)
+  if (scope.start) params.set('start', scope.start)
+  if (scope.end) params.set('end', scope.end)
+  return `${routes.contactDetail(contactId)}?${params}`
 }
 
 export function metaForPath(pathname: string): RouteMeta {

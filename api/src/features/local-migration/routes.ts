@@ -7,6 +7,7 @@ import { requireAuth, userIdOf, type AppEnv } from '../../lib/auth.js'
 import { recordAudit, requestIp } from '../../lib/audit.js'
 import { AppError, errorCodes } from '../../lib/errors.js'
 import { ok } from '../../lib/http.js'
+import { encryptJson, encryptText } from '../../lib/data-crypto.js'
 
 /**
  * 旧设备本地数据 → 云端的一次性迁移。
@@ -269,7 +270,7 @@ localMigrationRoutes.post('/messages', async (c) => {
           item.senderName ?? (item.isSelf ? '我' : '对方'),
           item.isSelf,
           item.kind,
-          item.text,
+          encryptText(item.text),
           item.sentAt,
           JSON.stringify({
             source: 'legacy-local',
@@ -338,7 +339,7 @@ localMigrationRoutes.post('/reports', async (c) => {
           item.contactId ?? null,
           item.conversationId ?? null,
           item.title,
-          JSON.stringify(item.content),
+          encryptJson(item.content),
           item.provider ?? null,
           item.model ?? null,
           legacyKey,

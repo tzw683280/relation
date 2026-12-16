@@ -340,6 +340,40 @@ describe('统一分析引擎的断点续读', () => {
     expect(mockedReport).not.toHaveBeenCalled()
   })
 
+  it('分段格式修复耗尽时不登记失败消息，恢复后补齐再生成报告', async () => {
+    const messages = makeMessages(600, 500)
+    storedSession = makeSession({ messages, messageTotal: messages.length })
+    const current = { ...provider, model: 'kimi-k2.5' }
+    mockedChunk.mockRejectedValueOnce(new AnalysisFailure({
+      stage: 'read', kind: 'json_parse', detail: '已用尽格式修复机会',
+    }))
+    await expect(runAnalysisSession({ token: 'token', session: storedSession, provider: current }))
+      .rejects.toMatchObject({ kind: 'json_parse' })
+    expect(mockedReport).not.toHaveBeenCalled()
+    expect(mockedUpdate.mock.calls.some(([, , patch]) => patch.analyzedMessageIds?.length)).toBe(false)
+    await runAnalysisSession({ token: 'token', session: storedSession, provider: current })
+    const completed = mockedUpdate.mock.calls.find(([, , patch]) => patch.status === 'completed')
+    expect(completed?.[2].analyzedMessageIds).toEqual(messages.map(message => message.id))
+    expect(mockedReport).toHaveBeenCalledTimes(1)
+    const post = mockedApi.mock.calls.find(([path]) => path === '/api/v1/reports')
+    expect(post?.[1]?.body).toMatchObject({ analysisSessionId: storedSession.id })
+  })
+
+  it('从原始数据重新校验已保存的片段，原文改变时不会再发送给模型', async () => {
+    const messages = makeMessages(600, 500)
+    storedSession = makeSession({ messages, messageTotal: messages.length })
+    const currentProvider = { ...provider, model: 'kimi-k2.5' }
+    mockedReport.mockRejectedValueOnce(new AnalysisFailure({ stage: 'report', kind: 'timeout', detail: '超时' }))
+    await expect(runAnalysisSession({ token: 'token', session: storedSession, provider: currentProvider })).rejects.toThrow()
+    const calls = mockedChunk.mock.calls.length
+    const changed = messages.map((message, index) => index === 0 ? { ...message, text: '已更改' } : message)
+    await expect(runAnalysisSession({
+      token: 'token', session: { ...storedSession, messages: changed }, provider: currentProvider,
+    })).rejects.toMatchObject({ kind: 'source_changed' })
+    expect(mockedChunk).toHaveBeenCalledTimes(calls)
+    expect(mockedReport).toHaveBeenCalledTimes(1)
+  })
+
   it('调用综合模型前先持久化 synthesizing，完成后才标记 completed', async () => {
     const messages = makeMessages(10, 20)
     const session = makeSession({ messages, messageTotal: 10 })
@@ -384,7 +418,23 @@ describe('统一分析引擎的断点续读', () => {
   it('报告已生成但保存失败时保留草稿，重试只保存不再次调用模型', async () => {
     const messages = makeMessages(10, 20)
     const session = makeSession({ messages, messageTotal: 10 })
-    mockedApi.mockRejectedValueOnce(new Error('服务端暂时不可用'))
+    const update = mockedUpdate.getMockImplementation()!
+    let failDraft = true
+    mockedUpdate.mockImplementation((token, id, patch) => {
+      if (patch.reportDraft && failDraft) {
+        failDraft = false
+        return Promise.reject(new Error('草稿写入暂时失败'))
+      }
+      return update(token, id, patch)
+    })
+    let failPost = true
+    mockedApi.mockImplementation((path) => {
+      if (path === '/api/v1/reports' && failPost) {
+        failPost = false
+        return Promise.reject(new Error('服务端暂时不可用'))
+      }
+      return Promise.resolve({ item: { id: 'report-1' } })
+    })
 
     await expect(runAnalysisSession({ token: 'token', session, provider })).rejects.toBeInstanceOf(
       AnalysisFailure,
@@ -395,17 +445,12 @@ describe('统一分析引擎的断点续读', () => {
     expect(mockedReport).toHaveBeenCalledTimes(1)
     const failed = mockedUpdate.mock.calls.find(([, , patch]) => patch.status === 'saving' && patch.lastError)
     expect(failed?.[2].lastError?.stage).toBe('保存报告')
+    expect(failed?.[2].reportDraft).toEqual(draftPatch?.[2].reportDraft)
 
     // 刷新后只恢复保存：使用草稿写报告表，不再调用模型。
     await saveSessionReport({
       token: 'token',
-      session: makeSession({
-        ...draftPatch?.[2],
-        status: 'saving',
-        cursor: 10,
-        messageTotal: 10,
-        reportDraft: reportFixture(),
-      }),
+      session: makeSession({ ...storedSession, messages }),
     })
 
     expect(mockedReport).toHaveBeenCalledTimes(1)

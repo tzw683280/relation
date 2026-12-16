@@ -22,6 +22,12 @@ const iconPaths = {
       <path d="M17.6 14.5c2 .6 3.4 2.2 3.4 4.5" />
     </>
   ),
+  user: (
+    <>
+      <circle cx="12" cy="8" r="3.4" />
+      <path d="M5 20c0-3.5 3.1-6 7-6s7 2.5 7 6" />
+    </>
+  ),
   upload: (
     <>
       <path d="M12 16V4" />

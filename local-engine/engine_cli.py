@@ -14,7 +14,6 @@
 from __future__ import annotations
 
 import argparse
-import io
 import json
 import os
 import sys
@@ -23,13 +22,9 @@ import traceback
 
 # Windows 控制台默认 GBK，JSON 里有中文，强制 UTF-8
 if sys.platform == "win32":
-    try:
-        sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8",
-                                      errors="replace", line_buffering=True)
-        sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8",
-                                      errors="replace", line_buffering=True)
-    except Exception:  # noqa: BLE001
-        pass
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace", line_buffering=True)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ENGINE_DIR = os.path.join(HERE, "moect")
@@ -42,6 +37,7 @@ from wx4 import paths as wpaths  # noqa: E402
 from wx4.reader import open_data  # noqa: E402
 
 from credential_store import CredentialError, CredentialStore  # noqa: E402
+import wechat_cache  # noqa: E402
 
 # 文本读取只需要这几类库；媒体库按需再解，避免首次解密等待过久。
 TEXT_DB_PREFIXES = ("message_", "contact.db", "session.db", "biz_message_", "message_fts")
@@ -106,6 +102,8 @@ def cmd_connect(args) -> int:
     cache_dir = args.cache_dir or default_cache_dir(account["wxid"])
 
     if not args.force and _cache_fresh(cache_dir, db_storage):
+        # 旧版本创建的缓存可能没有收敛 ACL，命中缓存时补一次（失败不致命）。
+        wechat_cache.harden_dir(cache_dir)
         return emit({"ok": True, "data": {
             "wxid": account["wxid"], "cacheDir": cache_dir, "cached": True,
             "messageDbs": _count_message_dbs(cache_dir)}})
@@ -127,6 +125,8 @@ def cmd_connect(args) -> int:
         return fail("NO_MESSAGE_DB", "没有找到可解密的聊天数据库")
 
     started = time.time()
+    # 先收敛缓存目录 ACL，后续写出的 .db / -wal / -shm 会继承同一权限。
+    wechat_cache.harden_dir(cache_dir)
     result = wdec.decrypt_all(selected, db_storage, cache_dir)
     _write_cache_marker(cache_dir, db_storage)
     return emit({"ok": True, "data": {
@@ -255,6 +255,34 @@ MAX_TEXT = 4000
 MAX_RAW = 400
 
 
+def cmd_media(args) -> int:
+    """提取图片与表情（只读）：解码后写入本机媒体目录，返回逐消息关联。"""
+    import media_extract
+
+    data, _cache = _open(args)
+    if data is None:
+        return fail("NOT_CONNECTED", "尚未解密数据库，请先执行 connect")
+    try:
+        if not args.session:
+            return fail("VALIDATION", "缺少 session 参数")
+        if data.session_kind(args.session) is None:
+            return fail("SESSION_NOT_ALLOWED", "该会话不在允许导入的范围内（仅支持好友私聊与微信群聊）")
+        if not data.has_messages(args.session):
+            return fail("SESSION_EMPTY", "该会话没有可读取的消息")
+        payload = media_extract.extract_session_media(
+            data,
+            args.session,
+            start=args.start,
+            end=args.end,
+            media_dir=args.media_dir,
+            max_items=max(1, min(int(args.max_items or 3000), 20000)),
+            allow_key_scan=not args.no_key_scan,
+        )
+        return emit({"ok": True, "data": payload})
+    finally:
+        data.close()
+
+
 def _normalize(m: dict) -> dict:
     """统一消息结构。
 
@@ -356,6 +384,17 @@ def build_parser() -> argparse.ArgumentParser:
     m.add_argument("--limit", type=int, default=100)
     m.add_argument("--offset", type=int, default=0)
     m.set_defaults(func=cmd_messages)
+
+    md = sub.add_parser("media")
+    md.add_argument("--cache-dir")
+    md.add_argument("--session", required=True)
+    md.add_argument("--start", type=int)
+    md.add_argument("--end", type=int)
+    md.add_argument("--max-items", type=int, default=3000)
+    md.add_argument("--media-dir")
+    md.add_argument("--no-key-scan", action="store_true",
+                    help="不扫描微信进程获取图片 AES 密钥（更快，加密图片标记为 encrypted）")
+    md.set_defaults(func=cmd_media)
 
     for name, func in (("secret-get", cmd_secret_get),
                        ("secret-set", cmd_secret_set),

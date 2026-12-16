@@ -123,7 +123,9 @@ Invoke-Robocopy -Source (Join-Path $root 'api\node_modules') -Destination (Join-
 Invoke-Robocopy -Source (Join-Path $root 'web\dist') -Destination (Join-Path $staging 'web')
 
 # 3. 运行时。
-Invoke-Robocopy -Source (Join-Path $root 'runtime') -Destination (Join-Path $staging 'runtime')
+foreach ($name in @('node', 'python')) {
+    Invoke-Robocopy -Source (Join-Path $root "runtime\$name") -Destination (Join-Path $staging "runtime\$name") -ExcludeDirs @('__pycache__') -ExcludeFiles @('*.pyc')
+}
 
 # 3. 本机引擎：只保留运行所需源码，排除开发环境与本地机密。
 Invoke-Robocopy -Source (Join-Path $root 'local-engine') -Destination (Join-Path $staging 'local-engine') `
@@ -139,10 +141,12 @@ $licenseSources = @(
     @{ Source = 'local-engine\moect\LICENSE'; Target = 'licenses\wx4-GPL-3.0.txt'; Description = 'wx4 许可证' },
     @{ Source = 'local-engine\moect\THIRD_PARTY_NOTICES.md'; Target = 'licenses\wx4-THIRD_PARTY_NOTICES.md'; Description = 'wx4 第三方声明' },
     @{ Source = 'runtime\node\LICENSE'; Target = 'licenses\node-LICENSE.txt'; Description = 'Node.js 许可证' },
+    @{ Source = 'runtime\python\Lib\site-packages\sqlcipher3-0.6.5.dist-info\licenses\LICENSE'; Target = 'licenses\sqlcipher3-LICENSE.txt'; Description = 'sqlcipher3 许可证' },
+    @{ Source = 'licenses\sqlcipher-LICENSE.md'; Target = 'licenses\sqlcipher-LICENSE.txt'; Description = 'SQLCipher 许可证' },
     @{ Source = 'runtime\python\LICENSE.txt'; Target = 'licenses\python-LICENSE.txt'; Description = 'Python 许可证' },
     @{ Source = 'runtime\python\Lib\site-packages\psutil-7.2.2.dist-info\LICENSE'; Target = 'licenses\psutil-LICENSE.txt'; Description = 'psutil 许可证' },
     @{ Source = 'runtime\python\Lib\site-packages\pycryptodomex-3.24.2.dist-info\LICENSE.rst'; Target = 'licenses\pycryptodomex-LICENSE.txt'; Description = 'PyCryptodomeX 许可证' },
-    @{ Source = 'runtime\python\Lib\site-packages\zstandard-0.25.0.dist-info\licenses\LICENSE'; Target = 'licenses\zstandard-LICENSE.txt'; Description = 'zstandard 许可证' },
+    @{ Source = 'runtime\python\Lib\site-packages\zstandard-0.26.0.dist-info\licenses\LICENSE'; Target = 'licenses\zstandard-LICENSE.txt'; Description = 'zstandard 许可证' },
     @{ Source = '.dotnet\LICENSE.txt'; Target = 'licenses\dotnet-runtime-LICENSE.txt'; Description = '.NET Runtime 许可证' }
 )
 
@@ -217,6 +221,9 @@ $required = @(
     'THIRD_PARTY_NOTICES.md',
     'LICENSE',
     'licenses\wx4-GPL-3.0.txt',
+    'licenses\sqlcipher3-LICENSE.txt',
+    'licenses\sqlcipher-LICENSE.txt',
+    'runtime\python\Lib\site-packages\sqlcipher3\_sqlite3.cp315-win_amd64.pyd',
     'licenses\node-LICENSE.txt',
     'licenses\python-LICENSE.txt',
     'licenses\pglite-LICENSE.txt',
@@ -235,6 +242,11 @@ foreach ($relative in $forbidden) {
 }
 
 # 6. 生成安装文件清单（相对路径 + SHA-256）。
+& (Join-Path $staging 'runtime\python\python.exe') -B (Join-Path $PSScriptRoot 'check-runtime.py')
+if ($LASTEXITCODE -ne 0) { throw 'Python 运行时自检失败' }
+& (Join-Path $staging 'runtime\node\node.exe') --check (Join-Path $staging 'local-engine\bridge.mjs')
+if ($LASTEXITCODE -ne 0) { throw 'Node Bridge 自检失败' }
+
 $manifestPath = Join-Path $staging 'SHA256SUMS.txt'
 $manifestLines = New-Object System.Collections.Generic.List[string]
 foreach ($file in Get-ChildItem -Path $staging -Recurse -File | Where-Object { $_.Name -ne 'SHA256SUMS.txt' } | Sort-Object FullName) {

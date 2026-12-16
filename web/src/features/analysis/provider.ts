@@ -1,3 +1,4 @@
+import { reuse, type Tracking } from './reuse'
 import { z } from 'zod'
 
 import { logger } from '@/lib/logging/logger'
@@ -49,6 +50,10 @@ export type CompletionFailureKind =
 
 /** 供应商原始诊断信息：只保留结构字段，不记录聊天内容。 */
 export interface CompletionDiagnostics {
+  actualInput?: number | null
+  actualOutput?: number | null
+  writeTokens?: number | null
+  reused?: boolean
   status: number
   model: string
   durationMs: number
@@ -200,10 +205,11 @@ const completionResponseSchema = z.object({
         .optional(),
       // OpenAI 兼容实现与部分供应商的缓存命中字段。
       prompt_tokens_details: z
-        .object({ cached_tokens: z.number().optional() })
+        .object({ cached_tokens: z.number().optional(), cache_write_tokens: z.number().optional(), cache_creation_input_tokens: z.number().optional() })
         .passthrough()
         .optional(),
       cached_tokens: z.number().optional(),
+      cache_creation_input_tokens: z.number().optional(),
       // DeepSeek 上下文缓存命中/miss 字段。
       prompt_cache_hit_tokens: z.number().optional(),
     })
@@ -327,6 +333,8 @@ const CONTEXT_PATTERN =
  */
 export async function requestChatCompletion(args: {
   config: ProviderConfig
+  strictThinking?: boolean
+  tracking?: Tracking
   body: ChatRequestBody
   signal?: AbortSignal
   timeoutMs?: number
@@ -377,6 +385,23 @@ export async function requestChatCompletion(args: {
     }
   }
 
+  if (args.tracking) {
+    // A repaired response also satisfies the original task. Record each actual payload separately.
+    const initial = args.tracking.initialRequest
+    const logical = initial ? {
+      ...requestPayload,
+      messages: [body.messages[0], { role: 'user', content: initial.user }],
+      [useMaxCompletionTokens ? 'max_completion_tokens' : 'max_tokens']: initial.maxTokens,
+      response_format: 'json-object-with-bounded-repair-v1',
+    } : requestPayload
+    return reuse(args.tracking, config.providerId, body.model, [thinkingLevel, logical], requestPayload,
+      () => requestChatCompletion({ ...args, tracking: undefined, strictThinking: true }),
+      (content) => ({
+        ok: true, content, latencyMs: 0, usage: { promptTokens: 0, completionTokens: 0 },
+        finishReason: 'stop', truncated: false,
+        diagnostics: { ...emptyDiagnostics(body.model, 200, performance.now(), temperature, sentThinkingLevel), reused: true },
+      }))
+  }
   const controller = new AbortController()
   let timedOut = false
   const timer = window.setTimeout(() => {
@@ -418,7 +443,7 @@ export async function requestChatCompletion(args: {
     let consumedDetail: string | null = null
     if (response.status === 400) {
       const detail = await readErrorDetail(response)
-      if (detail && THINKING_PARAM_PATTERN.test(detail) && hasThinkingParams(requestPayload)) {
+      if (!args.strictThinking && detail && THINKING_PARAM_PATTERN.test(detail) && hasThinkingParams(requestPayload)) {
         thinkingParamsDropped = true
         requestPayload = stripThinkingParams(requestPayload)
         response = await send(requestPayload)
@@ -548,6 +573,7 @@ export async function requestChatCompletion(args: {
       usage?.reasoning_tokens ??
       null
     const cachedTokens =
+      (config.providerId === 'deepseek' ? usage?.prompt_cache_hit_tokens : undefined) ??
       usage?.prompt_tokens_details?.cached_tokens ??
       usage?.prompt_cache_hit_tokens ??
       usage?.cached_tokens ??
@@ -558,6 +584,9 @@ export async function requestChatCompletion(args: {
       durationMs: latencyMs,
       finishReason,
       usage: usageInfo,
+      actualInput: usage?.prompt_tokens ?? usage?.input_tokens ?? null,
+      actualOutput: usage?.completion_tokens ?? usage?.output_tokens ?? null,
+      writeTokens: usage?.prompt_tokens_details?.cache_write_tokens ?? usage?.prompt_tokens_details?.cache_creation_input_tokens ?? usage?.cache_creation_input_tokens ?? null,
       choices: parsed.data.choices.length,
       contentChars: content.length,
       hasReasoning: reasoning.length > 0 || (reasoningTokens ?? 0) > 0,

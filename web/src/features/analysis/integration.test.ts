@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   cloudSectionKeys,
+  generateReport,
   integrateReports,
   type CloudReportContent,
   type IntegrationReportInput,
@@ -123,6 +124,51 @@ function mergedReply(headline: string) {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+})
+
+describe('单份报告的证据降级', () => {
+  it('保留有分段依据的推断、降级无法匹配的推断，并过滤无依据的事实', async () => {
+    const fixture = report(1).content
+    const message = {
+      id: 'm-1', externalId: null, sender: '我', senderIsSelf: true, timestamp: 1,
+      timeLabel: '已知时间', text: '原始对话不应再次发送',
+    }
+    const fetchMock = vi.fn(() => response({ choices: [{
+      message: { content: JSON.stringify({ sections: [{ key: 'interaction', claims: [
+        { id: 'pattern', conclusion: '可能存在规律', judgement: 'inference', contextSegments: [1],
+          note: '依据重复出现的问候与回应', evidenceMessageIds: ['伪造'] },
+        { id: 'unknown', conclusion: '尚待核实的观察', judgement: 'inference', contextSegments: [9] },
+        { id: 'fact', conclusion: '未能核实的事实', judgement: 'fact', evidenceMessageIds: ['不存在'] },
+      ] }] }) }, finish_reason: 'stop',
+    }] }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await generateReport({
+      provider, messages: [message], scope: fixture.scope, subject: '双方', sourceLabel: '本机',
+      memories: [{ from: 0, to: 1, fromAt: 1, toAt: 1, observations: ['反复问候并回应'], claims: [] }],
+    })
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(result.report.sections.find((item) => item.key === 'interaction')?.claims).toMatchObject([
+      { id: 'pattern', judgement: 'inference', evidence: [] },
+      { id: 'unknown', judgement: 'insufficient_evidence', evidence: [] },
+    ])
+    expect(result.report.droppedClaims).toBe(1)
+    expect(JSON.stringify(fetchMock.mock.calls)).not.toContain(message.text)
+  })
+
+  it('没有可证实的维度仍能保存有限结论，不重复请求模型', async () => {
+    const fetchMock = vi.fn(() => response({ choices: [{
+      message: { content: JSON.stringify({ sections: [], limitations: ['当前无法确认长期趋势'] }) },
+      finish_reason: 'stop',
+    }] }))
+    vi.stubGlobal('fetch', fetchMock)
+    const result = await generateReport({
+      provider, messages: [], scope: report(1).content.scope, subject: '双方', sourceLabel: '本机', memories: [],
+    })
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(result.report.overview).toContain('不足以确认')
+    expect(result.report.limitations).toContain('当前无法确认长期趋势')
+  })
 })
 
 describe('多报告整合', () => {

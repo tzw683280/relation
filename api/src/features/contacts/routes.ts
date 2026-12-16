@@ -1,11 +1,20 @@
+import { matchesConversation, platformKind } from '../conversations/identity.js'
 import { Hono } from 'hono'
 import { z } from 'zod'
 
 import { pool } from '../../db/pool.js'
 import { requireAuth, userIdOf, type AppEnv } from '../../lib/auth.js'
+import { requestIp } from '../../lib/audit.js'
+import { deleteContact } from '../../lib/data-deletion.js'
 import { AppError, errorCodes } from '../../lib/errors.js'
 import { ok } from '../../lib/http.js'
+import { platformOfQuery, platformSources } from '../../lib/platform.js'
 import { isWechatImportableExternalId } from '../wechat/scope.js'
+import {
+  createAvatarResolver,
+  normalizeQqAvatarUrl,
+  type AvatarContactInput,
+} from './avatars.js'
 
 const createSchema = z.object({
   externalId: z.string().min(1).max(200),
@@ -18,13 +27,39 @@ const createSchema = z.object({
 
 const updateSchema = createSchema.partial()
 
+const repairSchema = z.object({
+  platform: z.enum(['wechat', 'qq']).optional(),
+  /** 本机助手读到的真实头像；用于补全微信等无法从缓存推导的平台。 */
+  hints: z
+    .array(
+      z.object({
+        source: z.string().max(50).optional(),
+        externalId: z.string().min(1).max(200),
+        avatarUrl: z.string().min(1).max(2000),
+      }),
+    )
+    .max(5000)
+    .optional(),
+})
+
+type AvatarKind = 'qqPrivate' | 'qqGroup' | 'wechatDirect' | 'wechatGroup' | 'other'
+
+function avatarKindOf(source: string, externalId: string): AvatarKind {
+  if (source === 'qq') return /:group:/.test(externalId) ? 'qqGroup' : 'qqPrivate'
+  if (source === 'wechat' || source === 'file') {
+    return externalId.endsWith('@chatroom') ? 'wechatGroup' : 'wechatDirect'
+  }
+  return 'other'
+}
+
 function rowToContact(r: Record<string, unknown>) {
   return {
     id: r.id,
     externalId: r.external_id,
     displayName: r.display_name,
     remark: r.remark,
-    avatarUrl: r.avatar_url,
+    // 历史库里可能仍是 `/api/v1/qq-assets/<uin>/<file>`，返回时内存转换为不透明地址。
+    avatarUrl: normalizeQqAvatarUrl(r.avatar_url as string | null),
     source: r.source,
     metadata: r.metadata,
     createdAt: r.created_at,
@@ -39,11 +74,19 @@ contactRoutes.use('*', requireAuth)
 contactRoutes.get('/', async (c) => {
   const limit = Math.min(Number(c.req.query('limit') ?? 100) || 100, 500)
   const offset = Math.max(Number(c.req.query('offset') ?? 0) || 0, 0)
+  const platform = platformOfQuery(c.req.query('platform'))
+  const params: unknown[] = [userIdOf(c)]
+  let where = 'user_id = $1'
+  if (platform) {
+    params.push(platformSources(platform))
+    where += ` AND source = ANY($${params.length})`
+  }
+  params.push(limit, offset)
   const result = await pool.query(
     `SELECT id, external_id, display_name, remark, avatar_url, source, metadata, created_at, updated_at
-     FROM contacts WHERE user_id = $1
-     ORDER BY updated_at DESC LIMIT $2 OFFSET $3`,
-    [userIdOf(c), limit, offset],
+     FROM contacts WHERE ${where}
+     ORDER BY updated_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
+    params,
   )
   return c.json(ok({ items: result.rows.map(rowToContact) }))
 })
@@ -54,14 +97,21 @@ contactRoutes.get('/', async (c) => {
  */
 contactRoutes.get('/overview', async (c) => {
   const userId = userIdOf(c)
+  const platform = platformOfQuery(c.req.query('platform'))
+  const contactParams: unknown[] = [userId]
+  let contactWhere = 'user_id = $1'
+  if (platform) {
+    contactParams.push(platformSources(platform))
+    contactWhere += ` AND source = ANY($${contactParams.length})`
+  }
   const [contactRows, conversationRows, messageRows, reportRows] = await Promise.all([
     pool.query(
       `SELECT id, external_id, display_name, remark, avatar_url, source, metadata, created_at, updated_at
-       FROM contacts WHERE user_id = $1 ORDER BY updated_at DESC`,
-      [userId],
+       FROM contacts WHERE ${contactWhere} ORDER BY updated_at DESC`,
+      contactParams,
     ),
-    pool.query<{ id: string; contact_id: string | null; kind: string; title: string }>(
-      `SELECT id, contact_id, kind, title FROM conversations WHERE user_id = $1`,
+    pool.query<{ id: string; contact_id: string | null; kind: string; external_id: string | null; title: string }>(
+      `SELECT id, contact_id, kind, external_id, title FROM conversations WHERE user_id = $1`,
       [userId],
     ),
     pool.query<{ conversation_id: string; count: string; last_at: string | null }>(
@@ -76,11 +126,11 @@ contactRoutes.get('/overview', async (c) => {
     ),
   ])
 
-  const conversationsByContact = new Map<string, Array<{ id: string; kind: string; title: string }>>()
+  const conversationsByContact = new Map<string, Array<{ id: string; kind: string; external_id: string | null; title: string }>>()
   for (const row of conversationRows.rows) {
     if (!row.contact_id) continue
     const list = conversationsByContact.get(row.contact_id) ?? []
-    list.push({ id: row.id, kind: row.kind, title: row.title })
+    list.push({ id: row.id, external_id: row.external_id, kind: row.kind, title: row.title })
     conversationsByContact.set(row.contact_id, list)
   }
   const statsByConversation = new Map(
@@ -103,7 +153,9 @@ contactRoutes.get('/overview', async (c) => {
     const contact = rowToContact(row as Record<string, unknown>)
     return {
       ...contact,
-      kind: conversations.some((conversation) => conversation.kind === 'group') ? 'group' : 'direct',
+      kind: platformKind(contact.source, contact.externalId) ?? conversations[0]?.kind ?? 'direct',
+      needsReview: conversations.some((v) => !matchesConversation(contact.source, contact.externalId, v.external_id, v.kind)
+        || v.kind !== conversations[0]?.kind),
       conversationIds: conversations.map((conversation) => conversation.id),
       messageCount,
       lastMessageAt,
@@ -121,6 +173,14 @@ contactRoutes.post('/', async (c) => {
       '该微信账号不在允许导入的范围内（仅支持好友与微信群）',
     )
   }
+  // 所有创建入口共用同一套头像解析，避免手动导入有头像、自动补建没有头像。
+  const avatarUrl = await createAvatarResolver().resolve({
+    source: body.source,
+    externalId: body.externalId,
+    displayName: body.displayName,
+    metadata: body.metadata,
+    avatarUrl: body.avatarUrl ?? null,
+  })
   const result = await pool.query(
     `INSERT INTO contacts (user_id, external_id, display_name, remark, avatar_url, source, metadata)
      VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -136,12 +196,123 @@ contactRoutes.post('/', async (c) => {
       body.externalId,
       body.displayName,
       body.remark ?? null,
-      body.avatarUrl ?? null,
+      avatarUrl,
       body.source,
       JSON.stringify(body.metadata),
     ],
   )
   return c.json(ok({ item: rowToContact(result.rows[0] as Record<string, unknown>) }), 201)
+})
+
+/**
+ * 历史联系人头像批量补全。
+ *
+ * 只更新 avatar_url，不新增、不删除联系人，保留 ID、平台标识、消息、报告与待办关联。
+ * 先修复缺失头像，再清理本机缓存文件已不存在的失效引用。
+ */
+contactRoutes.post('/repair-avatars', async (c) => {
+  const userId = userIdOf(c)
+  const body = repairSchema.parse(await c.req.json().catch(() => ({})))
+  const params: unknown[] = [userId]
+  let where = 'user_id = $1'
+  if (body.platform) {
+    params.push(platformSources(body.platform))
+    where += ` AND source = ANY($${params.length})`
+  }
+  const rows = await pool.query<{
+    id: string
+    external_id: string
+    display_name: string
+    avatar_url: string | null
+    source: string
+    metadata: Record<string, unknown> | null
+  }>(
+    `SELECT id, external_id, display_name, avatar_url, source, metadata
+     FROM contacts WHERE ${where}`,
+    params,
+  )
+
+  const hintsByKey = new Map<string, string>()
+  const wechatHintByExternal = new Map<string, string>()
+  for (const hint of body.hints ?? []) {
+    hintsByKey.set(`${hint.source ?? 'wechat'}:${hint.externalId}`, hint.avatarUrl)
+    wechatHintByExternal.set(hint.externalId, hint.avatarUrl)
+  }
+
+  const resolver = createAvatarResolver()
+  const repaired = { total: 0, qqPrivate: 0, qqGroup: 0, wechatDirect: 0, wechatGroup: 0, other: 0 }
+  const updates: Array<{ id: string; avatarUrl: string | null }> = []
+  let missingBefore = 0
+  let invalidReferences = 0
+  let cleared = 0
+
+  for (const row of rows.rows) {
+    if (!row.avatar_url) missingBefore += 1
+    const currentValid = await resolver.isValid(row.avatar_url)
+    if (currentValid) continue
+    if (row.avatar_url) invalidReferences += 1
+
+    const hint =
+      hintsByKey.get(`${row.source}:${row.external_id}`) ??
+      (row.source === 'wechat' || row.source === 'file'
+        ? wechatHintByExternal.get(row.external_id)
+        : undefined)
+    const input: AvatarContactInput = {
+      source: row.source,
+      externalId: row.external_id,
+      displayName: row.display_name,
+      metadata: row.metadata,
+      avatarUrl: hint ?? row.avatar_url,
+    }
+    const resolved = await resolver.resolve(input)
+    if (resolved) {
+      updates.push({ id: row.id, avatarUrl: resolved })
+      const kind = avatarKindOf(row.source, row.external_id)
+      repaired.total += 1
+      repaired[kind] += 1
+    } else if (row.avatar_url) {
+      // 指向已不存在的本机缓存文件时清除引用，避免前端反复加载失败。
+      updates.push({ id: row.id, avatarUrl: null })
+      cleared += 1
+    }
+  }
+
+  if (updates.length > 0) {
+    const values: unknown[] = [userId]
+    const tuples = updates.map((item) => {
+      values.push(item.id, item.avatarUrl)
+      return `($${values.length - 1}::uuid, $${values.length}::text)`
+    })
+    await pool.query(
+      `UPDATE contacts AS c SET avatar_url = v.avatar_url, updated_at = now()
+       FROM (VALUES ${tuples.join(',')}) AS v(id, avatar_url)
+       WHERE c.id = v.id AND c.user_id = $1`,
+      values,
+    )
+  }
+
+  const duplicateRows = await pool.query<{ source: string; display_name: string; count: string }>(
+    `SELECT source, display_name, count(*)::text AS count FROM contacts
+     WHERE user_id = $1 GROUP BY source, display_name HAVING count(*) > 1`,
+    [userId],
+  )
+
+  const remainingMissing = missingBefore + invalidReferences - repaired.total
+  return c.json(
+    ok({
+      scanned: rows.rows.length,
+      missingBefore,
+      invalidReferences,
+      repaired,
+      cleared,
+      remainingMissing: Math.max(remainingMissing, 0),
+      duplicateNameGroups: duplicateRows.rows.map((row) => ({
+        source: row.source,
+        displayName: row.display_name,
+        count: Number(row.count),
+      })),
+    }),
+  )
 })
 
 contactRoutes.get('/:id', async (c) => {
@@ -185,10 +356,6 @@ contactRoutes.patch('/:id', async (c) => {
 })
 
 contactRoutes.delete('/:id', async (c) => {
-  const result = await pool.query(
-    'DELETE FROM contacts WHERE id = $1 AND user_id = $2 RETURNING id',
-    [c.req.param('id'), userIdOf(c)],
-  )
-  if (result.rows.length === 0) throw new AppError(errorCodes.notFound, '联系人不存在', 404)
-  return c.json(ok({ success: true }))
+  const result = await deleteContact(userIdOf(c), c.req.param('id'), requestIp(c))
+  return c.json(ok({ success: true, ...result }))
 })

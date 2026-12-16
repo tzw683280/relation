@@ -52,7 +52,7 @@ export interface WechatMessage {
 }
 
 export function getWechatStatus(token: string): Promise<WechatStatus> {
-  return localRequest<WechatStatus>('/wechat/status', { token })
+  return localRequest<WechatStatus>('/engine/status', { token })
 }
 
 export function connectWechat(

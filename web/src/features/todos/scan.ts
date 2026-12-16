@@ -8,6 +8,7 @@ import {
 } from '@/features/analysis/cloud-analysis'
 import type { ResolvedAnalysisProvider } from '@/features/analysis/provider'
 import type { CloudMessage } from '@/features/import/cloud'
+import { fetchMemoryContext } from '@/features/memory/api'
 import { requestScanChunk, toCandidateInput } from '@/features/todos/ai'
 import {
   createScanBatch,
@@ -207,6 +208,17 @@ export async function runTodoScan(input: RunScanInput): Promise<RunScanResult> {
       if (paused) return paused
 
       const target = targets[targetIndex] as ScanTarget
+      // 只对单一直接联系人读取其长期记忆；群聊不猜测归属，避免把多人信息混在一起。
+      const memoryContext =
+        target.kind === 'direct' && target.contactId
+          ? await fetchMemoryContext(token, {
+              kind: 'todos',
+              contactId: target.contactId,
+              maxChars: 800,
+            })
+              .then((context) => context.text || null)
+              .catch(() => null)
+          : null
       const messages = await fetchTargetMessages(token, target.conversationId, range, signal)
       if (messages.length === 0) {
         checkpoint = {
@@ -249,6 +261,7 @@ export async function runTodoScan(input: RunScanInput): Promise<RunScanResult> {
         const chunkRange = chunks[chunkIndex] as { from: number; to: number }
         const chunk = messages.slice(chunkRange.from, chunkRange.to)
         const tasks = await requestScanChunk({
+          tracking: target.contactId ? { token, contactId: target.contactId, conversationId: target.conversationId } : undefined,
           provider,
           context: {
             targetName: target.name,
@@ -256,6 +269,7 @@ export async function runTodoScan(input: RunScanInput): Promise<RunScanResult> {
             selfAliases: target.selfAliases,
             rangeLabel: label,
             messages: chunk,
+            memoryContext,
           },
           messageIds: chunk.map((message) => message.id),
           signal,
@@ -336,7 +350,7 @@ export async function runTodoScan(input: RunScanInput): Promise<RunScanResult> {
     // 失败必须显式记录，已识别的候选保留并可在「待确认事项」中查看。
     await updateScanBatch(token, scanId, {
       status: 'failed',
-      error: message,
+      error: message.slice(0, 2000),
       candidateCount: inserted,
       checkpoint,
     })

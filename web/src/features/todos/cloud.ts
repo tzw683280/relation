@@ -1,5 +1,4 @@
 import { apiRequest } from '@/lib/api-client'
-import type { CloudMessage } from '@/features/import/cloud'
 import type {
   ScanBatch,
   ScanCandidate,
@@ -17,26 +16,51 @@ import type {
 
 /** 待办与扫描的 API 封装；所有请求都携带当前用户令牌，由后端按 user_id 隔离。 */
 
-export async function loadTodoCounts(token: string): Promise<TodoCounts> {
-  return apiRequest<TodoCounts>('/api/v1/todos/counts', { token })
+export async function loadTodoCounts(
+  token: string,
+  platform?: 'wechat' | 'qq',
+  contactId?: string,
+): Promise<TodoCounts> {
+  const search = new URLSearchParams()
+  if (contactId) search.set('contactId', contactId)
+  if (platform) search.set('platform', platform)
+  const query = search.toString()
+  return apiRequest<TodoCounts>(`/api/v1/todos/counts${query ? `?${query}` : ''}`, { token })
+}
+
+async function allPages<T extends {id:string}>(token: string, path: string, search: URLSearchParams) {
+  const rows: T[] = []
+  search.set('limit', '500')
+  for (;;) {
+    search.set('offset', String(rows.length))
+    const {items} = await apiRequest<{items:T[]}>(`${path}?${search}`, { token })
+    if (rows.length && items.length && items[0]?.id === rows[0]?.id) throw new Error('分页数据异常，请重新启动本机服务后刷新。')
+    rows.push(...items)
+    if (items.length < 500) return rows
+  }
 }
 
 export async function listTodos(
   token: string,
-  params: { status?: TodoFilter; category?: TodoCategory; contactId?: string } = {},
+  params: {
+    status?: TodoFilter
+    category?: TodoCategory
+    contactId?: string
+    platform?: 'wechat' | 'qq'
+  } = {},
 ): Promise<Todo[]> {
   const search = new URLSearchParams()
   if (params.status && params.status !== 'all') search.set('status', params.status)
   if (params.category) search.set('category', params.category)
   if (params.contactId) search.set('contactId', params.contactId)
-  search.set('limit', '500')
-  const data = await apiRequest<{ items: Todo[] }>(`/api/v1/todos?${search.toString()}`, { token })
-  return data.items
+  if (params.platform) search.set('platform', params.platform)
+  return allPages<Todo>(token, '/api/v1/todos', search)
 }
 
 export async function createTodo(
   token: string,
   input: {
+    contactId?: string
     title: string
     description?: string
     dueAt?: string | null
@@ -76,8 +100,19 @@ export async function deleteTodo(token: string, id: string): Promise<void> {
   await apiRequest(`/api/v1/todos/${encodeURIComponent(id)}`, { method: 'DELETE', token })
 }
 
-export async function listScanTargets(token: string): Promise<ScanTarget[]> {
-  const data = await apiRequest<{ items: ScanTarget[] }>('/api/v1/todos/targets', { token })
+export async function listScanTargets(
+  token: string,
+  platform?: 'wechat' | 'qq',
+  contactId?: string,
+): Promise<ScanTarget[]> {
+  const search = new URLSearchParams()
+  if (contactId) search.set('contactId', contactId)
+  if (platform) search.set('platform', platform)
+  const query = search.toString()
+  const data = await apiRequest<{ items: ScanTarget[] }>(
+    `/api/v1/todos/targets${query ? `?${query}` : ''}`,
+    { token },
+  )
   return data.items
 }
 
@@ -144,19 +179,23 @@ export async function saveScanCandidates(
   )
 }
 
-export async function listScanBatches(token: string, limit = 30): Promise<ScanBatch[]> {
+export async function listScanBatches(token: string, limit = 30, contactId?: string): Promise<ScanBatch[]> {
   const data = await apiRequest<{ items: ScanBatch[] }>(
-    `/api/v1/todos/scans?limit=${encodeURIComponent(String(limit))}`,
+    `/api/v1/todos/scans?limit=${limit}${contactId ? '&contactId=' + encodeURIComponent(contactId) : ''}`,
     { token },
   )
   return data.items
 }
 
-export async function listPendingCandidates(token: string): Promise<ScanCandidate[]> {
-  const data = await apiRequest<{ items: ScanCandidate[] }>('/api/v1/todos/candidates?status=pending', {
-    token,
-  })
-  return data.items
+export async function listPendingCandidates(
+  token: string,
+  platform?: 'wechat' | 'qq',
+  contactId?: string,
+): Promise<ScanCandidate[]> {
+  const search = new URLSearchParams({ status: 'pending' })
+  if (contactId) search.set('contactId', contactId)
+  if (platform) search.set('platform', platform)
+  return allPages<ScanCandidate>(token, '/api/v1/todos/candidates', search)
 }
 
 export async function ignoreCandidate(token: string, id: string): Promise<void> {
@@ -189,18 +228,4 @@ export async function acceptCandidates(
     token,
     body: { items },
   })
-}
-
-/** 证据回查：沿用现有消息接口，只返回当前用户真实拥有的消息。 */
-export async function loadEvidenceMessages(
-  token: string,
-  ids: string[],
-): Promise<{ items: CloudMessage[]; missingIds: string[] }> {
-  const unique = [...new Set(ids)].slice(0, 200)
-  if (unique.length === 0) return { items: [], missingIds: [] }
-  const data = await apiRequest<{ items: CloudMessage[]; missingIds: string[] }>(
-    `/api/v1/messages?ids=${unique.map(encodeURIComponent).join(',')}`,
-    { token },
-  )
-  return { items: data.items, missingIds: data.missingIds ?? [] }
 }

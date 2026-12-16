@@ -1,5 +1,5 @@
 import { pool } from '../db/pool.js'
-import { logger } from './logger.js'
+import { logger, redact } from './logger.js'
 
 /**
  * 审计记录：只记录操作类型、对象 ID 与必要上下文。
@@ -24,7 +24,7 @@ export async function recordAudit(event: AuditEvent): Promise<void> {
         event.action,
         event.entity ?? null,
         event.entityId ?? null,
-        JSON.stringify(event.metadata ?? {}),
+        JSON.stringify(redact(event.metadata ?? {})),
         event.ip ?? null,
       ],
     )

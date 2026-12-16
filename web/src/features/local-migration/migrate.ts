@@ -1,6 +1,7 @@
 import { apiRequest } from '@/lib/api-client'
 import { requireToken } from '@/features/auth/store'
 import { openDatabase } from '@/lib/db'
+import { recordLegacyMigrationCompletion } from '@/lib/db/legacy-cleanup'
 import { listContacts } from '@/lib/db/repositories/contacts'
 import {
   conversationAad,
@@ -425,6 +426,21 @@ export async function runLocalMigration(
     total: reportRows.length,
     label: '迁移完成',
   })
+
+  const unsupported =
+    result.contacts.unsupported +
+    result.conversations.unsupported +
+    result.messages.unsupported +
+    result.reports.unsupported
+  try {
+    await recordLegacyMigrationCompletion({
+      completed: unsupported === 0 && result.errors.length === 0,
+      unsupported,
+      errors: result.errors.length,
+    })
+  } catch {
+    result.errors.push('迁移完成标记写入失败；旧版业务数据清理将保持关闭')
+  }
 
   return result
 }

@@ -5,7 +5,7 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
@@ -14,8 +14,9 @@ export default defineConfig({
   },
   server: {
     host: '127.0.0.1',
-    port: 5173,
+    port: mode === 'codex' ? 5180 : 5173,
     strictPort: true,
+    ...(mode === 'codex' ? { cors: { origin: 'http://localhost:5180' } } : {}),
   },
   preview: {
     port: 4173,
@@ -50,4 +51,4 @@ export default defineConfig({
       },
     },
   },
-})
+}))

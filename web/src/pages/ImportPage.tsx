@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 
 import { useHelpStore } from '@/store/useHelpStore'
+import { contactAnalysisLink, routes } from '@/constants/navigation'
+import { usePlatformStore } from '@/store/usePlatformStore'
 import { AppError } from '@/lib/errors'
 import { requireToken, useAuthStore } from '@/features/auth/store'
 import { AssistantPairingCard } from '@/features/local-assistant/PairingCard'
@@ -14,7 +17,7 @@ import {
   type WechatSession,
 } from '@/features/import/wechat'
 import { useWechatStore } from '@/features/import/wechat-store'
-import { Avatar } from '@/components/common/Avatar'
+import { ContactAvatar } from '@/components/common/ContactAvatar'
 import { Badge } from '@/components/ui/Badge'
 import { Button, linkButtonClass } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
@@ -22,8 +25,26 @@ import { Icon } from '@/components/ui/Icon'
 import { Input } from '@/components/ui/Input'
 import { PageHeader } from '@/components/common/PageHeader'
 import { SectionHeading } from '@/components/ui/SectionHeading'
+import { Tabs, type TabItem } from '@/components/ui/Tabs'
+import { QqImportPanel } from '@/features/import/QqImportPanel'
+import { ImportMediaModeSelect, type ImportMediaMode } from '@/features/media/MediaOptions'
+import {
+  describeMediaCounts,
+  extractWechatMedia,
+  mergeCounts,
+  registerMedia,
+  type MediaCounts,
+} from '@/features/media/extract'
 
 const PREVIEW_LIMIT = 200
+
+type SessionFilter = 'all' | 'friend' | 'group'
+
+const sessionFilterItems: ReadonlyArray<TabItem<SessionFilter>> = [
+  { value: 'all', label: '全部' },
+  { value: 'friend', label: '好友' },
+  { value: 'group', label: '群聊' },
+]
 
 const jobStatusLabels: Record<ImportJobStatus, string> = {
   running: '导入中',
@@ -76,6 +97,23 @@ function errorText(error: unknown): string {
 }
 
 export function ImportPage() {
+  const platform = usePlatformStore((state) => state.platform)
+  const token = useAuthStore((state) => state.status === 'authenticated' ? state.token : null)
+  return (
+    <>
+      <PlatformSwitcher />
+      <div hidden={platform !== 'wechat'}><WechatImportPage /></div>
+      {platform === 'qq' ? (
+        <div className="flex flex-col gap-5">
+          <QqImportPanel token={token} />
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+function WechatImportPage() {
+  const navigate = useNavigate()
   const authStatus = useAuthStore((state) => state.status)
   const token = useAuthStore((state) => state.token)
   const authenticated = authStatus === 'authenticated' && Boolean(token)
@@ -120,19 +158,29 @@ export function ImportPage() {
     ) ?? null
 
   const [sessionQuery, setSessionQuery] = useState('')
-  const [sessionFilter, setSessionFilter] = useState<'all' | 'friend' | 'group'>('all')
+  const [sessionFilter, setSessionFilter] = useState<SessionFilter>('all')
   const [selected, setSelected] = useState<string[]>([])
   const [startText, setStartText] = useState('')
   const [endText, setEndText] = useState('')
   const [preview, setPreview] = useState<{
     session: string
     displayName: string
+    avatarUrl: string | null
+    isGroup: boolean
     items: NormalizedMessage[]
     total: number
   } | null>(null)
   const [previewing, setPreviewing] = useState(false)
   const [importMessage, setImportMessage] = useState<string | null>(null)
   const [importError, setImportError] = useState<string | null>(null)
+  const [mediaMode, setMediaMode] = useState<ImportMediaMode>('text')
+  const [mediaProgress, setMediaProgress] = useState<{
+    done: number
+    total: number
+    current: string | null
+  } | null>(null)
+  const [mediaSummary, setMediaSummary] = useState<string | null>(null)
+  const [mediaError, setMediaError] = useState<string | null>(null)
 
   const range = useMemo(() => {
     const start = startText ? new Date(startText).getTime() : undefined
@@ -189,6 +237,8 @@ export function ImportPage() {
       setPreview({
         session: session.username,
         displayName: data.displayName || session.displayName,
+        avatarUrl: session.avatarUrl ?? null,
+        isGroup: session.isGroup,
         items: data.items.map((item) => toNormalizedMessage(item, data.displayName || session.displayName)),
         total: data.total,
       })
@@ -241,7 +291,7 @@ export function ImportPage() {
       .join('；')
   }
 
-  async function handleImport() {
+  async function handleImport(analyze = false) {
     if (selected.length === 0) {
       setImportError('请先选择至少一个会话')
       return
@@ -252,6 +302,9 @@ export function ImportPage() {
     }
     setImportError(null)
     setImportMessage(null)
+    setMediaError(null)
+    setMediaSummary(null)
+    setMediaProgress(null)
     try {
       const accessToken = requireToken()
       const targets = selected
@@ -287,6 +340,60 @@ export function ImportPage() {
       // 只有全部会话数量核对通过才显示成功，否则如实报告差异。
       if (allCompleted) setImportMessage(summary)
       else setImportError(summary)
+
+      // 媒体提取是独立步骤：仅文本模式下完全不触碰图片与表情。
+      if (mediaMode === 'media') {
+        const completedJobs = jobIds
+          .map((id) => useImportJobStore.getState().jobs.find((item) => item.id === id))
+          .filter((job): job is ImportJob => Boolean(job && job.status === 'completed'))
+        if (completedJobs.length === 0) {
+          setMediaError('没有完整导入的会话，已跳过媒体提取')
+          return
+        }
+        const totals: MediaCounts[] = []
+        let linked = 0
+        let unmatched = 0
+        let failure: string | null = null
+        for (const [index, job] of completedJobs.entries()) {
+          setMediaProgress({ done: index, total: completedJobs.length, current: job.displayName })
+          try {
+            const outcome = await extractWechatMedia(accessToken, {
+              session: job.sessionId,
+              start: job.range.start,
+              end: job.range.end,
+            })
+            totals.push(outcome.counts)
+            if (outcome.items.length > 0) {
+              const saved = await registerMedia({
+                token: accessToken,
+                source: 'wechat',
+                contactExternalId: job.sessionId,
+                items: outcome.items,
+              })
+              linked += saved.linked
+              unmatched += saved.unmatched
+            }
+          } catch (error) {
+            failure = `${job.displayName}：${errorText(error)}`
+          }
+        }
+        setMediaProgress({ done: completedJobs.length, total: completedJobs.length, current: null })
+        const merged = mergeCounts(totals)
+        setMediaSummary(
+          `媒体提取完成：${describeMediaCounts(merged)} · 关联消息 ${linked} 条${
+            unmatched > 0 ? ` · 未关联 ${unmatched} 条` : ''
+          }`,
+        )
+        if (failure) setMediaError(failure)
+      }
+      if (analyze && allCompleted && jobIds.length === 1) {
+        const done = useImportJobStore.getState().jobs.find((job) => job.id === jobIds[0])
+        if (done?.contactId) void navigate(contactAnalysisLink(done.contactId, {
+          conversationId: done.conversationId,
+          start: range.start !== undefined ? new Date(range.start * 1000).toISOString() : undefined,
+          end: range.end !== undefined ? new Date(range.end * 1000).toISOString() : undefined,
+        }))
+      }
     } catch (error) {
       setImportError(errorText(error))
     }
@@ -342,17 +449,18 @@ export function ImportPage() {
     <>
       <PageHeader
         eyebrow="导入"
-        title="把导出的聊天记录变成可信的关系档案"
-        description="微信直连：选择好友或群聊，预览后写入账号。"
+        title="导入微信聊天记录"
+        description="连接本机微信，勾选好友或群聊，预览后导入。"
         accent="sage"
         actions={
+          <><Link to={`${routes.analysis}?mode=manage`} className={linkButtonClass('secondary', 'md')}>文件分析</Link>
           <button
             type="button"
             onClick={() => openHelp('usage')}
             className={linkButtonClass('secondary', 'md')}
           >
             导入说明
-          </button>
+          </button></>
         }
       />
 
@@ -367,13 +475,13 @@ export function ImportPage() {
 
       {/* 微信连接 */}
       <section aria-label="微信连接" className="flex flex-col gap-3">
-        <SectionHeading title="微信连接" description="只读访问本机微信记录，不修改微信数据。" />
+        <SectionHeading title="微信连接" description="只读读取本机微信记录，不修改微信数据。" />
         <AssistantPairingCard
           onPaired={() => {
             if (authenticated) void checkWechat(requireToken())
           }}
         />
-        <Card className="p-4">
+        <div className="surface-plain rounded-lg p-4">
           {wechatError ? (
             <div className="flex items-start gap-2 text-[13px] text-danger">
               <Icon name="alert" size={15} className="mt-0.5" />
@@ -442,14 +550,16 @@ export function ImportPage() {
                 >
                   刷新会话
                 </Button>
-                <Button
-                  variant="ghost"
-                  size="md"
-                  onClick={() => void handleConnect(true)}
-                  disabled={!authenticated || wechatStatus === 'checking'}
-                >
-                  重新连接
-                </Button>
+                {wechatStatus !== 'connected' ? (
+                  <Button
+                    variant="ghost"
+                    size="md"
+                    onClick={() => void handleConnect(true)}
+                    disabled={!authenticated || wechatStatus === 'checking'}
+                  >
+                    重新连接
+                  </Button>
+                ) : null}
                 <Button variant="ghost" size="md" onClick={disconnectWechat}>
                   断开连接
                 </Button>
@@ -462,16 +572,13 @@ export function ImportPage() {
               </Badge>
             ) : null}
           </div>
-        </Card>
+        </div>
       </section>
 
       {/* 会话选择 */}
       <section aria-label="选择会话" className="flex flex-col gap-3">
-        <SectionHeading
-          title="选择会话"
-          description="仅显示私聊与群聊，已排除公众号与小程序账号。"
-        />
-        <Card className="flex flex-col gap-3 p-4">
+        <SectionHeading title="选择会话" description="仅显示好友与群聊。" />
+        <div className="surface-plain flex flex-col gap-3 rounded-lg p-4">
           <div className="flex flex-wrap items-end gap-3">
             <div className="min-w-56 flex-1">
               <Input
@@ -482,23 +589,13 @@ export function ImportPage() {
                 leadingIcon="search"
               />
             </div>
-            <div className="flex flex-wrap gap-1.5" role="group" aria-label="会话分类">
-              {(['all', 'friend', 'group'] as const).map((item) => (
-                <button
-                  key={item}
-                  type="button"
-                  onClick={() => setSessionFilter(item)}
-                  aria-pressed={sessionFilter === item}
-                  className={
-                    sessionFilter === item
-                      ? 'inline-flex h-10 items-center rounded-md bg-accent px-3 text-[13px] font-medium text-on-accent'
-                      : 'inline-flex h-10 items-center rounded-md border border-line-strong bg-surface px-3 text-[13px] font-medium text-ink-soft hover:text-ink'
-                  }
-                >
-                  {item === 'all' ? '全部' : item === 'friend' ? '好友' : '群聊'}
-                </button>
-              ))}
-            </div>
+            <Tabs
+              items={sessionFilterItems}
+              value={sessionFilter}
+              onChange={setSessionFilter}
+              label="会话分类"
+              idPrefix="wechat-session-filter"
+            />
             <div className="flex items-center gap-2 text-[12px] text-ink-muted">
               <span>已选 {selected.length} 个</span>
               {selected.length > 0 ? (
@@ -534,11 +631,11 @@ export function ImportPage() {
                         }
                         className="size-4 accent-accent"
                       />
-                      <Avatar
+                      <ContactAvatar
                         name={session.displayName}
-                        src={session.avatarUrl}
-                        size="sm"
-                        shape={session.isGroup ? 'square' : 'circle'}
+                        avatarUrl={session.avatarUrl}
+                        platform="wechat"
+                        size="md"
                         isGroup={session.isGroup}
                       />
                       <label htmlFor={`session-${session.username}`} className="flex min-w-0 flex-1 flex-col">
@@ -563,49 +660,53 @@ export function ImportPage() {
               </ul>
             )}
           </div>
-        </Card>
-      </section>
 
-      {/* 时间范围 */}
-      <section aria-label="时间范围" className="flex flex-col gap-3">
-        <SectionHeading title="时间范围" description="留空表示全部时间；预览会显示命中条数。" />
-        <Card className="flex flex-wrap items-end gap-3 p-4">
-          <Input
-            type="datetime-local"
-            label="开始时间"
-            value={startText}
-            onChange={(event) => setStartText(event.target.value)}
-          />
-          <Input
-            type="datetime-local"
-            label="结束时间"
-            value={endText}
-            onChange={(event) => setEndText(event.target.value)}
-          />
-          <Button
-            variant="secondary"
-            size="md"
-            onClick={() => {
-              setStartText('')
-              setEndText('')
-            }}
-          >
-            全部时间
-          </Button>
-          {preview ? (
-            <Badge tone="accent">当前预览命中 {preview.total} 条</Badge>
-          ) : null}
-        </Card>
+          <div className="flex flex-wrap items-end gap-3 border-t border-line/70 pt-3">
+            <Input
+              type="datetime-local"
+              label="开始时间"
+              value={startText}
+              onChange={(event) => setStartText(event.target.value)}
+            />
+            <Input
+              type="datetime-local"
+              label="结束时间"
+              value={endText}
+              onChange={(event) => setEndText(event.target.value)}
+            />
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={() => {
+                setStartText('')
+                setEndText('')
+              }}
+            >
+              全部时间
+            </Button>
+            <span className="text-[12px] text-ink-muted">留空表示全部时间</span>
+            {preview ? <Badge tone="accent">当前预览命中 {preview.total} 条</Badge> : null}
+          </div>
+        </div>
       </section>
 
       {/* 预览 */}
       {preview ? (
         <section aria-label="聊天预览" className="flex flex-col gap-3">
-          <SectionHeading
-            title={`预览：${preview.displayName}`}
-            description={`共 ${preview.total} 条，展示前 ${preview.items.length} 条。`}
-          />
-          <Card className="max-h-96 overflow-auto">
+          <div className="flex items-center gap-3">
+            <ContactAvatar
+              name={preview.displayName}
+              avatarUrl={preview.avatarUrl}
+              platform="wechat"
+              size="md"
+              isGroup={preview.isGroup}
+            />
+            <SectionHeading
+              title={`预览：${preview.displayName}`}
+              description={`共 ${preview.total} 条，展示前 ${preview.items.length} 条。`}
+            />
+          </div>
+          <div className="surface-plain max-h-96 overflow-auto rounded-lg">
             <table className="w-full min-w-[640px] border-collapse text-left">
               <caption className="sr-only">聊天记录预览</caption>
               <thead>
@@ -635,7 +736,7 @@ export function ImportPage() {
                         <span className="line-clamp-3 whitespace-pre-wrap">{message.content}</span>
                       ) : (
                         <span className="text-ink-muted">
-                          [{kindLabels[message.kind]}] 未导入媒体内容
+                          [{kindLabels[message.kind]}] {mediaMode === 'media' ? '媒体将在导入后提取' : '仅文本模式，不提取媒体'}
                         </span>
                       )}
                     </td>
@@ -643,19 +744,46 @@ export function ImportPage() {
                 ))}
               </tbody>
             </table>
-          </Card>
+          </div>
         </section>
       ) : null}
 
       {/* 导入确认 */}
       <section aria-label="导入确认" className="flex flex-col gap-3">
-        <SectionHeading title="确认导入" description="确认后保存到数据库。" />
-        <Card className="flex flex-col gap-3 p-4">
+        <SectionHeading title="确认导入" />
+        <div className="surface-plain flex flex-col gap-3 rounded-lg p-4">
+          <ImportMediaModeSelect
+            value={mediaMode}
+            onChange={setMediaMode}
+            disabled={Boolean(runningJob)}
+          />
           <div className="flex flex-wrap items-center gap-2">
             <Button onClick={() => void handleImport()} disabled={!authenticated || selected.length === 0 || Boolean(runningJob)} leadingIcon="upload">
               导入选中的 {selected.length} 个会话
             </Button>
+            {selected.length === 1 ? <Button variant="secondary" onClick={() => void handleImport(true)}
+              disabled={!authenticated || Boolean(runningJob)}>全部导入并分析</Button> : null}
           </div>
+          {mediaProgress ? (
+            <p role="status" className="flex items-center gap-1.5 text-[12px] text-ink-soft">
+              <Icon name="database" size={14} />
+              {mediaProgress.current
+                ? `正在提取媒体 ${mediaProgress.done + 1}/${mediaProgress.total}：${mediaProgress.current}`
+                : `媒体提取已完成 ${mediaProgress.total}/${mediaProgress.total}`}
+            </p>
+          ) : null}
+          {mediaSummary ? (
+            <p role="status" className="flex items-center gap-1.5 text-[13px] text-success">
+              <Icon name="check" size={14} />
+              {mediaSummary}
+            </p>
+          ) : null}
+          {mediaError ? (
+            <p role="alert" className="flex items-center gap-1.5 text-[13px] text-danger">
+              <Icon name="alert" size={14} />
+              {mediaError}
+            </p>
+          ) : null}
           {importMessage ? (
             <p role="status" className="flex items-center gap-1.5 text-[13px] text-success">
               <Icon name="check" size={14} />
@@ -669,20 +797,16 @@ export function ImportPage() {
             </p>
           ) : null}
           <p className="text-[11px] leading-relaxed text-ink-muted">
-            导入的聊天记录将保存到当前 Relation 数据空间；本地版换机请使用加密备份恢复。只有在你主动授权 AI
-            分析时，相关聊天内容才会发送给你选择的模型供应商。
+            聊天记录保存到当前 Relation 数据空间；只有你主动发起 AI 分析时，内容才会发送给你选择的模型供应商。
           </p>
-        </Card>
+        </div>
       </section>
 
       {/* 导入任务 */}
       {jobs.length > 0 ? (
         <section aria-label="导入任务" className="flex flex-col gap-3">
-          <SectionHeading
-            title="导入任务"
-            description="进度保存在服务端，可稍后继续。"
-          />
-          <Card className="p-4">
+          <SectionHeading title="导入任务" description="进度自动保存，可随时暂停或继续。" />
+          <div className="surface-plain rounded-lg p-4">
             <ul className="flex flex-col divide-y divide-line/70">
               {jobs.map((job) => {
                 const ratio =
@@ -694,11 +818,11 @@ export function ImportPage() {
                 return (
                   <li key={job.id} className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Avatar
+                      <ContactAvatar
                         name={job.displayName}
-                        src={job.avatarUrl}
-                        size="sm"
-                        shape={job.kind === 'group' ? 'square' : 'circle'}
+                        avatarUrl={job.avatarUrl}
+                        platform="wechat"
+                        size="md"
                         isGroup={job.kind === 'group'}
                       />
                       <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink">
@@ -726,15 +850,13 @@ export function ImportPage() {
                         style={{ width: `${ratio}%` }}
                       />
                     </div>
-                    <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[12px] text-ink-soft sm:grid-cols-4">
-                      <span>实际总数 <span className="tabular-nums text-ink">{job.total}</span></span>
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[12px] text-ink-soft sm:grid-cols-3">
+                      <span>总数 <span className="tabular-nums text-ink">{job.total}</span></span>
                       <span>已读取 <span className="tabular-nums text-ink">{job.read}</span></span>
                       <span>已保存 <span className="tabular-nums text-ink">{job.saved}</span></span>
                       <span>重复跳过 <span className="tabular-nums text-ink">{job.duplicates}</span></span>
-                      <span>当前批次 <span className="tabular-nums text-ink">{job.batches}</span></span>
-                      <span>完成 <span className="tabular-nums text-ink">{ratio}%</span></span>
                       <span>失败 <span className="tabular-nums text-ink">{job.failed}</span></span>
-                      <span>已保存总数 <span className="tabular-nums text-ink">{job.cloudTotal ?? '—'}</span></span>
+                      <span>云端已保存 <span className="tabular-nums text-ink">{job.cloudTotal ?? '—'}</span></span>
                     </div>
                     {job.lastError ? (
                       <p className="text-[12px] text-danger">{job.lastError}</p>
@@ -756,9 +878,10 @@ export function ImportPage() {
                 )
               })}
             </ul>
-          </Card>
+          </div>
         </section>
       ) : null}
     </>
   )
 }
+import { PlatformSwitcher } from '@/components/layout/Topbar'

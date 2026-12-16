@@ -10,7 +10,7 @@ Relation.Launcher.exe
   ├─ 生成本机随机访问令牌（仅进程环境变量）
   ├─ 启动 runtime\node\node.exe api\dist\index.js
   │     ├─ 监听 127.0.0.1:<apiPort>（默认 47654）
-  │     ├─ 首次启动执行 15 个迁移，创建本机用户
+  │     ├─ 按数据库版本应用 api/migrations/ 下待执行的迁移，创建本机用户
   │     ├─ 提供 /api/v1/* 业务接口
   │     └─ 提供 web/dist 静态文件与 SPA 回退
   ├─ 启动 runtime\node\node.exe local-engine\bridge.mjs
@@ -89,15 +89,15 @@ Relation.Launcher.exe
 
 ## 7. 已验证与待验证
 
-已验证（本轮代码级验证）：
+以下为早期版本的验证记录，不代表新迁移、当前源码或新安装包已完成验收。
 
-- PGlite 可执行现有 15 个迁移；`/health`、`/auth/me`、联系人、设置、待办、配对码、
+- PGlite 可执行当时版本的迁移；`/health`、`/auth/me`、联系人、设置、待办、配对码、
   全量导出与事务恢复在本机模式下返回正确结果。
 - 恢复会生成本机数据库快照，跨账号重绑定需显式确认。
 - 本机 API 提供 `web/dist` 静态文件、SPA 回退和 `/api` 404 隔离。
 - 非回环 Host 与不受信任 Origin 被拒绝；错误令牌返回 401。
 - 打包后的 `runtime/node` + `api/dist` + `web/` 目录结构可独立启动。
-- 安装包已重新构建：`dist\Relation-Setup-x64.exe`。
+- 历史构建产物（不代表当前源码已重新打包）：`dist\Relation-Setup-x64.exe`。
 
 需要人工验证：
 

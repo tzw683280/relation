@@ -5,6 +5,7 @@ import {
   mobileMoreNav,
   mobilePrimaryNav,
   navItems,
+  primaryNavForPath,
   routeMeta,
   routes,
 } from '@/constants/navigation'
@@ -16,15 +17,21 @@ const requiredRoutes = [
   routes.todos,
   routes.analysis,
   routes.advisor,
+  routes.memory,
   routes.models,
   routes.data,
+  routes.settings,
 ]
 
 describe('导航配置', () => {
-  it('包含 8 个主入口且路径唯一', () => {
-    expect(navItems).toHaveLength(8)
-    expect(new Set(navItems.map((item) => item.to)).size).toBe(8)
-    expect(navItems.map((item) => item.to).sort()).toEqual([...requiredRoutes].sort())
+  it('保留五个主入口，旧页面按其所属主入口高亮', () => {
+    expect(navItems.map((item) => item.to)).toEqual([
+      routes.workbench, routes.contacts, routes.analysis, routes.advisor, routes.settings,
+    ])
+    expect(primaryNavForPath(routes.import)).toBe(routes.contacts)
+    expect(primaryNavForPath(routes.memory)).toBe(routes.analysis)
+    expect(primaryNavForPath(routes.data)).toBe(routes.settings)
+    expect(primaryNavForPath(routes.todos)).toBe(routes.contacts)
     // 帮助与隐私不再占用独立导航入口。
     expect(navItems.map((item) => item.label)).not.toContain('帮助')
     expect(navItems.map((item) => item.label)).not.toContain('隐私与数据')
@@ -36,9 +43,9 @@ describe('导航配置', () => {
     }
   })
 
-  it('移动端底部导航为 5 个主入口 + 更多', () => {
+  it('移动端与桌面使用同样的五个主入口', () => {
     expect(mobilePrimaryNav).toHaveLength(5)
-    expect(mobileMoreNav).toHaveLength(3)
+    expect(mobileMoreNav).toHaveLength(0)
     expect(mobilePrimaryNav.length + mobileMoreNav.length).toBe(navItems.length)
   })
 

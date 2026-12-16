@@ -1,11 +1,12 @@
-import { useId } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { ComponentPropsWithRef, ReactNode } from 'react'
 
 import { cn } from '@/lib/cn'
 import { Icon, type IconName } from '@/components/ui/Icon'
 
 const controlBase =
-  'w-full rounded-md border bg-surface text-ink placeholder:text-ink-muted/75 transition-[border-color,box-shadow] duration-150 focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/15 disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-ink-muted'
+  'w-full rounded-md border bg-surface text-ink placeholder:text-ink-muted/70 transition-[border-color,box-shadow,background-color] duration-150 ease-[var(--ease-soft)] focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/12 disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-ink-muted'
 
 interface FieldChromeProps {
   label?: string
@@ -96,7 +97,7 @@ export function Input({
             controlBase,
             'h-10 px-3 text-sm',
             leadingIcon && 'pl-9',
-            error ? 'border-danger' : 'border-line-strong',
+            error ? 'border-danger' : 'border-line',
             className,
           )}
           {...rest}
@@ -134,7 +135,7 @@ export function Textarea({ label, hint, error, optional, id, className, ...rest 
         className={cn(
           controlBase,
           'min-h-24 resize-y px-3 py-2 text-sm leading-relaxed',
-          error ? 'border-danger' : 'border-line-strong',
+          error ? 'border-danger' : 'border-line',
           className,
         )}
         {...rest}
@@ -162,6 +163,43 @@ export function Select({
 }: SelectProps) {
   const autoId = useId()
   const selectId = id ?? autoId
+  const popup = useRef<HTMLDivElement>(null)
+  const [menu, setMenu] = useState<{ field: HTMLSelectElement; rect: DOMRect; active: number } | null>(null)
+  const field = menu?.field
+  const options = field ? Array.from(field.options) : []
+  const open = (target: HTMLSelectElement) => {
+    if (target.disabled || !target.options.length) return
+    target.focus()
+    setMenu({ field: target, rect: target.getBoundingClientRect(), active: target.selectedIndex })
+  }
+  const choose = (index: number) => {
+    if (!field || field.disabled || !options[index] || options[index].matches(':disabled')) return
+    setMenu(null)
+    field.focus()
+    if (index === field.selectedIndex) return
+    field.selectedIndex = index
+    field.dispatchEvent(new Event('change', { bubbles: true }))
+  }
+  useEffect(() => {
+    if (!field) return
+    const close = (event: Event) => {
+      if (event.target !== field && !popup.current?.contains(event.target as Node)) setMenu(null)
+    }
+    document.addEventListener('pointerdown', close, true)
+    document.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
+    return () => {
+      document.removeEventListener('pointerdown', close, true)
+      document.removeEventListener('scroll', close, true)
+      window.removeEventListener('resize', close)
+    }
+  }, [field])
+  useEffect(() => {
+    popup.current?.querySelector('[data-active="true"]')?.scrollIntoView?.({block:'nearest'})
+  }, [menu])
+  const rect = menu?.rect
+  const above = rect && window.innerHeight - rect.bottom < 260 && rect.top > window.innerHeight - rect.bottom
+  const width = rect && Math.min(window.innerWidth - 20, Math.max(216, rect.width))
   const describedBy = hint || error ? `${selectId}-desc` : undefined
 
   return (
@@ -180,14 +218,64 @@ export function Select({
           aria-describedby={describedBy}
           className={cn(
             controlBase,
-            'h-10 appearance-none pr-9 pl-3 text-sm',
-            error ? 'border-danger' : 'border-line-strong',
+            'h-10 cursor-pointer appearance-none truncate pr-9 pl-3 text-sm enabled:hover:border-accent/50',
+            error ? 'border-danger' : 'border-line',
             className,
           )}
           {...rest}
+          aria-expanded={!!menu}
+          aria-controls={menu ? autoId + '-menu' : undefined}
+          aria-activedescendant={menu ? autoId + '-option-' + menu.active : undefined}
+          onMouseDown={event => {
+            if (event.button !== 0) return
+            event.preventDefault()
+            if (menu) setMenu(null)
+            else open(event.currentTarget)
+          }}
+          onBlur={() => setMenu(null)}
+          onKeyDown={event => {
+            const key = event.key
+            if (key === 'Tab') { setMenu(null); return }
+            if (!['ArrowDown','ArrowUp','Enter',' ','Escape','Home','End','F4'].includes(key)) {
+              if (menu) setMenu(null)
+              return
+            }
+            if (key === 'Escape' && !menu) return
+            event.preventDefault()
+            event.stopPropagation()
+            if (key === 'Escape') { setMenu(null); return }
+            if (!menu) { open(event.currentTarget); return }
+            if (key === 'Enter' || key === ' ' || key === 'F4') { choose(menu.active); return }
+            const step = key === 'ArrowDown' || key === 'Home' ? 1 : -1
+            let index = key === 'Home' ? -1 : key === 'End' ? options.length : menu.active
+            do { index += step } while (options[index]?.matches(':disabled'))
+            if (options[index]) setMenu({ ...menu, active: index })
+          }}
         >
           {children}
         </select>
+        {menu && rect && width && !rest.disabled ? createPortal(
+          <div ref={popup} role="listbox" id={autoId + '-menu'} aria-label={label ?? rest['aria-label'] ?? '选择选项'}
+            onMouseDown={e => e.preventDefault()}
+            style={{width, left: Math.max(10, Math.min(rect.left, window.innerWidth - width - 10)),
+              top: above ? undefined : rect.bottom + 5, bottom: above ? window.innerHeight - rect.top + 5 : undefined,
+              maxHeight: Math.min(320, (above ? rect.top : window.innerHeight - rect.bottom) - 12)}}
+            className="fixed z-[120] overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface p-1.5 text-sm text-ink shadow-[0_10px_36px_rgba(60,46,24,0.12)]">
+            {options.map((opt,i) => {
+              const disabled = opt.matches(':disabled')
+              const group = opt.closest('optgroup')
+              return <div key={i}>
+                {group && group.firstElementChild === opt && <div className="px-3 pt-3 pb-1 text-xs text-ink-muted">{group.label}</div>}
+                <div id={autoId + '-option-' + i} role="option" aria-selected={opt.selected} aria-disabled={disabled}
+                  data-active={menu.active === i} onClick={event => {event.stopPropagation(); choose(i)}}
+                  className={cn('flex items-center justify-between gap-2 rounded-md px-3 py-2.5 break-words transition-colors',
+                    disabled ? 'cursor-not-allowed text-ink-muted opacity-60' : 'cursor-pointer hover:bg-surface-muted',
+                    opt.selected && 'bg-accent-soft font-medium text-accent', menu.active === i && 'ring-1 ring-accent-line ring-inset')}>
+                  <span className="min-w-0 break-all">{opt.label}</span>{opt.selected && <span aria-hidden>✓</span>}
+                </div>
+              </div>
+            })}
+          </div>, document.body) : null}
         <Icon
           name="chevronRight"
           size={16}

@@ -10,9 +10,17 @@ import { config } from '../../config.js'
 import { localDatabase, pool } from '../../db/pool.js'
 import { requireAuth, userIdOf, type AppEnv } from '../../lib/auth.js'
 import { recordAudit, requestIp } from '../../lib/audit.js'
+import { deleteAllUserData } from '../../lib/data-deletion.js'
 import { AppError, errorCodes } from '../../lib/errors.js'
 import { ok } from '../../lib/http.js'
 import { logger } from '../../lib/logger.js'
+import { readMediaFile, writeMediaFile } from '../../lib/media-store.js'
+import {
+  decryptJson,
+  decryptText,
+  encryptJson,
+  encryptText,
+} from '../../lib/data-crypto.js'
 import { protectSnapshot } from './protect-snapshot.js'
 
 /**
@@ -29,6 +37,7 @@ const USER_TABLES = [
   'contacts',
   'conversations',
   'messages',
+  'message_media',
   'analysis_projects',
   'relationship_reports',
   'analysis_sessions',
@@ -37,6 +46,11 @@ const USER_TABLES = [
   'personas',
   'persona_messages',
   'persona_memories',
+  'memory_entries',
+  'memory_versions',
+  'memory_profiles',
+  'memory_update_runs',
+  'media_vision_cache',
   'contact_styles',
   'contact_style_versions',
   'legacy_import_records',
@@ -115,7 +129,7 @@ function withoutUserId(row: Record<string, unknown>): Record<string, unknown> {
 }
 
 async function ownedIds(
-  table: 'relationship_archives' | 'messages' | 'archive_stages' | 'contact_styles',
+  table: 'relationship_archives' | 'messages' | 'archive_stages' | 'contact_styles' | 'contacts',
   userId: string,
   ids: string[],
 ): Promise<Set<string>> {
@@ -158,6 +172,14 @@ async function readBackupTables(client: PoolClient, userId: string) {
   )
   tables.style_covered_messages = styleCovered.rows as Array<Record<string, unknown>>
 
+  const memoryCovered = await client.query(
+    `SELECT mcm.contact_id, mcm.message_id, mcm.covered_at
+     FROM memory_covered_messages mcm
+     WHERE mcm.user_id = $1`,
+    [userId],
+  )
+  tables.memory_covered_messages = memoryCovered.rows as Array<Record<string, unknown>>
+
   // user_settings 没有 id 列，单独作为一行设置导出；其中不含任何凭据。
   const settingsResult = await client.query<{ settings: unknown; updated_at: unknown }>(
     'SELECT settings, updated_at FROM user_settings WHERE user_id = $1',
@@ -167,6 +189,64 @@ async function readBackupTables(client: PoolClient, userId: string) {
     settings: stripCredentialKeys(row.settings ?? {}),
     updated_at: row.updated_at,
   }))
+
+  // 导出前解密应用层加密字段：备份文件由前端用用户密码加密，跨设备恢复不依赖本机密钥。
+  for (const row of tables.messages ?? []) {
+    row.content = decryptText(row.content as string | null)
+  }
+  for (const row of tables.relationship_reports ?? []) {
+    row.content = decryptJson(row.content)
+  }
+  for (const row of tables.archive_stages ?? []) {
+    row.report_content = decryptJson(row.report_content)
+  }
+  for (const row of tables.analysis_sessions ?? []) {
+    if (row.messages !== null && row.messages !== undefined) row.messages = decryptJson(row.messages)
+    if (row.memory !== null && row.memory !== undefined) row.memory = decryptJson(row.memory)
+    if (row.report_draft !== null && row.report_draft !== undefined) {
+      row.report_draft = decryptJson(row.report_draft)
+    }
+    if (row.requests !== null && row.requests !== undefined) row.requests = decryptJson(row.requests)
+    if (row.last_error !== null && row.last_error !== undefined) {
+      row.last_error = decryptJson(row.last_error)
+    }
+    if (row.focus !== null && row.focus !== undefined) row.focus = decryptJson(row.focus)
+  }
+  for (const row of tables.advisor_consultations ?? []) {
+    for (const key of ['title', 'problem', 'other_message', 'intent']) {
+      row[key] = decryptText(row[key] as string | null)
+    }
+    if (row.messages !== null && row.messages !== undefined) row.messages = decryptJson(row.messages)
+  }
+  for (const table of ['todos', 'todo_scan_candidates'] as const) {
+    for (const row of tables[table] ?? []) {
+      for (const key of ['title', 'description', 'note']) {
+        if (row[key] !== null && row[key] !== undefined) {
+          row[key] = decryptText(row[key] as string | null)
+        }
+      }
+    }
+  }
+  for (const table of ['contact_styles', 'contact_style_versions', 'contact_legacy_styles'] as const) {
+    for (const row of tables[table] ?? []) {
+      if (row.profile !== null && row.profile !== undefined) row.profile = decryptJson(row.profile)
+    }
+  }
+  for (const table of ['memory_entries', 'memory_versions'] as const) {
+    for (const row of tables[table] ?? []) {
+      for (const key of ['content', 'detail']) {
+        if (row[key] !== null && row[key] !== undefined) {
+          row[key] = decryptText(row[key] as string | null)
+        }
+      }
+    }
+  }
+  for (const row of tables.memory_profiles ?? []) {
+    if (row.profile !== null && row.profile !== undefined) row.profile = decryptJson(row.profile)
+  }
+  for (const row of tables.media_vision_cache ?? []) {
+    row.summary = decryptText(row.summary as string | null)
+  }
   return tables
 }
 
@@ -185,6 +265,36 @@ backupRoutes.get('/export', async (c) => {
     client.release()
   }
   c.header('Cache-Control', 'no-store')
+
+  // 媒体二进制按用户选择打包：默认只备份元数据与识别缓存，避免体积失控。
+  if (c.req.query('includeMedia') === '1') {
+    const shas = [
+      ...new Set(
+        (tables.message_media ?? [])
+          .map((row) => (typeof row.sha256 === 'string' ? row.sha256 : null))
+          .filter((sha): sha is string => Boolean(sha)),
+      ),
+    ]
+    const files: Array<Record<string, unknown>> = []
+    let totalBytes = 0
+    const limit = 256 * 1024 * 1024
+    for (const sha of shas) {
+      const file = await readMediaFile(sha)
+      if (!file) continue
+      if (totalBytes + file.data.byteLength > limit) {
+        files.push({ sha256: sha, skipped: true, reason: '备份媒体总量超过 256 MiB 上限' })
+        continue
+      }
+      totalBytes += file.data.byteLength
+      files.push({
+        sha256: sha,
+        mime: file.mime,
+        byteSize: file.data.byteLength,
+        data: file.data.toString('base64'),
+      })
+    }
+    tables.media_files = files
+  }
 
   const totalExportRows = Object.values(tables).reduce((sum, rows) => sum + rows.length, 0)
   await recordAudit({
@@ -231,6 +341,28 @@ backupRoutes.post('/restore', async (c) => {
   // 避免 dumpDataDir 把历史快照再次打包导致体积递归膨胀；不包含 API Key。
   let snapshotPath: string | null = null
   const restored: Record<string, number> = {}
+
+  // 媒体二进制先落盘再写库：内容寻址写入可重复执行，失败不会破坏数据库事务。
+  const mediaFiles = body.tables.media_files ?? []
+  if (mediaFiles.length > 0) {
+    let restoredFiles = 0
+    for (const entry of mediaFiles.slice(0, 20_000)) {
+      const sha = entry.sha256
+      const data = entry.data
+      if (typeof sha !== 'string' || !/^[a-f0-9]{64}$/.test(sha)) continue
+      if (typeof data !== 'string' || data.length > 40 * 1024 * 1024) continue
+      const buffer = Buffer.from(data, 'base64')
+      if (buffer.byteLength === 0) continue
+      try {
+        await writeMediaFile(sha, buffer, typeof entry.mime === 'string' ? entry.mime : 'application/octet-stream')
+        restoredFiles += 1
+      } catch {
+        logger.warn('backup_media_write_failed')
+      }
+    }
+    restored.media_files = restoredFiles
+  }
+
   const client = await pool.connect()
   let settled = false
   try {
@@ -267,12 +399,82 @@ backupRoutes.post('/restore', async (c) => {
           throw new AppError(errorCodes.validation, `备份表 ${table} 存在无效主键`)
         }
         next.user_id = userId
+        // 恢复时用本机数据密钥重新加密敏感字段；备份文件本身是明文 JSON（由前端加密）。
+        if (table === 'messages') {
+          next.content = encryptText(next.content as string | null)
+        } else if (table === 'relationship_reports') {
+          next.content = encryptJson(next.content)
+        } else if (table === 'archive_stages') {
+          next.report_content = encryptJson(next.report_content)
+        } else if (table === 'analysis_sessions') {
+          for (const key of ['messages', 'memory', 'report_draft', 'requests', 'last_error', 'focus']) {
+            if (Object.prototype.hasOwnProperty.call(next, key)) {
+              next[key] = next[key] === null || next[key] === undefined ? next[key] : encryptJson(next[key])
+            }
+          }
+        } else if (table === 'advisor_consultations') {
+          for (const key of ['title', 'problem', 'other_message', 'intent']) {
+            if (Object.prototype.hasOwnProperty.call(next, key)) {
+              next[key] = encryptText(next[key] as string | null)
+            }
+          }
+          if (next.messages !== null && next.messages !== undefined) {
+            next.messages = encryptJson(next.messages)
+          }
+        } else if (table === 'todos' || table === 'todo_scan_candidates') {
+          for (const key of ['title', 'description', 'note']) {
+            if (Object.prototype.hasOwnProperty.call(next, key)) {
+              next[key] = encryptText(next[key] as string | null)
+            }
+          }
+        } else if (
+          table === 'contact_styles' ||
+          table === 'contact_style_versions' ||
+          table === 'contact_legacy_styles'
+        ) {
+          if (next.profile !== null && next.profile !== undefined) {
+            next.profile = encryptJson(next.profile)
+          }
+        } else if (table === 'memory_entries' || table === 'memory_versions') {
+          for (const key of ['content', 'detail']) {
+            if (Object.prototype.hasOwnProperty.call(next, key)) {
+              next[key] = encryptText(next[key] as string | null)
+            }
+          }
+        } else if (table === 'memory_profiles') {
+          if (next.profile !== null && next.profile !== undefined) {
+            next.profile = encryptJson(next.profile)
+          }
+        } else if (table === 'media_vision_cache') {
+          next.summary = encryptText(next.summary as string | null)
+        }
         return next
       })
       const updateColumns = columns.filter((column) => column !== 'id' && column !== 'user_id')
       const updateSet = updateColumns
         .map((column) => `${quoteIdent(column)} = EXCLUDED.${quoteIdent(column)}`)
         .join(', ')
+      // 媒体表有业务唯一键（sha / 消息 + sha），先按唯一键清掉旧行再写入，
+      // 避免同一图片在不同设备上有不同 id 时触发唯一约束冲突。
+      if (table === 'message_media') {
+        const messageIds = [...new Set(cleaned.map((row) => row.message_id).filter(isString))]
+        const shas = [...new Set(cleaned.map((row) => row.sha256).filter(isString))]
+        if (messageIds.length > 0 && shas.length > 0) {
+          await client.query(
+            `DELETE FROM message_media
+             WHERE user_id = $1 AND message_id = ANY($2::uuid[]) AND sha256 = ANY($3::text[])`,
+            [userId, messageIds, shas],
+          )
+        }
+      } else if (table === 'media_vision_cache') {
+        const shas = [...new Set(cleaned.map((row) => row.sha256).filter(isString))]
+        if (shas.length > 0) {
+          await client.query(
+            'DELETE FROM media_vision_cache WHERE user_id = $1 AND sha256 = ANY($2::text[])',
+            [userId, shas],
+          )
+        }
+      }
       const result = await client.query(
         `INSERT INTO ${table}
          SELECT * FROM jsonb_populate_recordset(NULL::${table}, $1::jsonb)
@@ -349,6 +551,29 @@ backupRoutes.post('/restore', async (c) => {
       }
     }
 
+    const memoryRows = body.tables.memory_covered_messages ?? []
+    if (memoryRows.length > 0) {
+      const contactIds = [...new Set(memoryRows.map((row) => row.contact_id).filter(isString))]
+      const messageIds = [...new Set(memoryRows.map((row) => row.message_id).filter(isString))]
+      const [contacts, messages] = await Promise.all([
+        ownedIds('contacts', userId, contactIds),
+        ownedIds('messages', userId, messageIds),
+      ])
+      const safeRows = memoryRows
+        .filter((row) => isString(row.contact_id) && contacts.has(row.contact_id))
+        .filter((row) => isString(row.message_id) && messages.has(row.message_id))
+      if (safeRows.length > 0) {
+        const result = await client.query(
+          `INSERT INTO memory_covered_messages (user_id, contact_id, message_id, covered_at)
+           SELECT $1, contact_id, message_id, covered_at
+           FROM jsonb_populate_recordset(NULL::memory_covered_messages, $2::jsonb)
+           ON CONFLICT (user_id, contact_id, message_id) DO NOTHING`,
+          [userId, JSON.stringify(safeRows)],
+        )
+        restored.memory_covered_messages = result.rowCount ?? 0
+      }
+    }
+
     await client.query('COMMIT')
     settled = true
     const totalRestored = Object.values(restored).reduce((sum, count) => sum + count, 0)
@@ -409,83 +634,15 @@ const deleteDataSchema = z.object({
 })
 
 /**
- * 删除当前账号的全部业务数据（保留账号、登录会话与本机 API Key）。
+ * 删除当前账号的全部业务数据（保留账号、登录会话、非敏感设置与本机 API Key）。
  * 用户必须输入确认短语；删除在单事务中完成，任何失败整体回滚。
  */
 backupRoutes.delete('/data', async (c) => {
   const userId = userIdOf(c)
   deleteDataSchema.parse(await c.req.json())
 
-  const deleted: Record<string, number> = {}
-  const client = await pool.connect()
-  let settled = false
-  try {
-    await client.query('BEGIN')
-    // 先删除无 user_id 的关联表，再按外键依赖逆序删除。
-    const styleCovered = await client.query(
-      `DELETE FROM style_covered_messages
-       WHERE style_id IN (SELECT id FROM contact_styles WHERE user_id = $1)`,
-      [userId],
-    )
-    deleted.style_covered_messages = styleCovered.rowCount ?? 0
-    const archiveCovered = await client.query(
-      `DELETE FROM archive_covered_messages
-       WHERE archive_id IN (SELECT id FROM relationship_archives WHERE user_id = $1)`,
-      [userId],
-    )
-    deleted.archive_covered_messages = archiveCovered.rowCount ?? 0
-
-    const ordered = [
-      'todo_scan_candidates',
-      'todos',
-      'todo_scan_batches',
-      'contact_feedback',
-      'advisor_consultations',
-      'contact_style_versions',
-      'contact_styles',
-      'archive_stages',
-      'relationship_archives',
-      'legacy_import_records',
-      'contact_legacy_styles',
-      'persona_memories',
-      'persona_messages',
-      'personas',
-      'analysis_sessions',
-      'analysis_projects',
-      'relationship_reports',
-      'messages',
-      'conversations',
-      'contacts',
-      'import_batches',
-      'user_settings',
-    ] as const
-    for (const table of ordered) {
-      const result = await client.query(`DELETE FROM ${table} WHERE user_id = $1`, [userId])
-      deleted[table] = result.rowCount ?? 0
-    }
-
-    await client.query('COMMIT')
-    settled = true
-    await recordAudit({
-      userId,
-      action: 'data.delete_all',
-      entity: 'user',
-      entityId: userId,
-      metadata: { tables: Object.keys(deleted).length },
-      ip: requestIp(c),
-    })
-    return c.json(
-      ok({
-        deleted,
-        totalRecords: Object.values(deleted).reduce((sum, count) => sum + count, 0),
-      }),
-    )
-  } catch (error) {
-    if (!settled) await client.query('ROLLBACK').catch(() => undefined)
-    throw error
-  } finally {
-    client.release()
-  }
+  const result = await deleteAllUserData(userId, requestIp(c))
+  return c.json(ok(result))
 })
 
 function isString(value: unknown): value is string {

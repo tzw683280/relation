@@ -51,3 +51,8 @@ backups/
 
 # 内部规划与审查记录（不属于公开发布内容）
 /.trae/
+
+# TypeScript local build cache and internal audits
+*.tsbuildinfo
+/RELATION-AI-COST-AUDIT.md
+/docs/LOCAL-DATA-SECURITY-AUDIT.md

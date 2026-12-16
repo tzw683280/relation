@@ -10,7 +10,6 @@ import {
 import { toAppError } from '@/lib/errors'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
-import { Card } from '@/components/ui/Card'
 import { Icon } from '@/components/ui/Icon'
 import { Progress } from '@/components/ui/Progress'
 import { useToast } from '@/components/ui/Toast'
@@ -72,7 +71,7 @@ export function LocalMigrationPanel() {
     : false
 
   return (
-    <Card className="flex flex-col gap-4 p-5">
+    <section aria-label="旧设备历史数据迁移" className="surface-plain flex flex-col gap-4 rounded-lg p-5">
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-2 text-sm font-semibold text-ink">
           <Icon name="upload" size={16} className="text-accent" />
@@ -140,6 +139,15 @@ export function LocalMigrationPanel() {
             {result.reports.unsupported}
           </p>
           <p className="text-ink-muted">本机原始数据未删除；失败与无法解密的数据仍保留在本机。</p>
+          {result.errors.length === 0 &&
+          result.contacts.unsupported === 0 &&
+          result.conversations.unsupported === 0 &&
+          result.messages.unsupported === 0 &&
+          result.reports.unsupported === 0 ? (
+            <p className="text-ink-muted">
+              全部可读数据已迁移。如需释放旧版存储，可到「数据」页清理旧版业务数据，设备密钥与备份结构会保留。
+            </p>
+          ) : null}
           {result.errors.length > 0 ? (
             <ul className="mt-1 flex flex-col gap-0.5 text-danger">
               {result.errors.slice(0, 5).map((item) => (
@@ -172,6 +180,6 @@ export function LocalMigrationPanel() {
           {running ? '正在迁移…' : '迁移到当前数据空间'}
         </Button>
       </div>
-    </Card>
+    </section>
   )
 }

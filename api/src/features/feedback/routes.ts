@@ -78,8 +78,8 @@ feedbackRoutes.post('/', async (c) => {
 
   if (body.consultationId) {
     const consultation = await pool.query(
-      'SELECT id FROM advisor_consultations WHERE id = $1 AND user_id = $2',
-      [body.consultationId, userId],
+      'SELECT id FROM advisor_consultations WHERE id = $1 AND user_id = $2 AND contact_id = $3',
+      [body.consultationId, userId, body.contactId],
     )
     if (consultation.rows.length === 0) throw new AppError(errorCodes.notFound, '咨询记录不存在', 404)
   }

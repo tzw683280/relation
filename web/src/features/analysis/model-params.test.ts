@@ -304,6 +304,20 @@ describe('输出截断处理', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  it.each([true, false])('截断和参数拒绝交替出现时不重复发送原预算，先拒绝=%s', async (rejectFirst) => {
+    const rejected = response({ error: { message: 'max_completion_tokens exceeds limit' } }, 400)
+    const partial = response({ choices: [{ message: { content: '{' }, finish_reason: 'length' }] })
+    const replies = rejectFirst ? [rejected, partial] : [partial, rejected]
+    const fetchMock = vi.fn(() => replies.shift() ?? completion(memoryJson))
+    vi.stubGlobal('fetch', fetchMock)
+    await analyzeChunk({
+      provider: kimiProvider, subject: '测试', sourceLabel: '测试', chunk: messages, index: 0, total: 1,
+    })
+    expect(fetchMock.mock.calls.map(call => sentBody(call).max_completion_tokens)).toEqual(
+      rejectFirst ? [20000, 10000, 15000] : [20000, 40000, 30000],
+    )
+  })
+
   it('截断且结构不完整时，在模型输出上限内扩大预算后重试', async () => {
     const replies = [
       response({

@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import { Input, Select, Textarea } from '@/components/ui/Input'
@@ -24,6 +25,25 @@ describe('表单控件', () => {
     const textarea = screen.getByLabelText(/备注/)
     expect(textarea).toHaveAttribute('id', 'note')
     expect(textarea).toHaveAccessibleDescription('')
+  })
+
+  it('应用选择菜单支持分组、键盘跳过禁用项与取消', async () => {
+    const user = userEvent.setup()
+    const changes: string[] = []
+    render(<Select label="供应商" defaultValue="a" onChange={event => changes.push(event.target.value)}>
+      <optgroup label="已配置">
+        <option value="a">甲</option><option disabled value="b">乙</option><option value="c">丙</option>
+      </optgroup>
+    </Select>)
+    const field = screen.getByLabelText('供应商')
+    await user.click(field)
+    const popup = screen.getByRole('listbox')
+    await user.click(within(popup).getByRole('option', { name: '丙' }))
+    expect(changes).toEqual(['c'])
+    await user.keyboard('{Enter}{ArrowUp}{Escape}')
+    expect(field).toHaveValue('c')
+    await user.keyboard('{Enter}{ArrowUp}{Enter}')
+    expect(changes).toEqual(['c', 'a'])
   })
 
   it('Select 渲染选项并透传错误态', () => {

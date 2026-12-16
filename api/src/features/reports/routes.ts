@@ -1,12 +1,18 @@
+import { matchesConversation } from '../conversations/identity.js'
 import { Hono } from 'hono'
 import { z } from 'zod'
 
 import { pool } from '../../db/pool.js'
 import { requireAuth, userIdOf, type AppEnv } from '../../lib/auth.js'
+import { requestIp } from '../../lib/audit.js'
+import { deleteReport } from '../../lib/data-deletion.js'
 import { AppError, errorCodes } from '../../lib/errors.js'
 import { ok } from '../../lib/http.js'
+import { decryptJson, encryptJson } from '../../lib/data-crypto.js'
+import { platformOfQuery, platformSources } from '../../lib/platform.js'
 
 const createSchema = z.object({
+  analysisSessionId: z.uuid().optional(),
   contactId: z.string().uuid().nullish(),
   conversationId: z.string().uuid().nullish(),
   projectId: z.string().uuid().nullish(),
@@ -29,7 +35,7 @@ function rowToReport(r: Record<string, unknown>) {
     conversationId: r.conversation_id,
     projectId: r.project_id ?? null,
     title: r.title,
-    content: r.content,
+    content: decryptJson(r.content),
     modelProvider: r.model_provider,
     modelName: r.model_name,
     status: r.status,
@@ -48,44 +54,111 @@ reportRoutes.get('/', async (c) => {
   const limit = Math.min(Number(c.req.query('limit') ?? 100) || 100, 500)
   const offset = Math.max(Number(c.req.query('offset') ?? 0) || 0, 0)
   const projectId = c.req.query('projectId')
+  const contactId = c.req.query('contactId')
+  const platform = platformOfQuery(c.req.query('platform'))
   const params: unknown[] = [userIdOf(c)]
-  let where = 'user_id = $1'
+  let where = 'rr.user_id = $1'
+  if (platform) {
+    params.push(platformSources(platform))
+    where += ` AND (rr.contact_id IS NULL OR ct.source = ANY($${params.length}))`
+  }
   if (projectId) {
     params.push(projectId)
-    where += ` AND project_id = $${params.length}`
+    where += ` AND rr.project_id = $${params.length}`
+  }
+  if (contactId) {
+    params.push(z.uuid().parse(contactId))
+    where += ` AND rr.contact_id = $${params.length}`
   }
   params.push(limit, offset)
   const result = await pool.query(
-    `SELECT ${REPORT_COLS} FROM relationship_reports WHERE ${where}
-     ORDER BY created_at DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
+    `SELECT count(*) OVER() AS report_total, rr.id, rr.contact_id, rr.conversation_id, rr.project_id, rr.title, rr.content,
+            rr.model_provider, rr.model_name, rr.status, rr.report_kind,
+            rr.source_report_ids, rr.created_at, rr.updated_at
+     FROM relationship_reports rr
+     LEFT JOIN contacts ct ON ct.id = rr.contact_id AND ct.user_id = rr.user_id
+     WHERE ${where}
+     ORDER BY rr.created_at DESC, rr.id DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
     params,
   )
-  return c.json(ok({ items: result.rows.map(rowToReport) }))
+  return c.json(ok({ items: result.rows.map(rowToReport), total: Number(result.rows[0]?.report_total ?? 0) }))
 })
 
 reportRoutes.post('/', async (c) => {
   const body = createSchema.parse(await c.req.json())
+  const userId = userIdOf(c)
+  if (body.contactId || body.conversationId) {
+    const scope = body.content.scope as Record<string, unknown> | undefined
+    const owner = await pool.query(
+      `SELECT ct.source, ct.external_id AS owner_key, v.external_id, v.kind
+       FROM contacts ct LEFT JOIN conversations v
+         ON v.contact_id=ct.id AND v.user_id=ct.user_id AND v.id=$3
+       WHERE ct.user_id=$1 AND ct.id=$2`,
+      [userId, body.contactId ?? null, body.conversationId ?? null],
+    )
+    const row = owner.rows[0]
+    if (!row || (scope?.contactId && scope.contactId !== body.contactId) ||
+        (body.conversationId && ((scope?.conversationId && scope.conversationId !== body.conversationId) ||
+          !matchesConversation(row.source, row.owner_key, row.external_id, row.kind) ||
+          (typeof scope?.isGroup === 'boolean' && scope.isGroup !== (row.kind === 'group')))))
+      throw new AppError(errorCodes.validation, '报告与联系人或会话归属不一致，请核对来源')
+  }
+  if (body.analysisSessionId) {
+    const session = await pool.query<{ report_id: string | null }>(
+      `SELECT report_id FROM analysis_sessions
+       WHERE id = $1 AND user_id = $2
+         AND contact_id IS NOT DISTINCT FROM $3::uuid
+         AND conversation_id IS NOT DISTINCT FROM $4::uuid
+         AND project_id IS NOT DISTINCT FROM $5::uuid`,
+      [body.analysisSessionId, userId, body.contactId ?? null, body.conversationId ?? null, body.projectId ?? null],
+    )
+    if (!session.rows[0] || body.reportKind !== 'single') {
+      throw new AppError(errorCodes.notFound, '未找到匹配的分析任务', 404)
+    }
+    if (session.rows[0].report_id) {
+      const existing = await pool.query(
+        `SELECT ${REPORT_COLS} FROM relationship_reports WHERE id = $1 AND user_id = $2`,
+        [session.rows[0].report_id, userId],
+      )
+      if (existing.rows[0]) return c.json(ok({ item: rowToReport(existing.rows[0]) }))
+    }
+  }
+  // A saved report keeps the same ID when the client loses the POST response or retries the session update.
   const result = await pool.query(
     `INSERT INTO relationship_reports
-      (user_id, contact_id, conversation_id, project_id, title, content, model_provider,
+      (id, user_id, contact_id, conversation_id, project_id, title, content, model_provider,
        model_name, status, report_kind, source_report_ids)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+     VALUES (COALESCE($12::uuid, gen_random_uuid()),$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+     ON CONFLICT (id) DO NOTHING
      RETURNING ${REPORT_COLS}`,
     [
-      userIdOf(c),
+      userId,
       body.contactId ?? null,
       body.conversationId ?? null,
       body.projectId ?? null,
       body.title,
-      JSON.stringify(body.content),
+      encryptJson(body.content),
       body.modelProvider ?? null,
       body.modelName ?? null,
       body.status,
       body.reportKind,
       body.sourceReportIds ? JSON.stringify(body.sourceReportIds) : null,
+      body.analysisSessionId ?? null,
     ],
   )
-  return c.json(ok({ item: rowToReport(result.rows[0] as Record<string, unknown>) }), 201)
+  if (result.rows[0]) return c.json(ok({ item: rowToReport(result.rows[0]) }), 201)
+  const existing = await pool.query(
+    `SELECT ${REPORT_COLS} FROM relationship_reports
+     WHERE id = $1 AND user_id = $2
+       AND contact_id IS NOT DISTINCT FROM $3::uuid
+       AND conversation_id IS NOT DISTINCT FROM $4::uuid
+       AND project_id IS NOT DISTINCT FROM $5::uuid
+       AND report_kind = $6`,
+    [body.analysisSessionId, userId, body.contactId ?? null, body.conversationId ?? null,
+      body.projectId ?? null, body.reportKind],
+  )
+  if (!existing.rows[0]) throw new AppError(errorCodes.notFound, '未找到匹配的分析报告', 404)
+  return c.json(ok({ item: rowToReport(existing.rows[0]) }))
 })
 
 reportRoutes.get('/:id', async (c) => {
@@ -99,10 +172,6 @@ reportRoutes.get('/:id', async (c) => {
 })
 
 reportRoutes.delete('/:id', async (c) => {
-  const result = await pool.query(
-    'DELETE FROM relationship_reports WHERE id = $1 AND user_id = $2 RETURNING id',
-    [c.req.param('id'), userIdOf(c)],
-  )
-  if (result.rows.length === 0) throw new AppError(errorCodes.notFound, '报告不存在', 404)
-  return c.json(ok({ success: true }))
+  const result = await deleteReport(userIdOf(c), c.req.param('id'), requestIp(c))
+  return c.json(ok({ success: true, ...result }))
 })

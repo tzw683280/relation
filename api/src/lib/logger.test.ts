@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { redact } from './logger.js'
+import { redact, redactText } from './logger.js'
 
 describe('日志脱敏', () => {
   it('脱敏密码、令牌、密钥、内容类键', () => {
@@ -32,5 +32,20 @@ describe('日志脱敏', () => {
     expect(redact(42)).toBe(42)
     expect(redact(null)).toBe(null)
     expect(redact('hello')).toBe('hello')
+  })
+
+  it('按内容脱敏 QQ 号、wxid、路径、令牌与长数字串', () => {
+    const text = redactText(
+      'qq:12345678: 失败 C:\\Users\\alice\\Relation\\data 保存 Bearer abc.def sk-live123456 wxid_ab12cd34 uin 123456789',
+    )
+    expect(text).not.toContain('12345678')
+    expect(text).not.toContain('C:\\Users')
+    expect(text).not.toContain('Bearer abc.def')
+    expect(text).not.toContain('sk-live123456')
+    expect(text).not.toContain('wxid_ab12cd34')
+    expect(text).not.toContain('123456789')
+    expect(text).toContain('[path]')
+    expect(text).toContain('[wxid]')
+    expect(text).toContain('[number]')
   })
 })

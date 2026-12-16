@@ -29,8 +29,8 @@ export function SectionHeading({
         {eyebrow ? (
           <span
             className={cn(
-              'text-[11px] font-semibold tracking-[0.14em] uppercase',
-              isStage ? 'text-gold/80' : 'text-accent/75',
+              'text-[11px] font-medium tracking-[0.12em] uppercase',
+              isStage ? 'text-stage-muted' : 'text-ink-muted',
             )}
           >
             {eyebrow}
@@ -38,7 +38,9 @@ export function SectionHeading({
         ) : null}
         <Heading
           className={cn(
-            level === 2 ? 'font-serif text-[19px] leading-snug' : 'text-sm font-semibold',
+            level === 2
+              ? 'text-[17px] leading-snug font-semibold tracking-tight'
+              : 'text-sm font-semibold',
             isStage ? 'text-stage-ink' : 'text-ink',
           )}
         >

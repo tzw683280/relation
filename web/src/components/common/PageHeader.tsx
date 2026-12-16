@@ -5,20 +5,13 @@ import { Badge } from '@/components/ui/Badge'
 
 export type PageAccent = 'accent' | 'mist' | 'sage' | 'lilac' | 'amber'
 
+/** 眉题只做极轻的中性区分，不再使用彩色光晕。 */
 const eyebrowTone: Record<PageAccent, string> = {
   accent: 'text-accent',
-  mist: 'text-mist',
-  sage: 'text-sage',
-  lilac: 'text-lilac',
-  amber: 'text-amber',
-}
-
-const glowTone: Record<PageAccent, string> = {
-  accent: 'bg-accent/12',
-  mist: 'bg-mist/12',
-  sage: 'bg-sage/12',
-  lilac: 'bg-lilac/12',
-  amber: 'bg-amber/12',
+  mist: 'text-ink-muted',
+  sage: 'text-ink-muted',
+  lilac: 'text-ink-muted',
+  amber: 'text-ink-muted',
 }
 
 export interface PageHeaderProps {
@@ -27,7 +20,7 @@ export interface PageHeaderProps {
   eyebrow?: string
   actions?: ReactNode
   meta?: ReactNode
-  /** 模块标识色：只影响眉题与背景柔光，不改变信息结构。 */
+  /** 模块标识：只影响眉题字色，不改变信息结构。 */
   accent?: PageAccent
   className?: string
 }
@@ -42,29 +35,22 @@ export function PageHeader({
   className,
 }: PageHeaderProps) {
   return (
-    <header className={cn('relative flex flex-col gap-3', className)}>
-      {accent ? (
-        <span
-          aria-hidden="true"
-          className={cn(
-            'pointer-events-none absolute -top-10 -right-8 size-44 rounded-full blur-3xl',
-            glowTone[accent],
-          )}
-        />
-      ) : null}
+    <header className={cn('flex flex-col gap-3', className)}>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 flex-col gap-1.5">
           {eyebrow ? (
             <span
               className={cn(
-                'text-[11px] font-semibold tracking-[0.16em] uppercase',
-                accent ? eyebrowTone[accent] : 'text-accent',
+                'text-[11px] font-medium tracking-[0.12em] uppercase',
+                accent ? eyebrowTone[accent] : 'text-ink-muted',
               )}
             >
               {eyebrow}
             </span>
           ) : null}
-          <h1 className="font-serif text-[26px] leading-tight text-ink sm:text-[30px]">{title}</h1>
+          <h1 className="text-[26px] leading-tight font-semibold tracking-tight text-ink sm:text-[30px]">
+            {title}
+          </h1>
           {description ? (
             <p className="max-w-2xl text-sm text-ink-muted text-pretty">{description}</p>
           ) : null}

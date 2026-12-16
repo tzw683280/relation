@@ -2,7 +2,6 @@ import { useState } from 'react'
 
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
-import { Card } from '@/components/ui/Card'
 import { useAuthStore } from '@/features/auth/store'
 import { useLocalEngineStatus } from '@/features/local-engine/status'
 import { pairAssistant, unbindAssistant } from '@/lib/local-assistant/client'
@@ -86,7 +85,10 @@ export function AssistantPairingCard({ onPaired }: { onPaired?: () => void }) {
     )
 
   return (
-    <Card tone="mist" className="flex flex-col gap-2 px-4 py-3">
+    <section
+      aria-label="本机助手连接"
+      className="surface-plain flex flex-col gap-2 rounded-lg px-4 py-3"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[13px] font-medium text-ink">Relation 本机助手</span>
@@ -131,7 +133,7 @@ export function AssistantPairingCard({ onPaired }: { onPaired?: () => void }) {
         </div>
       </div>
 
-      <p className="text-[12px] text-ink-muted">
+      <p className="text-[12px] leading-relaxed text-ink-muted text-pretty">
         {status === 'online'
           ? '微信读取、Windows 凭据管理器与模型请求都通过本机助手完成，API Key 不经过云端。'
           : status === 'unpaired'
@@ -157,6 +159,6 @@ export function AssistantPairingCard({ onPaired }: { onPaired?: () => void }) {
           {message.text}
         </p>
       ) : null}
-    </Card>
+    </section>
   )
 }

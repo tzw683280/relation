@@ -10,7 +10,7 @@
 ;   * WebView2 缺失时只调用微软官方引导程序。
 
 #define AppName "Relation"
-#define AppVersion "0.1.2"
+#define AppVersion "0.1.3"
 #define AppPublisher "Relation"
 #define AppExeName "Relation.Launcher.exe"
 #define StagingDir "..\dist\staging"
@@ -31,9 +31,9 @@ OutputBaseFilename=Relation-Setup-x64
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-ArchitecturesAllowed=x64compatible
-ArchitecturesInstallIn64BitMode=x64compatible
-MinVersion=10.0.17763
+ArchitecturesAllowed=x64os
+ArchitecturesInstallIn64BitMode=x64os
+MinVersion=10.0.26200
 CloseApplications=yes
 RestartApplications=no
 AppMutex=Local\RelationLauncher
@@ -43,6 +43,10 @@ SetupLogging=yes
 
 [Languages]
 Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+
+[Messages]
+WindowsVersionNotSupported=Relation 需要 Windows 11 25H2 或更高版本（x64，内部版本 26200 起）。请通过 Windows 更新升级系统后重试。
+OnlyOnTheseArchitectures=Relation 仅支持 Windows 11 x64（Intel 或 AMD），不支持 ARM64 或 32 位系统。
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务："
@@ -71,6 +75,19 @@ const
   WebView2DownloadUrl = 'https://go.microsoft.com/fwlink/p/?LinkId=2124703';
   WebView2InfoUrl = 'https://developer.microsoft.com/microsoft-edge/webview2/';
 
+function InitializeSetup(): Boolean;
+var
+  Version: TWindowsVersion;
+begin
+  GetWindowsVersionEx(Version);
+  Result := Version.ProductType = 1;
+  if not Result then
+  begin
+    Log('Relation requires Windows 11 x64 workstation.');
+    SuppressibleMsgBox('Relation 仅支持 Windows 11 x64 桌面系统，不支持 Windows Server。', mbError, MB_OK, IDOK);
+  end;
+end;
+
 function QueryWebView2Version(RootKey: Integer; const SubKey: String): String;
 var
   Value: String;
@@ -98,80 +115,32 @@ begin
   Bootstrapper := ExpandConstant('{tmp}\MicrosoftEdgeWebview2Setup.exe');
 
   try
-    DownloadTemporaryFile(WebView2DownloadUrl, Bootstrapper, '', nil);
+    DownloadTemporaryFile(WebView2DownloadUrl, 'MicrosoftEdgeWebview2Setup.exe', '', nil);
   except
     Log('WebView2 引导程序下载失败：' + GetExceptionMessage);
     Exit;
   end;
 
-  if not ShellExec('runas', Bootstrapper, '/silent /install', '', SW_HIDE,
-                   ewWaitUntilTerminated, ResultCode) then
+  if not Exec(Bootstrapper, '/silent /install', '', SW_HIDE,
+              ewWaitUntilTerminated, ResultCode) then
   begin
-    Log(Format('WebView2 提权安装失败，code=%d；尝试当前用户安装。', [ResultCode]));
-    if not Exec(Bootstrapper, '/silent /install', '', SW_HIDE,
-                ewWaitUntilTerminated, ResultCode) then
-    begin
-      Log(Format('WebView2 引导程序无法执行，code=%d。', [ResultCode]));
-      Exit;
-    end;
+    Log(Format('WebView2 引导程序无法执行，code=%d。', [ResultCode]));
+    Exit;
   end;
-
   Log(Format('WebView2 引导程序退出码=%d。', [ResultCode]));
   Result := IsWebView2Installed();
 end;
 
-procedure EnsureWebView2();
-var
-  Answer: Integer;
-  ResultCode: Integer;
+function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  if IsWebView2Installed() then
-  begin
-    Log('WebView2 Runtime 已安装。');
-    Exit;
-  end;
-
-  if WizardSilent() then
-  begin
-    if TryInstallWebView2() then
-      Log('WebView2 Runtime 静默安装成功。')
-    else
-      Log('WebView2 Runtime 缺失且静默安装失败。');
-    Exit;
-  end;
-
-  Answer := MsgBox(
-    '未检测到 Microsoft Edge WebView2 Runtime。' + #13#10#13#10 +
-    'Relation 需要它来显示界面。是否现在从微软官方地址下载并安装？',
-    mbConfirmation, MB_YESNO);
-
-  if Answer = IDYES then
-  begin
-    if TryInstallWebView2() then
-    begin
-      MsgBox('WebView2 Runtime 已安装完成。', mbInformation, MB_OK);
-      Exit;
-    end;
-    MsgBox(
-      'WebView2 Runtime 安装失败。' + #13#10#13#10 +
-      '请从微软官方页面手动安装后重新启动 Relation：' + #13#10 + WebView2InfoUrl,
-      mbError, MB_OK);
-  end
+  Result := '';
+  if IsWebView2Installed() then Exit;
+  Result := 'Relation 需要 Microsoft Edge WebView2 Runtime。请安装后重试。' + #13#10 + WebView2InfoUrl;
+  if not WizardSilent() then
+    if MsgBox('缺少 WebView2 Runtime。是否从微软下载安装到当前用户？',
+              mbConfirmation, MB_YESNO) <> IDYES then Exit;
+  if TryInstallWebView2() then
+    Result := ''
   else
-  begin
-    MsgBox(
-      '未安装 WebView2 Runtime，Relation 暂时无法打开页面。' + #13#10#13#10 +
-      '官方下载地址：' + #13#10 + WebView2InfoUrl,
-      mbError, MB_OK);
-  end;
-
-  ShellExec('open', WebView2InfoUrl, '', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
-end;
-
-procedure CurStepChanged(CurStep: TSetupStep);
-begin
-  if CurStep = ssPostInstall then
-  begin
-    EnsureWebView2();
-  end;
+    Log(Result);
 end;
