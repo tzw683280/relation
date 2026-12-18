@@ -19,15 +19,17 @@ foreach ($path in $scriptPaths) {
 }
 
 if (-not $ISCCPath) {
-    $command = Get-Command ISCC.exe -ErrorAction SilentlyContinue
-    if ($command) { $ISCCPath = $command.Source }
-}
-if (-not $ISCCPath) {
+    # Prefer the actual installation path over Get-Command: Chocolatey may expose a shim
+    # in its bin directory, which is not the compiler directory and has no .isl files.
     $programFilesX86 = [Environment]::GetFolderPath('ProgramFilesX86')
     foreach ($version in @('7', '6')) {
         $candidate = Join-Path $programFilesX86 "Inno Setup $version\ISCC.exe"
         if (Test-Path -LiteralPath $candidate) { $ISCCPath = $candidate; break }
     }
+}
+if (-not $ISCCPath) {
+    $command = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+    if ($command) { $ISCCPath = $command.Source }
 }
 if (-not $ISCCPath -or -not (Test-Path -LiteralPath $ISCCPath)) {
     throw '找不到 ISCC.exe。请先安装 Inno Setup。'
@@ -46,7 +48,7 @@ $chineseLanguage = Join-Path $compilerDir 'Languages\ChineseSimplified.isl'
 if (-not (Test-Path -LiteralPath $chineseLanguage)) {
     $defaultLanguage = Join-Path $compilerDir 'Default.isl'
     if (-not (Test-Path -LiteralPath $defaultLanguage)) {
-        throw 'Inno Setup compiler installation lacks its required Default.isl message file.'
+        throw "Inno Setup Default.isl was not found beside the compiler at '$compilerDir'. Pass the real ISCC.exe path, not a package-manager shim."
     }
     # GitHub-hosted Windows images may ship Inno Setup without the optional Chinese translation.
     # Keep the product script unchanged; substitute only the locale in this disposable compile fixture.
