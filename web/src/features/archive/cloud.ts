@@ -13,10 +13,7 @@ export interface ArchiveLoadResult {
   orphanReports: ArchiveOrphanReport[]
 }
 
-export async function loadArchive(
-  token: string,
-  contactId: string,
-): Promise<ArchiveLoadResult> {
+export async function loadArchive(token: string, contactId: string): Promise<ArchiveLoadResult> {
   const search = new URLSearchParams({ contactId })
   const data = await apiRequest<{
     item: ArchiveRecord | null

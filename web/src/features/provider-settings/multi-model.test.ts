@@ -1,4 +1,4 @@
-﻿﻿import { beforeEach, describe, expect, it, vi } from 'vitest'
+﻿import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/device-credentials', async () => {
   const helper = await import('@/test/mock-device-store')
@@ -16,11 +16,7 @@ import {
   type FeatureDefaults,
 } from '@/features/provider-settings/storage'
 
-async function seedDeepSeek(
-  models: string[],
-  model: string,
-  featureDefaults?: FeatureDefaults,
-) {
+async function seedDeepSeek(models: string[], model: string, featureDefaults?: FeatureDefaults) {
   return saveProviderConfig({
     providerId: 'deepseek',
     apiKey: 'sk-deep-key-123',
@@ -128,4 +124,3 @@ describe('多模型配置存储', () => {
     ).rejects.toThrow('API Key 至少 8 个字符')
   })
 })
-

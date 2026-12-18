@@ -5,7 +5,12 @@ import { usePlatformStore } from '@/store/usePlatformStore'
 import { requireToken } from '@/features/auth/store'
 import { resolveFeatureProvider } from '@/features/analysis/provider'
 import type { ResolvedAnalysisProvider } from '@/features/analysis/provider'
-import { listScanBatches, listScanTargets, estimateScan, updateScanBatch } from '@/features/todos/cloud'
+import {
+  listScanBatches,
+  listScanTargets,
+  estimateScan,
+  updateScanBatch,
+} from '@/features/todos/cloud'
 import { runTodoScan, type RunScanResult, type ScanProgress } from '@/features/todos/scan'
 import {
   scanBatchStatusLabels,
@@ -66,7 +71,12 @@ export interface ScanPanelProps {
  * 手动扫描：用户选择对象与时间范围、确认信息后才调用模型。
  * 页面加载、刷新、切换标签都不会触发扫描。
  */
-export function ScanPanel({ contactId, onCandidatesChanged, onGoConfirm, contacts }: ScanPanelProps) {
+export function ScanPanel({
+  contactId,
+  onCandidatesChanged,
+  onGoConfirm,
+  contacts,
+}: ScanPanelProps) {
   const [targets, setTargets] = useState<ScanTarget[] | null>(null)
   const [history, setBatches] = useState<ScanBatch[]>([])
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -110,9 +120,9 @@ export function ScanPanel({ contactId, onCandidatesChanged, onGoConfirm, contact
           resolveFeatureProvider('analysis').catch(() => null),
         ])
         if (cancelled) return
-        const scoped = targetItems.filter(t => !contactId || t.contactId === contactId)
+        const scoped = targetItems.filter((t) => !contactId || t.contactId === contactId)
         setTargets(scoped)
-        if (contactId) setSelected(new Set(scoped.map(t => t.conversationId)))
+        if (contactId) setSelected(new Set(scoped.map((t) => t.conversationId)))
         setBatches(batchItems)
         setProvider(resolved)
       } catch (cause) {
@@ -127,8 +137,15 @@ export function ScanPanel({ contactId, onCandidatesChanged, onGoConfirm, contact
     }
   }, [platform, contactId])
 
-  const batches = history.filter(batch => batch.targets.length && batch.targets.every(t =>
-    targets?.some(item => item.conversationId === t.conversationId && item.contactId === t.contactId)))
+  const batches = history.filter(
+    (batch) =>
+      batch.targets.length &&
+      batch.targets.every((t) =>
+        targets?.some(
+          (item) => item.conversationId === t.conversationId && item.contactId === t.contactId,
+        ),
+      ),
+  )
   const selectedTargets = useMemo(
     () => (targets ?? []).filter((target) => selected.has(target.conversationId)),
     [targets, selected],
@@ -176,7 +193,12 @@ export function ScanPanel({ contactId, onCandidatesChanged, onGoConfirm, contact
         targets: selectedTargets.map((target) => ({ conversationId: target.conversationId })),
         range,
       })
-      setEstimate({ ...data, history: data.history.filter(batch => batch.targets.every(t => !contactId || t.contactId === contactId)) })
+      setEstimate({
+        ...data,
+        history: data.history.filter((batch) =>
+          batch.targets.every((t) => !contactId || t.contactId === contactId),
+        ),
+      })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '估算失败，请重试')
     } finally {
@@ -249,8 +271,14 @@ export function ScanPanel({ contactId, onCandidatesChanged, onGoConfirm, contact
 
   const handleResume = async () => {
     if (!activeBatch || !provider) return
-    const batchTargets = activeBatch.targets.flatMap(t => (targets ?? []).filter(item =>
-      item.conversationId === t.conversationId && item.contactId === t.contactId && item.kind === t.kind))
+    const batchTargets = activeBatch.targets.flatMap((t) =>
+      (targets ?? []).filter(
+        (item) =>
+          item.conversationId === t.conversationId &&
+          item.contactId === t.contactId &&
+          item.kind === t.kind,
+      ),
+    )
     if (!batchTargets.length || batchTargets.length !== activeBatch.targets.length) {
       setError('原扫描对象已不可用，无法继续；请重新选择对象后开始新的扫描。')
       return
@@ -265,8 +293,14 @@ export function ScanPanel({ contactId, onCandidatesChanged, onGoConfirm, contact
   }
 
   const handleResumeBatch = async (batch: ScanBatch) => {
-    const batchTargets = batch.targets.flatMap(t => (targets ?? []).filter(item =>
-      item.conversationId === t.conversationId && item.contactId === t.contactId && item.kind === t.kind))
+    const batchTargets = batch.targets.flatMap((t) =>
+      (targets ?? []).filter(
+        (item) =>
+          item.conversationId === t.conversationId &&
+          item.contactId === t.contactId &&
+          item.kind === t.kind,
+      ),
+    )
     if (!batchTargets.length || batchTargets.length !== batch.targets.length) {
       setError('原扫描对象已不可用，无法继续；请重新选择对象后开始新的扫描。')
       return
@@ -276,7 +310,7 @@ export function ScanPanel({ contactId, onCandidatesChanged, onGoConfirm, contact
       setError('当前没有可用模型，请先在模型管理中完成配置。')
       return
     }
-    setSelected(new Set(batchTargets.map(t => t.conversationId)))
+    setSelected(new Set(batchTargets.map((t) => t.conversationId)))
     setEstimate(null)
     await executeScan({
       targets: batchTargets,
@@ -312,9 +346,7 @@ export function ScanPanel({ contactId, onCandidatesChanged, onGoConfirm, contact
       .then((batch) => {
         setActiveBatch(batch)
         setActiveCheckpoint(batch.checkpoint)
-        setResult((current) =>
-          current ? { ...current, paused: false, cancelled: true } : current,
-        )
+        setResult((current) => (current ? { ...current, paused: false, cancelled: true } : current))
         void refreshHistory()
       })
       .catch((cause) => {
@@ -359,7 +391,10 @@ export function ScanPanel({ contactId, onCandidatesChanged, onGoConfirm, contact
             description="先导入聊天记录，再回来扫描。"
           />
         ) : (
-          <div className="mt-3 flex max-h-80 flex-col gap-1.5 overflow-y-auto pr-1" data-slot="scroll">
+          <div
+            className="mt-3 flex max-h-80 flex-col gap-1.5 overflow-y-auto pr-1"
+            data-slot="scroll"
+          >
             {targets.map((target) => {
               const contact = target.contactId ? (contacts?.get(target.contactId) ?? null) : null
               return (
@@ -391,10 +426,14 @@ export function ScanPanel({ contactId, onCandidatesChanged, onGoConfirm, contact
                       <Badge tone={target.kind === 'group' ? 'accent' : 'neutral'}>
                         {target.kind === 'group' ? '群聊' : '联系人'}
                       </Badge>
-                      <span className="text-[11px] text-ink-muted">{target.messageCount} 条消息</span>
+                      <span className="text-[11px] text-ink-muted">
+                        {target.messageCount} 条消息
+                      </span>
                     </span>
                     <span className="text-[11px] text-ink-muted">
-                      {target.lastAt ? `最近消息：${formatDateTime(target.lastAt)}` : '暂无消息时间'}
+                      {target.lastAt
+                        ? `最近消息：${formatDateTime(target.lastAt)}`
+                        : '暂无消息时间'}
                       {target.selfAliases.length > 0
                         ? ` · 你的昵称：${target.selfAliases.join('、')}`
                         : ''}
@@ -474,7 +513,12 @@ export function ScanPanel({ contactId, onCandidatesChanged, onGoConfirm, contact
           </div>
           <div>时间范围：{describeRange(buildRange() ?? { mode: 'all' })}</div>
           <div>
-            预计处理消息：{estimate ? `${estimate.total} 条` : selectedMessageCount > 0 ? `约 ${selectedMessageCount} 条（点击估算确认）` : '尚未选择对象'}
+            预计处理消息：
+            {estimate
+              ? `${estimate.total} 条`
+              : selectedMessageCount > 0
+                ? `约 ${selectedMessageCount} 条（点击估算确认）`
+                : '尚未选择对象'}
           </div>
           <div>
             使用的 AI 模型：
@@ -565,12 +609,7 @@ export function ScanPanel({ contactId, onCandidatesChanged, onGoConfirm, contact
               </p>
             )}
             {result.inserted > 0 ? (
-              <Button
-                className="mt-2"
-                size="sm"
-                variant="secondary"
-                onClick={onGoConfirm}
-              >
+              <Button className="mt-2" size="sm" variant="secondary" onClick={onGoConfirm}>
                 去待确认事项查看
               </Button>
             ) : null}
@@ -595,7 +634,9 @@ export function ScanPanel({ contactId, onCandidatesChanged, onGoConfirm, contact
                 className="flex flex-col gap-1 rounded-md border border-line px-3 py-2.5 text-[12px]"
               >
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone={statusTone[batch.status]}>{scanBatchStatusLabels[batch.status]}</Badge>
+                  <Badge tone={statusTone[batch.status]}>
+                    {scanBatchStatusLabels[batch.status]}
+                  </Badge>
                   <span className="text-ink-soft">
                     {batch.targets.map((target) => target.name).join('、') || '未知对象'}
                   </span>
@@ -614,7 +655,9 @@ export function ScanPanel({ contactId, onCandidatesChanged, onGoConfirm, contact
                 {batch.status === 'failed' && batch.error ? (
                   <p className="text-danger">失败原因：{batch.error}</p>
                 ) : null}
-                {batch.status === 'paused' || batch.status === 'stopped' || batch.status === 'failed' ? (
+                {batch.status === 'paused' ||
+                batch.status === 'stopped' ||
+                batch.status === 'failed' ? (
                   <div>
                     <Button
                       size="sm"

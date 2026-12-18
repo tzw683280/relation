@@ -19,11 +19,7 @@ const messages = ['m1', 'm2', 'm3', 'm4', 'm5'].map(message)
 
 describe('档案覆盖拆分', () => {
   it('只有确认分析过的消息才被排除，待确认消息默认不重复分析', () => {
-    const split = splitCoverage(
-      messages,
-      { analyzed: ['m1', 'm2'], uncertain: ['m3'] },
-      false,
-    )
+    const split = splitCoverage(messages, { analyzed: ['m1', 'm2'], uncertain: ['m3'] }, false)
     expect(split.analyzed.has('m1')).toBe(true)
     expect(split.pending.map((item) => item.id)).toEqual(['m4', 'm5'])
     expect(split.uncertainMessages.map((item) => item.id)).toEqual(['m3'])
@@ -31,11 +27,7 @@ describe('档案覆盖拆分', () => {
   })
 
   it('用户明确勾选后，待确认历史消息才进入分析批次', () => {
-    const split = splitCoverage(
-      messages,
-      { analyzed: ['m1'], uncertain: ['m2', 'm3'] },
-      true,
-    )
+    const split = splitCoverage(messages, { analyzed: ['m1'], uncertain: ['m2', 'm3'] }, true)
     expect(split.toAnalyze.map((item) => item.id)).toEqual(['m2', 'm3', 'm4', 'm5'])
   })
 
@@ -58,11 +50,7 @@ describe('档案覆盖拆分', () => {
   })
 
   it('重叠批次只排除已确认的部分，其余消息仍会进入分析', () => {
-    const first = splitCoverage(
-      messages,
-      { analyzed: ['m1', 'm2', 'm3'], uncertain: [] },
-      false,
-    )
+    const first = splitCoverage(messages, { analyzed: ['m1', 'm2', 'm3'], uncertain: [] }, false)
     expect(first.toAnalyze.map((item) => item.id)).toEqual(['m4', 'm5'])
     // 第二批与第一批重叠 m2、m3，只分析新增的 m4、m5。
     const second = splitCoverage(

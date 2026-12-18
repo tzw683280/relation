@@ -68,13 +68,10 @@ export function recordAad(
 }
 
 export async function importAesKey(raw: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
-  return crypto.subtle.importKey(
-    'raw',
-    toLocalBytes(raw),
-    { name: 'AES-GCM' },
-    false,
-    ['encrypt', 'decrypt'],
-  )
+  return crypto.subtle.importKey('raw', toLocalBytes(raw), { name: 'AES-GCM' }, false, [
+    'encrypt',
+    'decrypt',
+  ])
 }
 
 export async function importHmacKey(raw: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
@@ -121,11 +118,7 @@ export async function encryptBytes(
 ): Promise<CipherRecord> {
   try {
     const iv = randomBytes(IV_BYTES)
-    const ct = await crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv, additionalData: aad },
-      key,
-      bytes,
-    )
+    const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad }, key, bytes)
     return { ev: ENVELOPE_VERSION, kv, iv, ct }
   } catch (error) {
     throw new AppError({

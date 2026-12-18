@@ -103,10 +103,7 @@ export function cloudBackupFileName(): string {
   return `relation-account-backup-${nowStamp()}.rcbk.json`
 }
 
-export async function encryptCloudBackup(
-  data: CloudBackupData,
-  password: string,
-): Promise<string> {
+export async function encryptCloudBackup(data: CloudBackupData, password: string): Promise<string> {
   if (password.length < 8) {
     throw new AppError({ code: errorCodes.validationFailed, message: '备份密码至少 8 个字符' })
   }
@@ -166,11 +163,7 @@ export async function decryptCloudBackup(
     })
   }
 
-  const key = await deriveKek(
-    password,
-    base64ToBytes(header.kdf.salt),
-    header.kdf.iterations,
-  )
+  const key = await deriveKek(password, base64ToBytes(header.kdf.salt), header.kdf.iterations)
   let data: CloudBackupData
   try {
     const plain = await decryptJson<unknown>(

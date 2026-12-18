@@ -78,38 +78,57 @@ function makeDust(shape: DustShape, seed: number, count: number) {
   for (let index = 0; index < count; index++) {
     const angle = random() * Math.PI * 2
     const distance = Math.sqrt(random())
-    const trace = (random() - .5) * .32
+    const trace = (random() - 0.5) * 0.32
     const base = index * 3
     if (shape === 'orbit') {
       const radius = (index % 3 === 0 ? 1.03 : 1.35) + trace
       positions[base] = Math.cos(angle) * radius
-      positions[base + 1] = Math.sin(angle) * radius * .57 + trace
-      positions[base + 2] = Math.sin(angle) * .61 + trace
+      positions[base + 1] = Math.sin(angle) * radius * 0.57 + trace
+      positions[base + 2] = Math.sin(angle) * 0.61 + trace
     } else if (shape === 'field') {
       positions[base] = Math.cos(angle) * distance * 7
       positions[base + 1] = Math.sin(angle) * distance * 4
       positions[base + 2] = -1 - random() * 4
     } else {
-      const radius = distance * (.64 + random() * .36)
+      const radius = distance * (0.64 + random() * 0.36)
       positions[base] = Math.cos(angle) * radius * 1.08
-      positions[base + 1] = Math.sin(angle + radius * 1.65) * radius * .57 + trace * .6
-      positions[base + 2] = (random() - .5) * (.35 + radius * .55)
+      positions[base + 1] = Math.sin(angle + radius * 1.65) * radius * 0.57 + trace * 0.6
+      positions[base + 2] = (random() - 0.5) * (0.35 + radius * 0.55)
     }
     brightness[index] = random()
-    diameters[index] = random() < .12 ? 3.4 + random() * 3 : 1.2 + random() * 2.2
+    diameters[index] = random() < 0.12 ? 3.4 + random() * 3 : 1.2 + random() * 2.2
   }
   return { positions, brightness, diameters }
 }
 
-function Dust({ shape, seed, count, color, density, materialRef }: {
-  shape: DustShape; seed: number; count: number; color: string; density: number
+function Dust({
+  shape,
+  seed,
+  count,
+  color,
+  density,
+  materialRef,
+}: {
+  shape: DustShape
+  seed: number
+  count: number
+  color: string
+  density: number
   materialRef?: React.Ref<ShaderMaterial>
 }) {
   const pixelRatio = useThree((state) => state.gl.getPixelRatio())
-  const { positions, brightness, diameters } = useMemo(() => makeDust(shape, seed, count), [shape, seed, count])
-  const uniforms = useMemo(() => ({
-    tint: { value: new Color(color) }, density: { value: density }, pixelRatio: { value: pixelRatio },
-  }), [color, density, pixelRatio])
+  const { positions, brightness, diameters } = useMemo(
+    () => makeDust(shape, seed, count),
+    [shape, seed, count],
+  )
+  const uniforms = useMemo(
+    () => ({
+      tint: { value: new Color(color) },
+      density: { value: density },
+      pixelRatio: { value: pixelRatio },
+    }),
+    [color, density, pixelRatio],
+  )
   return (
     <points raycast={() => null}>
       <bufferGeometry>
@@ -117,32 +136,72 @@ function Dust({ shape, seed, count, color, density, materialRef }: {
         <bufferAttribute attach="attributes-brightness" args={[brightness, 1]} />
         <bufferAttribute attach="attributes-diameter" args={[diameters, 1]} />
       </bufferGeometry>
-      <shaderMaterial ref={materialRef} uniforms={uniforms} vertexShader={dustVertex}
-        fragmentShader={dustFragment} transparent depthWrite={false} />
+      <shaderMaterial
+        ref={materialRef}
+        uniforms={uniforms}
+        vertexShader={dustVertex}
+        fragmentShader={dustFragment}
+        transparent
+        depthWrite={false}
+      />
     </points>
   )
 }
 
-function Mist({ color, phase, density, size, offset, materialRef }: {
-  color: string; phase: number; density: number; size: [number, number]
-  offset?: [number, number, number]; materialRef?: React.Ref<ShaderMaterial>
+function Mist({
+  color,
+  phase,
+  density,
+  size,
+  offset,
+  materialRef,
+}: {
+  color: string
+  phase: number
+  density: number
+  size: [number, number]
+  offset?: [number, number, number]
+  materialRef?: React.Ref<ShaderMaterial>
 }) {
-  const uniforms = useMemo(() => ({
-    tint: { value: new Color(color) }, density: { value: density }, phase: { value: phase },
-  }), [color, density, phase])
+  const uniforms = useMemo(
+    () => ({
+      tint: { value: new Color(color) },
+      density: { value: density },
+      phase: { value: phase },
+    }),
+    [color, density, phase],
+  )
   return (
     <Billboard position={offset}>
       <mesh raycast={() => null}>
         <planeGeometry args={size} />
-        <shaderMaterial ref={materialRef} uniforms={uniforms} vertexShader={mistVertex}
-          fragmentShader={mistFragment} transparent depthWrite={false} />
+        <shaderMaterial
+          ref={materialRef}
+          uniforms={uniforms}
+          vertexShader={mistVertex}
+          fragmentShader={mistFragment}
+          transparent
+          depthWrite={false}
+        />
       </mesh>
     </Billboard>
   )
 }
 
-export function NebulaCluster({ tone, seed, rotation, bright, dim, satellite }: {
-  tone: string; seed: number; rotation: number; bright: boolean; dim: boolean; satellite: boolean
+export function NebulaCluster({
+  tone,
+  seed,
+  rotation,
+  bright,
+  dim,
+  satellite,
+}: {
+  tone: string
+  seed: number
+  rotation: number
+  bright: boolean
+  dim: boolean
+  satellite: boolean
 }) {
   const group = useRef<Group>(null)
   const cloud = useRef<ShaderMaterial>(null)
@@ -151,21 +210,35 @@ export function NebulaCluster({ tone, seed, rotation, bright, dim, satellite }: 
   const motion = useThree((state) => state.invalidate)
   useFrame((_, delta) => {
     if (!group.current || !cloud.current || !dust.current) return
-    const target = (satellite ? .46 : 1) * (bright ? 1.17 : 1)
+    const target = (satellite ? 0.46 : 1) * (bright ? 1.17 : 1)
     const current = group.current.scale.x
     const step = MathUtils.damp(current, target, 10, delta)
-    scale.setScalar(Math.abs(step - target) < .003 ? target : step)
+    scale.setScalar(Math.abs(step - target) < 0.003 ? target : step)
     group.current.scale.copy(scale)
     const veil = cloud.current.uniforms.density
     const particles = dust.current.uniforms.density
-    if (veil) veil.value = dim ? .22 : bright ? .82 : .64
-    if (particles) particles.value = dim ? .25 : bright ? .97 : .72
-    if (Math.abs(step - target) >= .003) motion()
+    if (veil) veil.value = dim ? 0.22 : bright ? 0.82 : 0.64
+    if (particles) particles.value = dim ? 0.25 : bright ? 0.97 : 0.72
+    if (Math.abs(step - target) >= 0.003) motion()
   })
   return (
-    <group ref={group} scale={satellite ? .46 : 1} rotation={[.2, .18, rotation]}>
-      <Mist color={tone} phase={seed * .008} density={.64} size={[2.85, 2.28]} offset={[0, 0, -.19]} materialRef={cloud} />
-      <Dust shape="cloud" seed={seed} count={satellite ? 26 : 148} color={tone} density={.72} materialRef={dust} />
+    <group ref={group} scale={satellite ? 0.46 : 1} rotation={[0.2, 0.18, rotation]}>
+      <Mist
+        color={tone}
+        phase={seed * 0.008}
+        density={0.64}
+        size={[2.85, 2.28]}
+        offset={[0, 0, -0.19]}
+        materialRef={cloud}
+      />
+      <Dust
+        shape="cloud"
+        seed={seed}
+        count={satellite ? 26 : 148}
+        color={tone}
+        density={0.72}
+        materialRef={dust}
+      />
     </group>
   )
 }
@@ -173,12 +246,24 @@ export function NebulaCluster({ tone, seed, rotation, bright, dim, satellite }: 
 export function NebulaSpace() {
   return (
     <>
-      <Mist color="#cbaacb" phase={2.3} density={.35} size={[14, 10]} offset={[.15, -.1, -4.3]} />
-      <Mist color="#d5a2b8" phase={4.2} density={.42} size={[9.5, 4.8]} offset={[-2.1, .8, -2.6]} />
-      <Dust shape="field" seed={431} count={210} color="#c2a1b6" density={.37} />
-      <Mist color="#efd2dd" phase={1.0} density={.55} size={[4.2, 3.45]} offset={[0, 0, -.5]} />
-      <group rotation={[.25, .17, -.26]}>
-        <Dust shape="orbit" seed={291} count={150} color="#d4a7bd" density={.78} />
+      <Mist
+        color="#cbaacb"
+        phase={2.3}
+        density={0.35}
+        size={[14, 10]}
+        offset={[0.15, -0.1, -4.3]}
+      />
+      <Mist
+        color="#d5a2b8"
+        phase={4.2}
+        density={0.42}
+        size={[9.5, 4.8]}
+        offset={[-2.1, 0.8, -2.6]}
+      />
+      <Dust shape="field" seed={431} count={210} color="#c2a1b6" density={0.37} />
+      <Mist color="#efd2dd" phase={1.0} density={0.55} size={[4.2, 3.45]} offset={[0, 0, -0.5]} />
+      <group rotation={[0.25, 0.17, -0.26]}>
+        <Dust shape="orbit" seed={291} count={150} color="#d4a7bd" density={0.78} />
       </group>
     </>
   )

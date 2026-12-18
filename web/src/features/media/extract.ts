@@ -161,13 +161,11 @@ export async function extractQqMedia(
     input.signal?.removeEventListener('abort', relay)
   }
   if (!response) throw new Error('QQ 媒体提取未返回响应')
-  const raw = (await response.json().catch(() => null)) as
-    | {
-        ok?: boolean
-        data?: { media?: { items?: EngineMediaItem[]; counts?: Partial<EngineMediaCounts> } }
-        error?: { message?: string }
-      }
-    | null
+  const raw = (await response.json().catch(() => null)) as {
+    ok?: boolean
+    data?: { media?: { items?: EngineMediaItem[]; counts?: Partial<EngineMediaCounts> } }
+    error?: { message?: string }
+  } | null
   if (!response.ok || raw?.ok !== true) {
     throw new Error(raw?.error?.message || 'QQ 媒体提取失败')
   }
@@ -183,9 +181,7 @@ export async function extractQqMedia(
     groups[key] = list
   }
   return {
-    items: (media.items ?? [])
-      .map(toInput)
-      .filter((item): item is MediaItemInput => item !== null),
+    items: (media.items ?? []).map(toInput).filter((item): item is MediaItemInput => item !== null),
     counts: normalizeCounts(media.counts),
     groups,
   }

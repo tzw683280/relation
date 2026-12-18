@@ -64,7 +64,9 @@ export function Topbar() {
           <span className="hidden text-[11px] tracking-[0.16em] text-ink-muted uppercase lg:inline">
             {meta.subtitle}
           </span>
-          {['/', '/analysis', '/memory', '/advisor', '/todos'].includes(location.pathname) ? <PlatformSwitcher /> : null}
+          {['/', '/analysis', '/memory', '/advisor', '/todos'].includes(location.pathname) ? (
+            <PlatformSwitcher />
+          ) : null}
         </div>
 
         <div className="flex items-center gap-2">

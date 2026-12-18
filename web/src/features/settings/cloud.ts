@@ -19,9 +19,7 @@ export async function loadCloudSettings(): Promise<Record<string, unknown> | nul
   }
 }
 
-export async function saveCloudSettings(
-  settings: Record<string, unknown>,
-): Promise<boolean> {
+export async function saveCloudSettings(settings: Record<string, unknown>): Promise<boolean> {
   const token = currentToken()
   if (!token) return false
   try {

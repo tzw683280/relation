@@ -73,12 +73,7 @@ export interface BaselineDimensions {
 }
 
 export type ArchiveEventType =
-  | 'development'
-  | 'interaction'
-  | 'emotion'
-  | 'need'
-  | 'conflict'
-  | 'turning'
+  'development' | 'interaction' | 'emotion' | 'need' | 'conflict' | 'turning'
 
 export interface ArchiveEvent {
   title: string

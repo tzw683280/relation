@@ -26,7 +26,11 @@ const requiredRoutes = [
 describe('导航配置', () => {
   it('保留五个主入口，旧页面按其所属主入口高亮', () => {
     expect(navItems.map((item) => item.to)).toEqual([
-      routes.workbench, routes.contacts, routes.analysis, routes.advisor, routes.settings,
+      routes.workbench,
+      routes.contacts,
+      routes.analysis,
+      routes.advisor,
+      routes.settings,
     ])
     expect(primaryNavForPath(routes.import)).toBe(routes.contacts)
     expect(primaryNavForPath(routes.memory)).toBe(routes.analysis)

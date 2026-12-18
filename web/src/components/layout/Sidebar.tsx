@@ -50,12 +50,25 @@ export function Sidebar() {
         {navItems.map((item) => {
           const active = path === item.to || (!item.end && path.startsWith(`${item.to}/`))
           return (
-            <Link key={item.to} to={item.to} aria-current={active ? 'page' : undefined}
-              className={cn('flex items-center gap-3 rounded-md border px-3 py-2.5 text-sm font-medium transition-colors',
-                active ? 'border-accent-line bg-accent-soft text-accent' : 'border-transparent text-ink-soft hover:bg-surface')}>
+            <Link
+              key={item.to}
+              to={item.to}
+              aria-current={active ? 'page' : undefined}
+              className={cn(
+                'flex items-center gap-3 rounded-md border px-3 py-2.5 text-sm font-medium transition-colors',
+                active
+                  ? 'border-accent-line bg-accent-soft text-accent'
+                  : 'border-transparent text-ink-soft hover:bg-surface',
+              )}
+            >
               <Icon name={item.icon} size={18} />
               {item.label}
-              {item.to === routes.contacts && uncompletedTodos > 0 ? <span className="ml-auto size-1.5 rounded-full bg-accent" aria-label="有未完成待办" /> : null}
+              {item.to === routes.contacts && uncompletedTodos > 0 ? (
+                <span
+                  className="ml-auto size-1.5 rounded-full bg-accent"
+                  aria-label="有未完成待办"
+                />
+              ) : null}
             </Link>
           )
         })}

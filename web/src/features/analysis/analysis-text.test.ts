@@ -54,9 +54,7 @@ describe('AI 分析输入的文本标准化', () => {
       ),
     ).toBe('今天有点累，晚点再聊')
     // 整条只有系统说明时不再输出正文。
-    expect(
-      normalizeAnalysisText(message({ kind: 'text', text: '本轮不上传媒体文件' })),
-    ).toBe('')
+    expect(normalizeAnalysisText(message({ kind: 'text', text: '本轮不上传媒体文件' }))).toBe('')
     const original = '周末一起去爬山吗？我看到有条新路线，难度不高。'
     expect(normalizeAnalysisText(message({ kind: 'text', text: original }))).toBe(original)
   })
@@ -73,7 +71,13 @@ describe('AI 分析输入的文本标准化', () => {
 
   it('渲染分析文本时保留原始消息 ID、时间与顺序，连续非文本不合并', () => {
     const messages = [
-      message({ id: 'm-1', sender: '我', senderIsSelf: true, timeLabel: '2026-01-01 10:00', text: '早' }),
+      message({
+        id: 'm-1',
+        sender: '我',
+        senderIsSelf: true,
+        timeLabel: '2026-01-01 10:00',
+        text: '早',
+      }),
       message({ id: 'm-2', kind: 'image', text: '[图片] 未导入媒体内容' }),
       message({ id: 'm-3', kind: 'image', text: '[图片] 本轮不上传媒体文件' }),
       message({ id: 'm-4', kind: 'voice', typeName: '语音', text: '[语音]' }),

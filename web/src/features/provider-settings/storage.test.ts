@@ -123,7 +123,11 @@ describe('供应商配置存储（Credential Manager）', () => {
 
   it('只提交已下线模型时保存失败，不会写入配置', async () => {
     await expect(
-      saveProviderConfig({ ...base, model: 'deepseek-chat', models: ['deepseek-chat', 'deepseek-reasoner'] }),
+      saveProviderConfig({
+        ...base,
+        model: 'deepseek-chat',
+        models: ['deepseek-chat', 'deepseek-reasoner'],
+      }),
     ).rejects.toThrow('所选模型已下线，请选择当前受支持的模型')
 
     expect(mockSecrets.has('Relation/provider/deepseek')).toBe(false)

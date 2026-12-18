@@ -87,12 +87,7 @@ export type MessageType =
   | 'other'
 
 export type TimeConfidence =
-  | 'exact_ms'
-  | 'exact_s'
-  | 'exact_minute'
-  | 'exact_day'
-  | 'inferred'
-  | 'missing'
+  'exact_ms' | 'exact_s' | 'exact_minute' | 'exact_day' | 'inferred' | 'missing'
 
 export type DedupStatus = 'unique' | 'suspected' | 'confirmed' | 'restored'
 

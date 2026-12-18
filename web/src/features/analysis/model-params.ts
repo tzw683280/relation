@@ -250,10 +250,7 @@ export function thinkingSupportFor(providerId: ProviderId, model: string): Think
 }
 
 /** GLM-4.7-Flash 按官方示例显式开启思考；其它模型未确认时保持不发送。 */
-export function thinkingParamFor(
-  providerId: ProviderId,
-  model: string,
-): ThinkingParam | null {
+export function thinkingParamFor(providerId: ProviderId, model: string): ThinkingParam | null {
   return thinkingSupportFor(providerId, model) === 'switch' ? { type: 'enabled' } : null
 }
 
@@ -270,11 +267,7 @@ export function applyThinkingPolicy<
     enable_thinking?: boolean
     thinking_budget?: number
   },
->(
-  body: T,
-  providerId: ProviderId,
-  level: ThinkingLevel = DEFAULT_THINKING_LEVEL,
-): T {
+>(body: T, providerId: ProviderId, level: ThinkingLevel = DEFAULT_THINKING_LEVEL): T {
   const next: T = { ...body }
   delete next.thinking
   delete next.enable_thinking
@@ -303,9 +296,7 @@ export function thinkingBudgetFor(
   model: string,
   level: ThinkingLevel = DEFAULT_THINKING_LEVEL,
 ): number | null {
-  return thinkingSupportFor(providerId, model) === 'budget'
-    ? THINKING_TOKENS_BY_LEVEL[level]
-    : null
+  return thinkingSupportFor(providerId, model) === 'budget' ? THINKING_TOKENS_BY_LEVEL[level] : null
 }
 
 /** 思考模型的最低输出预算；非思考模型返回 0。 */
@@ -349,10 +340,7 @@ export function outputBudgetFor(
   let budget = Math.min(Math.max(desiredTokens, 512) + reserve, capacity.maxOutputTokens)
   if (inputTokens > 0) {
     // 输入与输出共享上下文：输出不能把总长度顶出模型上限。
-    const available = Math.max(
-      capacity.contextTokens - inputTokens - INPUT_SAFETY_TOKENS,
-      512,
-    )
+    const available = Math.max(capacity.contextTokens - inputTokens - INPUT_SAFETY_TOKENS, 512)
     budget = Math.min(budget, available)
   }
   return Math.max(budget, 512)
@@ -361,11 +349,7 @@ export function outputBudgetFor(
 /** 在统一请求封装里注入思考强度；未确认支持的模型保持不发送。 */
 export function applyReasoningPolicy<
   T extends { model: string; reasoning_effort?: ReasoningEffort },
->(
-  body: T,
-  providerId: ProviderId,
-  level: ThinkingLevel = DEFAULT_THINKING_LEVEL,
-): T {
+>(body: T, providerId: ProviderId, level: ThinkingLevel = DEFAULT_THINKING_LEVEL): T {
   const effort = reasoningEffortFor(providerId, body.model, level)
   const next: T = { ...body }
   if (effort) {

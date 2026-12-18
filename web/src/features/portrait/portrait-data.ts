@@ -16,21 +16,21 @@ export interface PortraitNode {
 export type Position = [number, number, number]
 
 export const nebulaStyles: Record<string, { tone: string; angle: number; seed: number }> = {
-  communication: { tone: '#a485ac', angle: -.32, seed: 39 },
-  personality: { tone: '#a79bbf', angle: .34, seed: 141 },
-  needs: { tone: '#c191a7', angle: -.22, seed: 208 },
-  interaction: { tone: '#938cae', angle: .24, seed: 320 },
-  conflicts: { tone: '#b98293', angle: -.33, seed: 470 },
-  stages: { tone: '#a7799b', angle: .36, seed: 517 },
+  communication: { tone: '#a485ac', angle: -0.32, seed: 39 },
+  personality: { tone: '#a79bbf', angle: 0.34, seed: 141 },
+  needs: { tone: '#c191a7', angle: -0.22, seed: 208 },
+  interaction: { tone: '#938cae', angle: 0.24, seed: 320 },
+  conflicts: { tone: '#b98293', angle: -0.33, seed: 470 },
+  stages: { tone: '#a7799b', angle: 0.36, seed: 517 },
 }
 
 const constellation: Record<string, Position> = {
-  communication: [-2.6, 1.22, .45],
-  personality: [-.94, 2.02, -.72],
-  needs: [1.45, 1.66, .36],
-  interaction: [3.23, .66, -.7],
-  conflicts: [2.63, -1.17, .64],
-  stages: [-2.1, -1.38, -.86],
+  communication: [-2.6, 1.22, 0.45],
+  personality: [-0.94, 2.02, -0.72],
+  needs: [1.45, 1.66, 0.36],
+  interaction: [3.23, 0.66, -0.7],
+  conflicts: [2.63, -1.17, 0.64],
+  stages: [-2.1, -1.38, -0.86],
 }
 
 export function layoutPortrait(nodes: PortraitNode[]): Record<string, Position> {
@@ -39,17 +39,24 @@ export function layoutPortrait(nodes: PortraitNode[]): Record<string, Position> 
   roots.forEach((node, index) => {
     const orbit = (index / roots.length) * Math.PI * 2 + Math.PI / 7
     const placed = roots.length >= 4 ? constellation[node.id] : undefined
-    const [x, y, z] = placed ?? [Math.cos(orbit) * 2.65, Math.sin(orbit) * 1.6, (index % 2 ? -.75 : .15)]
+    const [x, y, z] = placed ?? [
+      Math.cos(orbit) * 2.65,
+      Math.sin(orbit) * 1.6,
+      index % 2 ? -0.75 : 0.15,
+    ]
     const angle = Math.atan2(y, x)
     positions[node.id] = [x, y, z]
     const children = nodes.filter((child) => child.parent === node.id)
     children.forEach((child, childIndex) => {
       const row = Math.floor(childIndex / 5)
       const laneLength = Math.min(5, children.length - row * 5)
-      const offset = (childIndex % 5 - (laneLength - 1) / 2) * .52
-      const distance = 0.94 + row * .43
-      positions[child.id] = [x + Math.cos(angle) * distance - Math.sin(angle) * offset,
-        y + Math.sin(angle) * distance + Math.cos(angle) * offset, z + (childIndex % 2 ? -.42 : .33)]
+      const offset = ((childIndex % 5) - (laneLength - 1) / 2) * 0.52
+      const distance = 0.94 + row * 0.43
+      positions[child.id] = [
+        x + Math.cos(angle) * distance - Math.sin(angle) * offset,
+        y + Math.sin(angle) * distance + Math.cos(angle) * offset,
+        z + (childIndex % 2 ? -0.42 : 0.33),
+      ]
     })
   })
   return positions
@@ -65,8 +72,9 @@ const dimensions = [
 ] as const
 
 function evidenceOf(claim: ReportClaim): string[] {
-  return (Array.isArray(claim.evidence) ? claim.evidence : [])
-    .flatMap((item) => typeof item?.messageId === 'string' && item.messageId ? [item.messageId] : [])
+  return (Array.isArray(claim.evidence) ? claim.evidence : []).flatMap((item) =>
+    typeof item?.messageId === 'string' && item.messageId ? [item.messageId] : [],
+  )
 }
 
 /** Uses the most recent structured report for this contact, including historic section names. */
@@ -82,36 +90,65 @@ export function buildPortrait(reports: CloudReport[]): {
   for (const report of [...reports].sort((a, b) => b.createdAt.localeCompare(a.createdAt))) {
     if (report.status !== 'completed') continue
     const content = report.content
-    if (typeof content !== 'object' || !content || !('sections' in content) || !Array.isArray(content.sections)) continue
+    if (
+      typeof content !== 'object' ||
+      !content ||
+      !('sections' in content) ||
+      !Array.isArray(content.sections)
+    )
+      continue
     const sections = content.sections as Array<{ key: string; claims?: ReportClaim[] } | null>
     const first = latest === null
     if (first) {
       latest = report
-      summary = 'overview' in content && typeof content.overview === 'string' ? content.overview : ''
+      summary =
+        'overview' in content && typeof content.overview === 'string' ? content.overview : ''
     }
     const nodes = dimensions.flatMap(([id, title, keys]): PortraitNode[] => {
       if (occupied.has(id)) return []
-      const claims = sections.flatMap((section) => section && (keys as readonly string[]).includes(section.key) && Array.isArray(section.claims)
-        ? section.claims.filter((claim) =>
-            typeof claim?.conclusion === 'string' && Boolean(claim.conclusion.trim()) &&
-            (claim.judgement === 'inference' || (claim.judgement === 'fact' && evidenceOf(claim).length > 0)),
-          ).map((claim) => ({ claim, key: section.key }))
-        : [])
+      const claims = sections.flatMap((section) =>
+        section &&
+        (keys as readonly string[]).includes(section.key) &&
+        Array.isArray(section.claims)
+          ? section.claims
+              .filter(
+                (claim) =>
+                  typeof claim?.conclusion === 'string' &&
+                  Boolean(claim.conclusion.trim()) &&
+                  (claim.judgement === 'inference' ||
+                    (claim.judgement === 'fact' && evidenceOf(claim).length > 0)),
+              )
+              .map((claim) => ({ claim, key: section.key }))
+          : [],
+      )
       const first = claims[0]?.claim
       if (!first) return []
       occupied.add(id)
       return [
-        { id, title, observation: first.conclusion, explanation: first.note, reportId: report.id,
-          evidence: [...new Set(claims.flatMap(({ claim }) => evidenceOf(claim)))] },
+        {
+          id,
+          title,
+          observation: first.conclusion,
+          explanation: first.note,
+          reportId: report.id,
+          evidence: [...new Set(claims.flatMap(({ claim }) => evidenceOf(claim)))],
+        },
         ...claims.map(({ claim, key }, index) => ({
-          id: `${id}-${index}`, parent: id, title: cloudSectionTitles[key] ?? title, reportId: report.id,
-          observation: claim.conclusion, explanation: claim.note, evidence: [...new Set(evidenceOf(claim))],
+          id: `${id}-${index}`,
+          parent: id,
+          title: cloudSectionTitles[key] ?? title,
+          reportId: report.id,
+          observation: claim.conclusion,
+          explanation: claim.note,
+          evidence: [...new Set(evidenceOf(claim))],
         })),
       ]
     })
     result.push(...nodes)
-    const scope = 'scope' in content && content.scope && typeof content.scope === 'object' ? content.scope : {}
-    const incremental = 'historicalAnalyzedMessages' in scope && Number(scope.historicalAnalyzedMessages) > 0
+    const scope =
+      'scope' in content && content.scope && typeof content.scope === 'object' ? content.scope : {}
+    const incremental =
+      'historicalAnalyzedMessages' in scope && Number(scope.historicalAnalyzedMessages) > 0
     // A full report defines the baseline. Earlier reports cannot overwrite current dimensions.
     if (!incremental || occupied.size === dimensions.length) break
   }

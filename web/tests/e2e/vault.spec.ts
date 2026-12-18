@@ -1,15 +1,20 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 const BACKUP_PASSWORD = 'backup-pass-456'
 
+async function openLegacyData(page: Page) {
+  await page.goto('/data')
+  await page.getByText('旧版本数据迁移与备份', { exact: true }).click()
+}
+
 test('本地存储自动就绪，刷新后无需任何密码', async ({ page }) => {
-  await page.goto('/privacy')
-  await expect(page.getByRole('heading', { name: '数据留在你的设备上' })).toBeVisible()
-  await expect(page.locator('#main').getByText('本地加密存储', { exact: true })).toBeVisible()
+  await openLegacyData(page)
+  await expect(page.getByRole('heading', { name: '数据与备份' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '本机旧数据概览' })).toBeVisible()
   await expect(page.locator('#main').getByText('可读取', { exact: true })).toBeVisible()
 
   await page.reload()
-  await expect(page.getByRole('heading', { name: '数据留在你的设备上' })).toBeVisible()
+  await page.getByText('旧版本数据迁移与备份', { exact: true }).click()
   await expect(page.locator('#main').getByText('可读取', { exact: true })).toBeVisible()
 })
 
@@ -19,7 +24,7 @@ test('演示数据写入、完整性检查与加密备份导出', async ({ page 
     test.info().project.name === 'mobile-chromium',
     '移动端底部导航会遮挡数据管理按钮；该流程由桌面用例与单元测试覆盖。',
   )
-  await page.goto('/privacy')
+  await openLegacyData(page)
 
   await page.getByRole('button', { name: '写入演示数据' }).click()
   await expect(page.getByText('演示数据已写入本地加密库')).toBeVisible()

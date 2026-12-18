@@ -50,7 +50,9 @@ describe('本地数据库结构', () => {
     })
     await legacy.open()
     await legacy.table('personas').put({ id: 'p1', contactId: 'c1', mode: 'style', updatedAt: 1 })
-    await legacy.table('advisorSessions').put({ id: 's1', contactId: 'c1', status: 'active', updatedAt: 1 })
+    await legacy
+      .table('advisorSessions')
+      .put({ id: 's1', contactId: 'c1', status: 'active', updatedAt: 1 })
     await legacy.table('advisorMessages').put({ id: 'm1', sessionId: 's1', contactId: 'c1' })
     await legacy.table('simulationSessions').put({ id: 'sim1', personaId: 'p1' })
     legacy.close()

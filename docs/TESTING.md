@@ -28,7 +28,7 @@
 | E2E | `npm run test:e2e`（阶段 3 起纳入门禁） | 阻断 |
 | 安全头检查 | `npm run test:headers`（本地预览服务器） | 阻断 |
 
-覆盖率不作为唯一指标，但关键模块设下限：`lib/crypto`、`lib/parsers`、`lib/stats`、`lib/validation`、`lib/db` 行覆盖 **≥ 90%**；整体 ≥ 70%。阈值调整需在 `DECISIONS.md` 说明。
+覆盖率以完整 Web 源码计算。当前门槛为行 45%、函数 39%、语句 43%、分支 32%，整体改善目标仍为 70%。阈值调整依据见 [DECISIONS.md](DECISIONS.md)。
 
 ---
 

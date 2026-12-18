@@ -16,7 +16,13 @@ describe('已下线模型清单', () => {
   })
 
   it('Kimi 的 moonshot-v1 系列与 kimi-latest 被识别为已下线', () => {
-    for (const id of ['moonshot-v1-8k', 'moonshot-v1-32k', 'moonshot-v1-128k', 'moonshot-v1-auto', 'kimi-latest']) {
+    for (const id of [
+      'moonshot-v1-8k',
+      'moonshot-v1-32k',
+      'moonshot-v1-128k',
+      'moonshot-v1-auto',
+      'kimi-latest',
+    ]) {
       expect(isDeprecatedModel('kimi', id)).toBe(true)
     }
     expect(isDeprecatedModel('kimi', 'kimi-k3')).toBe(false)

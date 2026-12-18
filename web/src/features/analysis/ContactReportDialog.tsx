@@ -7,10 +7,19 @@ import { fetchMemoryContext } from '@/features/memory/api'
 import { autoUpdateMemories } from '@/features/memory/extract'
 import type { CloudContactOverview } from '@/features/import/cloud'
 import type { CloudReportContent } from '@/features/analysis/cloud-analysis'
-import { loadSavedReport, MIN_ANALYSIS_MESSAGES, type EngineResult } from '@/features/analysis/engine'
 import {
-  createSession, getContactCoverage, getSession, listSessions,
-  type AnalysisSession, type ContactAnalysisRange, type ContactCoverage,
+  loadSavedReport,
+  MIN_ANALYSIS_MESSAGES,
+  type EngineResult,
+} from '@/features/analysis/engine'
+import {
+  createSession,
+  getContactCoverage,
+  getSession,
+  listSessions,
+  type AnalysisSession,
+  type ContactAnalysisRange,
+  type ContactCoverage,
 } from '@/features/analysis/sessions'
 import { CloudReportView } from '@/features/analysis/CloudReportView'
 import {
@@ -88,21 +97,41 @@ export function ContactReportDialog({
   const [reportOpen, setReportOpen] = useState(false)
   const launching = useRef(false)
 
-  const range = useMemo<ContactAnalysisRange>(() => ({
-    conversationId: initialRange?.conversationId,
-    start: start && start === localInput(initialRange?.start) ? initialRange?.start
-      : start ? new Date(start).toISOString() : undefined,
-    end: end && end === localInput(initialRange?.end) ? initialRange?.end
-      : end ? new Date(end).toISOString() : undefined,
-  }), [start, end, initialRange?.conversationId, initialRange?.start, initialRange?.end])
+  const range = useMemo<ContactAnalysisRange>(
+    () => ({
+      conversationId: initialRange?.conversationId,
+      start:
+        start && start === localInput(initialRange?.start)
+          ? initialRange?.start
+          : start
+            ? new Date(start).toISOString()
+            : undefined,
+      end:
+        end && end === localInput(initialRange?.end)
+          ? initialRange?.end
+          : end
+            ? new Date(end).toISOString()
+            : undefined,
+    }),
+    [start, end, initialRange?.conversationId, initialRange?.start, initialRange?.end],
+  )
 
   const token = open ? safeToken() : ''
   // 图片分析是可选的独立增强；默认纯文本，不读取图片、不调用视觉模型。
   const media = useAnalysisMedia({ token, contactId: contact?.id ?? null })
 
-  const profile = useMemo(() => analysisProfile([selection?.providerId, selection?.model,
-    thinkingLevel, normalizeFocusInput(focus), media.mode, media.mode === 'media' ? media.visionModelKey : null]),
-    [selection, thinkingLevel, focus, media.mode, media.visionModelKey])
+  const profile = useMemo(
+    () =>
+      analysisProfile([
+        selection?.providerId,
+        selection?.model,
+        thinkingLevel,
+        normalizeFocusInput(focus),
+        media.mode,
+        media.mode === 'media' ? media.visionModelKey : null,
+      ]),
+    [selection, thinkingLevel, focus, media.mode, media.visionModelKey],
+  )
 
   // 分析对象身份：头像只取该联系人自身地址，不做同名或跨平台匹配。
   const contactIdentity: ContactIdentity | null = contact
@@ -117,7 +146,11 @@ export function ContactReportDialog({
   const reportFocus = session?.focus ?? focus
 
   const handleCompleted = useCallback(
-    (result: EngineResult, provider: ResolvedAnalysisProvider | undefined, action: RunnerAction) => {
+    (
+      result: EngineResult,
+      provider: ResolvedAnalysisProvider | undefined,
+      action: RunnerAction,
+    ) => {
       onCompleted?.()
       // 用户已经关闭界面时不再强制弹出报告窗口；分析结果已在服务端保存。
       if (open) {
@@ -127,9 +160,19 @@ export function ContactReportDialog({
         toast.show({ title: '关系报告已生成并保存，可重新打开查看', tone: 'success' })
       }
       // 分析完成后增量更新长期记忆：失败不影响报告与界面。
-      if (token && contact) void profile.then((key) => getContactCoverage(token, contact.id, { ...range, profile: key })).then(setCoverage).catch(() => undefined)
-      if (token && contact && provider && result.reportId && action !== 'save' &&
-          result.analyzedMessageIds?.length) {
+      if (token && contact)
+        void profile
+          .then((key) => getContactCoverage(token, contact.id, { ...range, profile: key }))
+          .then(setCoverage)
+          .catch(() => undefined)
+      if (
+        token &&
+        contact &&
+        provider &&
+        result.reportId &&
+        action !== 'save' &&
+        result.analyzedMessageIds?.length
+      ) {
         void autoUpdateMemories({
           token,
           provider,
@@ -150,13 +193,18 @@ export function ContactReportDialog({
   const runner = useSessionRunner({
     token,
     thinkingLevel,
-    mediaMode: media.mode, visionKey: media.visionModelKey,
+    mediaMode: media.mode,
+    visionKey: media.visionModelKey,
     onSession: (next) => setSession(next),
     onCompleted: handleCompleted,
     resolveMemoryContext: async (current) => {
       if (!token || !current.contactId) return null
       try {
-        const memory = await fetchMemoryContext(token, { kind: 'analysis', contactId: current.contactId, maxChars: 1400 })
+        const memory = await fetchMemoryContext(token, {
+          kind: 'analysis',
+          contactId: current.contactId,
+          maxChars: 1400,
+        })
         return memory?.text || null
       } catch {
         return null
@@ -175,12 +223,19 @@ export function ContactReportDialog({
       void listSessions(requireToken(), { contactId: contact.id, limit: 50 })
         .then((items) => {
           if (!active) return
-          const scoped = items.filter((item) => (item.conversationId ?? null) === (range.conversationId ?? null))
+          const scoped = items.filter(
+            (item) => (item.conversationId ?? null) === (range.conversationId ?? null),
+          )
           setSession(scoped.find((item) => item.status !== 'completed') ?? scoped[0] ?? null)
         })
-        .catch((cause: unknown) => { if (active) setLoadError(cause instanceof Error ? cause.message : '读取分析进度失败') })
+        .catch((cause: unknown) => {
+          if (active) setLoadError(cause instanceof Error ? cause.message : '读取分析进度失败')
+        })
     }, 0)
-    return () => { active = false; window.clearTimeout(timer) }
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
   }, [open, contact, range.conversationId])
 
   useEffect(() => {
@@ -189,29 +244,58 @@ export function ContactReportDialog({
     const timer = window.setTimeout(() => {
       setCoverage(null)
       setLoadError(null)
-      void profile.then((key) => {
-        if (active) setProfileKey(key)
-        return getContactCoverage(requireToken(), contact.id, { ...range, profile: key })
-      })
-        .then((result) => { if (active) setCoverage(result) })
-        .catch((cause: unknown) => { if (active) setLoadError(cause instanceof Error ? cause.message : '无法识别待分析消息') })
+      void profile
+        .then((key) => {
+          if (active) setProfileKey(key)
+          return getContactCoverage(requireToken(), contact.id, { ...range, profile: key })
+        })
+        .then((result) => {
+          if (active) setCoverage(result)
+        })
+        .catch((cause: unknown) => {
+          if (active) setLoadError(cause instanceof Error ? cause.message : '无法识别待分析消息')
+        })
     }, 0)
-    return () => { active = false; window.clearTimeout(timer) }
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
   }, [open, contact, range, profile])
 
   const busy = runner.running || starting
   const unfinished = session && session.status !== 'completed' ? session : null
   const matchingReport = session?.analysisProfile === profileKey
-  const latestCoveredId = coverage?.pending === 0 ? [...coverage.cursors]
-    .filter((cursor) => cursor.sessionId)
-    .sort((a,b) => (b.lastSuccessfulAnalysisAt ?? '').localeCompare(a.lastSuccessfulAnalysisAt ?? ''))[0]?.sessionId : null
+  const latestCoveredId =
+    coverage?.pending === 0
+      ? [...coverage.cursors]
+          .filter((cursor) => cursor.sessionId)
+          .sort((a, b) =>
+            (b.lastSuccessfulAnalysisAt ?? '').localeCompare(a.lastSuccessfulAnalysisAt ?? ''),
+          )[0]?.sessionId
+      : null
   useEffect(() => {
-    if (!open || !token || !contact || !latestCoveredId || busy || unfinished || session?.id === latestCoveredId) return
+    if (
+      !open ||
+      !token ||
+      !contact ||
+      !latestCoveredId ||
+      busy ||
+      unfinished ||
+      session?.id === latestCoveredId
+    )
+      return
     let active = true
-    void getSession(token, latestCoveredId).then((item) => {
-      if (active && item.contactId === contact.id && item.analysisProfile === profileKey) setSession(item)
-    }).catch(() => { if (active) setLoadError('读取已完成任务失败，请从历史报告查看。') })
-    return () => { active = false }
+    void getSession(token, latestCoveredId)
+      .then((item) => {
+        if (active && item.contactId === contact.id && item.analysisProfile === profileKey)
+          setSession(item)
+      })
+      .catch(() => {
+        if (active) setLoadError('读取已完成任务失败，请从历史报告查看。')
+      })
+    return () => {
+      active = false
+    }
   }, [open, token, contact, latestCoveredId, busy, unfinished, session?.id, profileKey])
   const minimum = coverage?.historicalAnalyzed ? 1 : MIN_ANALYSIS_MESSAGES
 
@@ -222,13 +306,17 @@ export function ContactReportDialog({
     setLoadError(null)
     try {
       if (navigator.locks) {
-        await navigator.locks.request(`relation-analysis:${contact.id}`, { ifAvailable: true }, async (lock) => {
-          if (!lock) {
-            toast.show({ title: '该联系人已有分析任务运行中', tone: 'warn' })
-            return
-          }
-          await task()
-        })
+        await navigator.locks.request(
+          `relation-analysis:${contact.id}`,
+          { ifAvailable: true },
+          async (lock) => {
+            if (!lock) {
+              toast.show({ title: '该联系人已有分析任务运行中', tone: 'warn' })
+              return
+            }
+            await task()
+          },
+        )
       } else {
         await task()
       }
@@ -256,7 +344,8 @@ export function ContactReportDialog({
       setSession(current)
       if (current.status === 'completed') return
       const provider = await providerForTask()
-      if (provider) await runner.run(current, provider, current.status === 'saving' ? 'save' : action)
+      if (provider)
+        await runner.run(current, provider, current.status === 'saving' ? 'save' : action)
     })
   }
 
@@ -265,10 +354,14 @@ export function ContactReportDialog({
     if (mode === 'incremental' && coverage?.pending === 0) return
     await withContactLock(async () => {
       const accessToken = requireToken()
-      const requested = { ...(mode === 'full' ? { conversationId: range.conversationId } : range), profile: await profile }
+      const requested = {
+        ...(mode === 'full' ? { conversationId: range.conversationId } : range),
+        profile: await profile,
+      }
       const current = await getContactCoverage(accessToken, contact.id, requested, mode)
       if (mode === 'incremental') setCoverage(current)
-      const minimum = mode === 'incremental' && current.historicalAnalyzed > 0 ? 1 : MIN_ANALYSIS_MESSAGES
+      const minimum =
+        mode === 'incremental' && current.historicalAnalyzed > 0 ? 1 : MIN_ANALYSIS_MESSAGES
       if (current.pending < minimum) return
       if (current.pending > 50_000) {
         setLoadError('本批超过 50,000 条消息，请缩小选择范围后分批分析。')
@@ -276,10 +369,22 @@ export function ContactReportDialog({
       }
       const provider = await providerForTask()
       if (!provider) return
-      const digest = await sha256Hex(new TextEncoder().encode(JSON.stringify([
-        requested, current.messageIds, normalizeFocusInput(focus), current.revision, provider.config.providerId,
-        provider.model, thinkingLevel, media.mode, media.visionModelKey, 'analysis-v3',
-      ])))
+      const digest = await sha256Hex(
+        new TextEncoder().encode(
+          JSON.stringify([
+            requested,
+            current.messageIds,
+            normalizeFocusInput(focus),
+            current.revision,
+            provider.config.providerId,
+            provider.model,
+            thinkingLevel,
+            media.mode,
+            media.visionModelKey,
+            'analysis-v3',
+          ]),
+        ),
+      )
       const fingerprint = `contact:v2:${contact.id}:${digest}${mode === 'full' ? `:r${Date.now()}` : ''}`
       const result = await createSession(accessToken, {
         source: 'contact',
@@ -297,7 +402,12 @@ export function ContactReportDialog({
         provider: provider.config.providerId,
         model: provider.model,
         focus: normalizeFocusInput(focus),
-        contactInput: { profile: requested.profile, messageIds: current.messageIds, historicalAnalyzed: current.historicalAnalyzed, mode },
+        contactInput: {
+          profile: requested.profile,
+          messageIds: current.messageIds,
+          historicalAnalyzed: current.historicalAnalyzed,
+          mode,
+        },
       })
       setSession(result.item)
       if (result.item.status !== 'completed') await runner.run(result.item, provider, 'auto')
@@ -306,9 +416,12 @@ export function ContactReportDialog({
 
   async function handleContinue() {
     if (!unfinished) return
-    const action: RunnerAction = unfinished.status === 'saving'
-      ? 'save'
-      : unfinished.cursor >= unfinished.messageTotal && unfinished.messageTotal > 0 ? 'report' : 'auto'
+    const action: RunnerAction =
+      unfinished.status === 'saving'
+        ? 'save'
+        : unfinished.cursor >= unfinished.messageTotal && unfinished.messageTotal > 0
+          ? 'report'
+          : 'auto'
     await runWith(unfinished, action)
   }
 
@@ -363,29 +476,74 @@ export function ContactReportDialog({
           </div>
         ) : null}
         <div className="mb-4 grid gap-2 sm:grid-cols-2">
-          <label className="space-y-1 text-xs text-ink-soft">开始时间
-            <Input type="datetime-local" value={start} disabled={busy} onChange={(event) => { setStart(event.target.value); setConsent(false) }} />
-          </label>
-          <label className="space-y-1 text-xs text-ink-soft">结束时间
-            <Input type="datetime-local" value={end} disabled={busy} onChange={(event) => { setEnd(event.target.value); setConsent(false) }} />
-          </label>
-          <Button variant="ghost" size="sm" type="button" disabled={busy || (!start && !end)}
-            className="w-fit" onClick={() => { setStart(''); setEnd(''); setConsent(false) }}>全部时间</Button>
+          <div>
+            <Input
+              label="开始时间"
+              type="datetime-local"
+              value={start}
+              disabled={busy}
+              onChange={(event) => {
+                setStart(event.target.value)
+                setConsent(false)
+              }}
+            />
+          </div>
+          <div>
+            <Input
+              label="结束时间"
+              type="datetime-local"
+              value={end}
+              disabled={busy}
+              onChange={(event) => {
+                setEnd(event.target.value)
+                setConsent(false)
+              }}
+            />
+          </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            type="button"
+            disabled={busy || (!start && !end)}
+            className="w-fit"
+            onClick={() => {
+              setStart('')
+              setEnd('')
+              setConsent(false)
+            }}
+          >
+            全部时间
+          </Button>
         </div>
-        {loadError ? <p role="alert" className="mb-3 text-xs text-danger">{loadError}</p> : null}
+        {loadError ? (
+          <p role="alert" className="mb-3 text-xs text-danger">
+            {loadError}
+          </p>
+        ) : null}
         {coverage === null ? (
-          !loadError ? <p role="status" className="text-xs text-ink-muted">正在本机核对消息覆盖…</p> : null
+          !loadError ? (
+            <p role="status" className="text-xs text-ink-muted">
+              正在本机核对消息覆盖…
+            </p>
+          ) : null
         ) : (
           <div className="flex flex-col gap-4">
             <div className="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4">
-              <Metric label="当前配置已分析" value={coverage.historicalAnalyzed.toLocaleString('zh-CN')} />
+              <Metric
+                label="当前配置已分析"
+                value={coverage.historicalAnalyzed.toLocaleString('zh-CN')}
+              />
               <Metric label="范围内消息" value={coverage.total.toLocaleString('zh-CN')} />
               <Metric label="本次跳过" value={coverage.skipped.toLocaleString('zh-CN')} />
               <Metric label="待分析" value={coverage.pending.toLocaleString('zh-CN')} />
             </div>
-            <p className="text-xs text-ink-muted">仅跳过当前模型、思考档位和分析重点下可核对的成功记录。旧任务缺少配置指纹时会重新计入待处理范围，请确认数量后开始。</p>
+            <p className="text-xs text-ink-muted">
+              仅跳过当前模型、思考档位和分析重点下可核对的成功记录。旧任务缺少配置指纹时会重新计入待处理范围，请确认数量后开始。
+            </p>
             {coverage.pending === 0 ? (
-              <p role="status" className="rounded-md bg-surface-muted p-3 text-sm text-ink-soft">聊天记录没有新增内容，无需重复分析。</p>
+              <p role="status" className="rounded-md bg-surface-muted p-3 text-sm text-ink-soft">
+                聊天记录没有新增内容，无需重复分析。
+              </p>
             ) : null}
 
             <ModelSelect
@@ -461,23 +619,40 @@ export function ContactReportDialog({
             ) : null}
 
             <div className="flex flex-col gap-2">
-                <label className="flex items-start gap-2 text-xs leading-relaxed text-ink-soft">
-                  <input type="checkbox" checked={consent} disabled={busy} className="mt-0.5"
-                    onChange={(event) => setConsent(event.target.checked)} />
-                  我同意将待分析的聊天记录与必要历史背景发送给所选模型。
-                </label>
-                {(!unfinished || (unfinished.analysisProfile && !matchingReport)) && coverage.pending >= minimum ? (
-                  <Button variant="primary" size="md" disabled={busy || !consent || !selection}
-                    onClick={() => void createAndRun('incremental')} className="self-start">
-                    {busy ? '正在分析…' : '生成关系报告'}
-                  </Button>
-                ) : null}
-                <details className="self-start text-xs text-ink-muted">
-                  <summary className="cursor-pointer">其他分析操作</summary>
-                  <p className="mt-1">重新分析会发送该联系人或指定会话的完整历史，旧报告仍保留。</p>
-                  <Button variant="ghost" size="sm" disabled={busy || !consent || !selection}
-                    onClick={() => void createAndRun('full')}>重新分析完整历史</Button>
-                </details>
+              <label className="flex items-start gap-2 text-xs leading-relaxed text-ink-soft">
+                <input
+                  type="checkbox"
+                  checked={consent}
+                  disabled={busy}
+                  className="mt-0.5"
+                  onChange={(event) => setConsent(event.target.checked)}
+                />
+                我同意将待分析的聊天记录与必要历史背景发送给所选模型。
+              </label>
+              {(!unfinished || (unfinished.analysisProfile && !matchingReport)) &&
+              coverage.pending >= minimum ? (
+                <Button
+                  variant="primary"
+                  size="md"
+                  disabled={busy || !consent || !selection}
+                  onClick={() => void createAndRun('incremental')}
+                  className="self-start"
+                >
+                  {busy ? '正在分析…' : '生成关系报告'}
+                </Button>
+              ) : null}
+              <details className="self-start text-xs text-ink-muted">
+                <summary className="cursor-pointer">其他分析操作</summary>
+                <p className="mt-1">重新分析会发送该联系人或指定会话的完整历史，旧报告仍保留。</p>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy || !consent || !selection}
+                  onClick={() => void createAndRun('full')}
+                >
+                  重新分析完整历史
+                </Button>
+              </details>
             </div>
 
             {runner.error ? <FailureNotice error={runner.error} /> : null}
@@ -485,13 +660,33 @@ export function ContactReportDialog({
         )}
       </Dialog>
 
-      <Dialog open={reportOpen} onClose={() => { setReportOpen(false); setEvidenceIds([]) }} title="关系分析报告" size="lg">
+      <Dialog
+        open={reportOpen}
+        onClose={() => {
+          setReportOpen(false)
+          setEvidenceIds([])
+        }}
+        title="关系分析报告"
+        size="lg"
+      >
         {viewing ? (
-          <CloudReportView ownerId={contact?.id} conversationId={session?.conversationId} content={viewing} identity={contactIdentity} focus={reportFocus} onViewEvidence={contact ? setEvidenceIds : undefined} />
+          <CloudReportView
+            ownerId={contact?.id}
+            conversationId={session?.conversationId}
+            content={viewing}
+            identity={contactIdentity}
+            focus={reportFocus}
+            onViewEvidence={contact ? setEvidenceIds : undefined}
+          />
         ) : null}
       </Dialog>
-      <EvidenceDialog open={reportOpen && !!contact && evidenceIds.length > 0} ids={evidenceIds}
-        contact={contact} conversationId={viewing?.scope?.conversationId} onClose={() => setEvidenceIds([])} />
+      <EvidenceDialog
+        open={reportOpen && !!contact && evidenceIds.length > 0}
+        ids={evidenceIds}
+        contact={contact}
+        conversationId={viewing?.scope?.conversationId}
+        onClose={() => setEvidenceIds([])}
+      />
     </>
   )
 }

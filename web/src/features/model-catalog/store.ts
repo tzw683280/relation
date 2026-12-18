@@ -51,7 +51,10 @@ export const useModelCatalog = create<ModelCatalogState>((set, get) => ({
     set((state) => ({
       byProvider: {
         ...state.byProvider,
-        [providerId]: { ...(state.byProvider[providerId] ?? localState(providerId)), status: 'loading' },
+        [providerId]: {
+          ...(state.byProvider[providerId] ?? localState(providerId)),
+          status: 'loading',
+        },
       },
     }))
 

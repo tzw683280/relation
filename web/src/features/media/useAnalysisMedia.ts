@@ -3,7 +3,11 @@ import { useCallback, useEffect, useState } from 'react'
 import { getMediaStats } from './api'
 import type { AnalysisMaterialMode } from './MediaOptions'
 import { buildImageContext, type ImageContextProgress } from './vision'
-import { listVisionModelOptions, resolveVisionProvider, type VisionModelOption } from './vision-model'
+import {
+  listVisionModelOptions,
+  resolveVisionProvider,
+  type VisionModelOption,
+} from './vision-model'
 
 /**
  * 把「分析素材」选择与视觉链路封装给工作台和联系人报告弹窗复用。
@@ -32,15 +36,14 @@ export function useAnalysisMedia(input: { token: string; contactId: string | nul
   }, [])
 
   useEffect(() => {
-    if (!input.token || !input.contactId) {
-      setImageCount(null)
-      return
-    }
     let cancelled = false
-    setNotice(null)
-    getMediaStats(input.token, input.contactId)
-      .then((stats) => {
-        if (!cancelled) setImageCount(stats.images)
+    void Promise.resolve()
+      .then(async () => {
+        if (cancelled) return
+        setNotice(null)
+        const stats =
+          input.token && input.contactId ? await getMediaStats(input.token, input.contactId) : null
+        if (!cancelled) setImageCount(stats?.images ?? null)
       })
       .catch(() => {
         if (!cancelled) setImageCount(null)
@@ -51,7 +54,11 @@ export function useAnalysisMedia(input: { token: string; contactId: string | nul
   }, [input.token, input.contactId])
 
   const resolveImageContext = useCallback(
-    async (session: { id?: string; contactId?: string | null; contactInput?: { messageIds: readonly string[] } }): Promise<string | null> => {
+    async (session: {
+      id?: string
+      contactId?: string | null
+      contactInput?: { messageIds: readonly string[] }
+    }): Promise<string | null> => {
       if (mode !== 'media') return null
       const contactId = session.contactId ?? input.contactId
       if (!input.token || !contactId) {

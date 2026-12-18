@@ -105,7 +105,10 @@ export function primaryNavForPath(path: string): string {
   return path
 }
 
-export function contactAnalysisLink(contactId: string, scope: { conversationId?: string | null; start?: string; end?: string }) {
+export function contactAnalysisLink(
+  contactId: string,
+  scope: { conversationId?: string | null; start?: string; end?: string },
+) {
   const params = new URLSearchParams({ analyze: '1' })
   if (scope.conversationId) params.set('conversation', scope.conversationId)
   if (scope.start) params.set('start', scope.start)

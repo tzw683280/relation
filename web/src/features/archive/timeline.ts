@@ -22,12 +22,7 @@ import {
  */
 
 export type TimelineEventType =
-  | 'development'
-  | 'interaction'
-  | 'emotion'
-  | 'need'
-  | 'conflict'
-  | 'turning'
+  'development' | 'interaction' | 'emotion' | 'need' | 'conflict' | 'turning'
 
 export type TimelineImpact = 'positive' | 'negative' | 'neutral'
 export type TimelineSource = 'rule' | 'stage' | 'baseline'
@@ -170,7 +165,9 @@ function evidenceOf(messages: AnalysisSourceMessage[], limit = 5): SignalEvidenc
   return result
 }
 
-function makeEvent(input: Omit<TimelineEvent, 'evidenceIds' | 'id'> & { id?: string }): TimelineEvent {
+function makeEvent(
+  input: Omit<TimelineEvent, 'evidenceIds' | 'id'> & { id?: string },
+): TimelineEvent {
   return {
     ...input,
     id: input.id ?? `${input.source}-${input.type}-${input.at ?? 'na'}-${input.title}`,
@@ -179,7 +176,10 @@ function makeEvent(input: Omit<TimelineEvent, 'evidenceIds' | 'id'> & { id?: str
 }
 
 /** 阶段报告事件：沿用模型已保存的类型/影响/证据，缺失字段按文本推断。 */
-function stageEvents(stages: ArchiveStageRecord[], messages: AnalysisSourceMessage[]): TimelineEvent[] {
+function stageEvents(
+  stages: ArchiveStageRecord[],
+  messages: AnalysisSourceMessage[],
+): TimelineEvent[] {
   const byId = new Map(messages.map((message) => [message.id, message]))
   const result: TimelineEvent[] = []
   for (const stage of stages) {
@@ -372,7 +372,8 @@ function ruleEvents(messages: AnalysisSourceMessage[]): TimelineEvent[] {
       )
     }
 
-    if (needsCount < 3 && week.needs.length >= 3) {      needsCount += 1
+    if (needsCount < 3 && week.needs.length >= 3) {
+      needsCount += 1
       result.push(
         makeEvent({
           type: 'need',
@@ -393,8 +394,7 @@ function ruleEvents(messages: AnalysisSourceMessage[]): TimelineEvent[] {
 
     if (conflictCount < 3 && week.conflict.length >= 3) {
       conflictCount += 1
-      const repairNearby =
-        week.repair.length > 0 || (weeks[index + 1]?.repair.length ?? 0) > 0
+      const repairNearby = week.repair.length > 0 || (weeks[index + 1]?.repair.length ?? 0) > 0
       result.push(
         makeEvent({
           type: 'conflict',
@@ -470,9 +470,7 @@ export function buildTimeline(args: {
   const text = args.messages.filter(isTextMessage)
   const fromStage = stageEvents(args.stages, args.messages)
   const fromRules = ruleEvents(text).filter((rule) => {
-    return !fromStage.some(
-      (stage) => stage.type === rule.type && isNear(stage.at, rule.at),
-    )
+    return !fromStage.some((stage) => stage.type === rule.type && isNear(stage.at, rule.at))
   })
   const fromBaseline = baselineEvents(args.baseline)
 

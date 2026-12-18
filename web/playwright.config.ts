@@ -21,6 +21,7 @@ export default defineConfig({
   ],
   webServer: {
     command: 'npm run dev -- --port 5173',
+    env: { VITE_DEMO_MODE: 'true' },
     url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

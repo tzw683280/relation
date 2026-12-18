@@ -162,7 +162,9 @@ export function DimensionRadar({
             >
               {complete ? (
                 <polygon
-                  points={points.map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ')}
+                  points={points
+                    .map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`)
+                    .join(' ')}
                   fill={color}
                   fillOpacity={0.14}
                   stroke={color}

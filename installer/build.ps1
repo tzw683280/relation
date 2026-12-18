@@ -8,15 +8,25 @@
 #   * .dotnet\dotnet.exe（或 PATH 中的 dotnet）可发布 net10.0-windows；
 #   * runtime\node、runtime\python、local-engine 已准备好；
 #   * .tools\InnoSetup\ISCC.exe 存在。
+# 签名发行（可选）：设置 RELATION_SIGN_CERT_SHA1 为 CurrentUser\My 中的公开代码签名证书指纹；
+# 并设置 RELATION_REQUIRE_SIGNATURE=1，构建会拒绝未签名安装包。私钥/密码不进入仓库或脚本参数。
 
 [CmdletBinding()]
 param(
-    [switch]$SkipPublish
+    [switch]$SkipPublish,
+    [string]$OutputDirectory
 )
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
+$releaseVersion = & (Join-Path $PSScriptRoot 'Test-ReleaseVersion.ps1')
+if (-not $OutputDirectory) { $OutputDirectory = Join-Path $root 'dist' }
+if (-not [System.IO.Path]::IsPathRooted($OutputDirectory)) {
+    $OutputDirectory = Join-Path $root $OutputDirectory
+}
+$OutputDirectory = [System.IO.Path]::GetFullPath($OutputDirectory)
+New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 
 function Invoke-Robocopy {
     param([string]$Source, [string]$Destination, [string[]]$ExcludeDirs, [string[]]$ExcludeFiles)
@@ -65,8 +75,31 @@ if (-not (Test-Path $dotnet)) { $dotnet = 'dotnet' }
 $iscc = Join-Path $root '.tools\InnoSetup\ISCC.exe'
 Assert-File -Path $iscc -Description 'Inno Setup 编译器（.tools\InnoSetup\ISCC.exe）'
 
+$signingThumbprint = $env:RELATION_SIGN_CERT_SHA1
+if ($null -eq $signingThumbprint) { $signingThumbprint = '' }
+$signingThumbprint = $signingThumbprint.Replace(' ', '').Trim().ToUpperInvariant()
+$requireSignature = $env:RELATION_REQUIRE_SIGNATURE -eq '1'
+if ($requireSignature -and -not $signingThumbprint) {
+    throw 'RELATION_REQUIRE_SIGNATURE=1，但未设置 RELATION_SIGN_CERT_SHA1；拒绝生成未签名发行包。'
+}
+if ($signingThumbprint) {
+    if ($signingThumbprint -notmatch '^[0-9A-F]{40}$') {
+        throw 'RELATION_SIGN_CERT_SHA1 必须是 40 位十六进制 SHA-1 证书指纹。'
+    }
+    $signingCertificate = Get-ChildItem -Path 'Cert:\CurrentUser\My' -ErrorAction SilentlyContinue |
+        Where-Object { $_.Thumbprint -eq $signingThumbprint -and $_.HasPrivateKey } |
+        Select-Object -First 1
+    if (-not $signingCertificate) {
+        throw '当前用户证书存储区 Cert:\CurrentUser\My 中找不到对应且可用私钥的代码签名证书。'
+    }
+    if (-not (Get-Command signtool.exe -ErrorAction SilentlyContinue)) {
+        throw '已配置签名证书，但 PATH 中找不到 signtool.exe。请安装 Windows SDK 或使用已配置的签名环境。'
+    }
+}
+
 $publishDir = Join-Path $root 'launcher\publish'
 $staging = Join-Path $root 'dist\staging'
+$webBuild = Join-Path $root 'dist\installer-web'
 
 if (-not $SkipPublish) {
     Write-Host '发布 Launcher（net10.0-windows，self-contained，单文件）…'
@@ -80,6 +113,10 @@ if (-not $SkipPublish) {
 }
 
 Assert-File -Path (Join-Path $publishDir 'Relation.Launcher.exe') -Description 'Launcher 发布文件'
+$launcherVersion = (Get-Item (Join-Path $publishDir 'Relation.Launcher.exe')).VersionInfo.ProductVersion
+if ($launcherVersion -ne $releaseVersion) {
+    throw "Launcher 产品版本为 $launcherVersion，要求 $releaseVersion"
+}
 Assert-File -Path (Join-Path $root 'launcher\launcher.json') -Description 'Launcher 默认配置'
 Assert-File -Path (Join-Path $root 'runtime\node\node.exe') -Description 'Node 运行时'
 Assert-File -Path (Join-Path $root 'runtime\python\python.exe') -Description 'Python 运行时'
@@ -97,13 +134,13 @@ finally { Pop-Location }
 Write-Host '构建 Web（Vite 生产产物）…'
 Push-Location (Join-Path $root 'web')
 try {
-    & npm run build
+    & npm run build -- --outDir $webBuild --emptyOutDir
     if ($LASTEXITCODE -ne 0) { throw "Web 构建失败（exit=$LASTEXITCODE）" }
 }
 finally { Pop-Location }
 
 Assert-File -Path (Join-Path $root 'api\dist\index.js') -Description 'API 构建产物'
-Assert-File -Path (Join-Path $root 'web\dist\index.html') -Description 'Web 生产产物'
+Assert-File -Path (Join-Path $webBuild 'index.html') -Description 'Web 生产产物'
 
 Write-Host '整理安装暂存目录…'
 if (Test-Path $staging) { Remove-Staging -Path $staging }
@@ -111,6 +148,15 @@ New-Item -ItemType Directory -Path $staging -Force | Out-Null
 
 # 1. Launcher：默认配置不含任何云端地址。
 Copy-Item (Join-Path $publishDir 'Relation.Launcher.exe') (Join-Path $staging 'Relation.Launcher.exe')
+if ($signingThumbprint) {
+    $stagedLauncher = Join-Path $staging 'Relation.Launcher.exe'
+    & signtool.exe sign /sha1 $signingThumbprint /s My /fd SHA256 /tr https://timestamp.digicert.com /td SHA256 $stagedLauncher
+    if ($LASTEXITCODE -ne 0) { throw 'Launcher 签名失败' }
+    $signature = Get-AuthenticodeSignature -LiteralPath $stagedLauncher
+    if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate -or $signature.SignerCertificate.Thumbprint -ne $signingThumbprint) {
+        throw 'Launcher 签名、时间戳或发布者校验失败'
+    }
+}
 Copy-Item (Join-Path $root 'launcher\launcher.json') (Join-Path $staging 'launcher.json')
 
 # 2. 本机 API（Hono + PGlite）与生产前端。
@@ -120,7 +166,7 @@ Copy-Item (Join-Path $root 'api\package.json') (Join-Path $staging 'api\package.
 Invoke-Robocopy -Source (Join-Path $root 'api\node_modules') -Destination (Join-Path $staging 'api\node_modules') `
     -ExcludeDirs @('.cache', '.bin') `
     -ExcludeFiles @('*.map')
-Invoke-Robocopy -Source (Join-Path $root 'web\dist') -Destination (Join-Path $staging 'web')
+Invoke-Robocopy -Source $webBuild -Destination (Join-Path $staging 'web')
 
 # 3. 运行时。
 foreach ($name in @('node', 'python')) {
@@ -258,11 +304,39 @@ $manifestLines | Set-Content -Path $manifestPath -Encoding ASCII
 
 # 7. 编译安装包。
 Write-Host '编译 Inno Setup 安装包…'
-& $iscc '/Qp' (Join-Path $root 'installer\Relation.iss')
+$isccArguments = @('/Qp', "/O$OutputDirectory")
+if ($signingThumbprint) {
+    # Inno Setup 在编译期签 Setup 与 Uninstaller，避免仅在编译后签 Setup 导致临时自复制未签名。
+    $signToolCommand = "signtool.exe sign /sha1 $signingThumbprint /s My /fd SHA256 /tr https://timestamp.digicert.com /td SHA256 `$f"
+    $isccArguments += @('/DRelationSignToolName=RelationSignTool', "--signtool=RelationSignTool=$signToolCommand")
+}
+$isccArguments += (Join-Path $root 'installer\Relation.iss')
+& $iscc @isccArguments
 if ($LASTEXITCODE -ne 0) { throw "ISCC 编译失败（exit=$LASTEXITCODE）" }
 
-$setupPath = Join-Path $root 'dist\Relation-Setup-x64.exe'
+$setupPath = Join-Path $OutputDirectory 'Relation-Setup-x64.exe'
 Assert-File -Path $setupPath -Description '安装包产物'
+if ((Get-Item -LiteralPath $setupPath).VersionInfo.ProductVersion.Trim() -ne $releaseVersion) {
+    throw "安装器产品版本必须为 $releaseVersion"
+}
+
+if ($signingThumbprint) {
+    $setupSignature = Get-AuthenticodeSignature -FilePath $setupPath
+    if ($setupSignature.Status -ne 'Valid' -or -not $setupSignature.TimeStamperCertificate) {
+        throw "安装包 Authenticode 签名无效：$($setupSignature.Status) $($setupSignature.StatusMessage)"
+    }
+    $actualThumbprint = $setupSignature.SignerCertificate.Thumbprint.Replace(' ', '').ToUpperInvariant()
+    if ($actualThumbprint -ne $signingThumbprint) {
+        throw "安装包签名证书指纹不匹配：期望 $signingThumbprint，实际 $actualThumbprint"
+    }
+    Write-Host "安装包签名验证通过：$actualThumbprint"
+}
+elseif ($requireSignature) {
+    throw 'RELATION_REQUIRE_SIGNATURE=1，但安装包未签名。'
+}
+else {
+    Write-Warning '此构建未签名。正式发行请配置 RELATION_SIGN_CERT_SHA1，并设置 RELATION_REQUIRE_SIGNATURE=1。'
+}
 
 $setupHash = (Get-FileHash -Path $setupPath -Algorithm SHA256).Hash.ToLowerInvariant()
 "$setupHash  Relation-Setup-x64.exe" |

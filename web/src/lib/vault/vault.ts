@@ -1,11 +1,6 @@
 import { logger } from '@/lib/logging/logger'
 import { openDatabase } from '@/lib/db'
-import {
-  AES_KEY_BYTES,
-  importAesKey,
-  importHmacKey,
-  randomBytes,
-} from '@/lib/vault/crypto'
+import { AES_KEY_BYTES, importAesKey, importHmacKey, randomBytes } from '@/lib/vault/crypto'
 import { clearSession, setSession } from '@/lib/vault/keys'
 
 /**
@@ -25,7 +20,10 @@ export interface VaultSummary {
   updatedAt: number
 }
 
-function summarise(row: { kv: number; createdAt: number; updatedAt: number }, contactKeyCount: number): VaultSummary {
+function summarise(
+  row: { kv: number; createdAt: number; updatedAt: number },
+  contactKeyCount: number,
+): VaultSummary {
   return {
     keyVersion: row.kv,
     contactKeyCount,

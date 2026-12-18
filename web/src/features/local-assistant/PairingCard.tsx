@@ -118,11 +118,7 @@ export function AssistantPairingCard({ onPaired }: { onPaired?: () => void }) {
               onClick={() => (status === 'offline' ? void retry() : void handlePair())}
               disabled={busy !== null || (status === 'unpaired' && !token)}
             >
-              {status === 'offline'
-                ? '重新检测'
-                : busy === 'pair'
-                  ? '配对中…'
-                  : '连接本机助手'}
+              {status === 'offline' ? '重新检测' : busy === 'pair' ? '配对中…' : '连接本机助手'}
             </Button>
           ) : null}
           {status === 'checking' ? (

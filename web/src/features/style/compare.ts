@@ -20,12 +20,7 @@ import type { MetricConfidence } from '@/features/archive/metrics'
  */
 
 export type StyleCompareKey =
-  | 'initiative'
-  | 'directness'
-  | 'emotion'
-  | 'care'
-  | 'rhythm'
-  | 'richness'
+  'initiative' | 'directness' | 'emotion' | 'care' | 'rhythm' | 'richness'
 
 export type StyleSide = 'self' | 'contact'
 
@@ -49,7 +44,8 @@ export const STYLE_DIMENSION_DEFINITIONS: ReadonlyArray<StyleDimensionDefinition
     key: 'directness',
     label: '表达直接程度',
     shortLabel: '直接度',
-    definition: '明确说出观点与需求的程度。统计该方消息中不含「可能 / 看情况 / 随便」等模糊词的比例。',
+    definition:
+      '明确说出观点与需求的程度。统计该方消息中不含「可能 / 看情况 / 随便」等模糊词的比例。',
     basis: '不含模糊词的消息数 ÷ 该方文本消息数',
   },
   {
@@ -70,14 +66,16 @@ export const STYLE_DIMENSION_DEFINITIONS: ReadonlyArray<StyleDimensionDefinition
     key: 'rhythm',
     label: '回应节奏',
     shortLabel: '回应',
-    definition: '在做得到回应的消息轮次中，该方 1 小时内接续回应的比例。只衡量节奏，不衡量在意程度。',
+    definition:
+      '在做得到回应的消息轮次中，该方 1 小时内接续回应的比例。只衡量节奏，不衡量在意程度。',
     basis: '1 小时内回应的轮次 ÷ 该方可回应的轮次',
   },
   {
     key: 'richness',
     label: '语言表达丰富度',
     shortLabel: '丰富度',
-    definition: '表达内容与用词的多样性。统计二字片段中去重后的比例，样本按时间均匀抽样以控制长度偏差。',
+    definition:
+      '表达内容与用词的多样性。统计二字片段中去重后的比例，样本按时间均匀抽样以控制长度偏差。',
     basis: '不同二字片段的种类数 ÷ 全部二字片段数（最多均匀抽样 300 条消息）',
   },
 ]
@@ -234,7 +232,11 @@ function replyTimings(timed: AnalysisSourceMessage[]): Record<StyleSide, ReplyTi
   return result
 }
 
-function richnessOf(own: AnalysisSourceMessage[]): { value: number | null; detail: string; evidence: SignalEvidence[] } {
+function richnessOf(own: AnalysisSourceMessage[]): {
+  value: number | null
+  detail: string
+  evidence: SignalEvidence[]
+} {
   if (own.length < 12) {
     return { value: null, detail: `${own.length} 条文本消息，不足以估算用词多样性`, evidence: [] }
   }
@@ -318,7 +320,9 @@ function sideMetrics(
   const rhythmValue = timings.opportunities >= 5 ? withinHour : null
   const medianMinutes = median(timings.latencies)
   const medianText =
-    medianMinutes === null ? '暂无可计算的回应时长' : `中位回应间隔约 ${Math.max(0, Math.round(medianMinutes / 60_000))} 分钟`
+    medianMinutes === null
+      ? '暂无可计算的回应时长'
+      : `中位回应间隔约 ${Math.max(0, Math.round(medianMinutes / 60_000))} 分钟`
 
   // 6. 语言表达丰富度。
   const richness = richnessOf(ownText)

@@ -33,10 +33,7 @@ export function buildChangeMessages(args: {
     limitations: args.baseline.limitations.slice(0, 6),
   }
   const transcript = args.messages
-    .map(
-      (message) =>
-        `[${message.id}] ${message.timeLabel} ${message.sender}：${message.text}`,
-    )
+    .map((message) => `[${message.id}] ${message.timeLabel} ${message.sender}：${message.text}`)
     .join('\n')
 
   return [
@@ -196,17 +193,20 @@ export function parseChangeResponse(
     ...item,
     evidenceIds: keep(item.evidenceIds),
   }))
-  const events = parsed.events.map((item) => ({
-    title: item.title,
-    at: item.at ?? null,
-    rangeEnd: item.rangeEnd ?? null,
-    summary: item.summary,
-    evidenceIds: keep(item.evidenceIds),
-    confidence: item.confidence,
-    type: item.type,
-    impact: item.impact,
-    important: item.important,
-  }) satisfies ArchiveChangeResult['events'][number])
+  const events = parsed.events.map(
+    (item) =>
+      ({
+        title: item.title,
+        at: item.at ?? null,
+        rangeEnd: item.rangeEnd ?? null,
+        summary: item.summary,
+        evidenceIds: keep(item.evidenceIds),
+        confidence: item.confidence,
+        type: item.type,
+        impact: item.impact,
+        important: item.important,
+      }) satisfies ArchiveChangeResult['events'][number],
+  )
   let stageReport: StageReportDraft | null = null
   if (parsed.stageReport) {
     stageReport = {

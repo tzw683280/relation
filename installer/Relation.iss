@@ -1,4 +1,4 @@
-; Relation Windows x64 安装脚本（Inno Setup 7）
+﻿; Relation Windows x64 安装脚本（Inno Setup 7）
 ;
 ; 构建：powershell -ExecutionPolicy Bypass -File installer\build.ps1
 ; 产物：dist\Relation-Setup-x64.exe
@@ -10,7 +10,7 @@
 ;   * WebView2 缺失时只调用微软官方引导程序。
 
 #define AppName "Relation"
-#define AppVersion "0.1.3"
+#define AppVersion "0.1.4"
 #define AppPublisher "Relation"
 #define AppExeName "Relation.Launcher.exe"
 #define StagingDir "..\dist\staging"
@@ -40,6 +40,12 @@ AppMutex=Local\RelationLauncher
 UninstallDisplayIcon={app}\{#AppExeName}
 SetupIconFile=..\assets\branding\relation.ico
 SetupLogging=yes
+
+; build.ps1 仅在显式配置 RELATION_SIGN_CERT_SHA1 时定义此宏。
+; 配置签名工具后 Inno Setup 会在编译期签 Setup 与 Uninstaller。
+#ifdef RelationSignToolName
+SignTool={#RelationSignToolName}
+#endif
 
 [Languages]
 Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"

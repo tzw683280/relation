@@ -2,10 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { AnalysisSourceMessage } from '@/features/analysis/cloud-analysis'
 import { DAY_MS } from '@/features/archive/signals'
-import {
-  computeStyleComparison,
-  STYLE_DIMENSION_DEFINITIONS,
-} from '@/features/style/compare'
+import { computeStyleComparison, STYLE_DIMENSION_DEFINITIONS } from '@/features/style/compare'
 
 const BASE = Date.UTC(2026, 1, 2, 9)
 
@@ -132,7 +129,9 @@ describe('双方表达风格对比', () => {
     expect(comparison.contact.sample.textMessages).toBe(5)
     const evidenceIds = [
       ...comparison.self.metrics.flatMap((item) => item.evidence.map((entry) => entry.messageId)),
-      ...comparison.contact.metrics.flatMap((item) => item.evidence.map((entry) => entry.messageId)),
+      ...comparison.contact.metrics.flatMap((item) =>
+        item.evidence.map((entry) => entry.messageId),
+      ),
     ]
     expect(evidenceIds.every((id) => !/-(0|1|2|3|4)$/.test(id))).toBe(true)
   })

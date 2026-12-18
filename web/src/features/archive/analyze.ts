@@ -45,15 +45,16 @@ export async function detectChange(args: {
   })
   // 与人物风格分析一致：按本次实际输入估算占用，再把当前思考档位的预留叠加到正文预算上，
   // 避免思考型模型把共享输出预算全部用于推理而挤掉变化结果或阶段报告。
-  const inputTokens = prompt.reduce(
-    (sum, message) => sum + estimateTextTokens(message.content),
-    0,
-  )
+  const inputTokens = prompt.reduce((sum, message) => sum + estimateTextTokens(message.content), 0)
   const result = await requestChatCompletion({
-    tracking: args.scope && { ...args.scope, stage: 'archive-change', validate: (text) => {
-      parseChangeResponse(text, new Set(args.messages.map((item) => item.id)))
-      return true
-    } },
+    tracking: args.scope && {
+      ...args.scope,
+      stage: 'archive-change',
+      validate: (text) => {
+        parseChangeResponse(text, new Set(args.messages.map((item) => item.id)))
+        return true
+      },
+    },
     config: args.resolved.config,
     thinkingLevel: args.thinkingLevel,
     signal: args.signal,
@@ -76,10 +77,7 @@ export async function detectChange(args: {
     throw new Error('模型输出被截断，本次未保存阶段结果。请重试，或缩小本次新增消息的范围。')
   }
   return {
-    result: parseChangeResponse(
-      result.content,
-      new Set(args.messages.map((item) => item.id)),
-    ),
+    result: parseChangeResponse(result.content, new Set(args.messages.map((item) => item.id))),
     usage: result.diagnostics.usage,
     latencyMs: Math.round(performance.now() - startedAt),
   }

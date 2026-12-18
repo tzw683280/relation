@@ -61,7 +61,10 @@ function EvidenceContent({
   open,
   ids,
   onClose,
-  contact, contactId, conversationId, title,
+  contact,
+  contactId,
+  conversationId,
+  title,
 }: {
   title?: string
   contactId?: string | null
@@ -114,7 +117,11 @@ function EvidenceContent({
       size="lg"
     >
       <div className="flex flex-col gap-3">
-        {contact && items.length > 0 && items.every((m) => m.contactId === contact.id && m.conversationKind === contact.kind) ? <ContactIdentity contact={contact} /> : null}
+        {contact &&
+        items.length > 0 &&
+        items.every((m) => m.contactId === contact.id && m.conversationKind === contact.kind) ? (
+          <ContactIdentity contact={contact} />
+        ) : null}
 
         {loading ? (
           <p className="flex items-center gap-2 text-[13px] text-ink-muted">
@@ -138,7 +145,18 @@ function EvidenceContent({
             {items.map((message) => (
               <li key={message.id} className="flex flex-col gap-1 py-2.5 first:pt-0 last:pb-0">
                 <div className="flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
-                  <span>{message.platform === 'qq' ? 'QQ · ' : message.platform === 'wechat' ? '微信 · ' : ''}{message.conversationKind === 'group' ? '群聊' : message.conversationKind === 'direct' ? '私聊' : '会话待核对'}</span>
+                  <span>
+                    {message.platform === 'qq'
+                      ? 'QQ · '
+                      : message.platform === 'wechat'
+                        ? '微信 · '
+                        : ''}
+                    {message.conversationKind === 'group'
+                      ? '群聊'
+                      : message.conversationKind === 'direct'
+                        ? '私聊'
+                        : '会话待核对'}
+                  </span>
                   <span className="tabular-nums">{formatTime(message.sentAt)}</span>
                   <span>{message.senderIsSelf ? '我' : (message.senderName ?? '未知发送者')}</span>
                   {message.contactName ? <span>· {message.contactName}</span> : null}
@@ -156,11 +174,12 @@ function EvidenceContent({
           </ul>
         ) : null}
 
-
         {missing.length > 0 ? (
           <div className="rounded-md border border-warn/25 bg-warn-soft px-3 py-2 text-[11px] leading-relaxed text-warn">
             有 {missing.length} 条证据消息待核对，可能已缺失或归属不一致。未展示未经确认的内容。
-            <span className="mt-1 block break-all text-[10px] text-warn/80">{missing.join('、')}</span>
+            <span className="mt-1 block break-all text-[10px] text-warn/80">
+              {missing.join('、')}
+            </span>
           </div>
         ) : null}
       </div>
@@ -169,5 +188,10 @@ function EvidenceContent({
 }
 
 export function EvidenceDialog(props: Parameters<typeof EvidenceContent>[0]) {
-  return props.open ? <EvidenceContent key={JSON.stringify([props.contactId ?? props.contact?.id, props.conversationId, props.ids])} {...props} /> : null
+  return props.open ? (
+    <EvidenceContent
+      key={JSON.stringify([props.contactId ?? props.contact?.id, props.conversationId, props.ids])}
+      {...props}
+    />
+  ) : null
 }

@@ -9,10 +9,7 @@ import {
   listProviderConfigSummaries,
   type ProviderConfigSummary,
 } from '@/features/provider-settings/storage'
-import {
-  resolveFeatureProvider,
-  type ResolvedAnalysisProvider,
-} from '@/features/analysis/provider'
+import { resolveFeatureProvider, type ResolvedAnalysisProvider } from '@/features/analysis/provider'
 
 export interface ModelOption {
   key: string
@@ -41,8 +38,9 @@ export function useModelOptions(feature: FeatureId = 'analysis') {
         if (!active) return
         setSummaries(summaryList)
         if (resolved) {
-          setSelection((previous) =>
-            previous ?? { providerId: resolved.config.providerId, model: resolved.model },
+          setSelection(
+            (previous) =>
+              previous ?? { providerId: resolved.config.providerId, model: resolved.model },
           )
         }
         setLoaded(true)

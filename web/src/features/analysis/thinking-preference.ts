@@ -38,10 +38,7 @@ export function getThinkingLevel(userId: string | null | undefined): ThinkingLev
   return readStore()[userId] ?? DEFAULT_THINKING_LEVEL
 }
 
-export function saveThinkingLevel(
-  userId: string | null | undefined,
-  level: ThinkingLevel,
-): void {
+export function saveThinkingLevel(userId: string | null | undefined, level: ThinkingLevel): void {
   if (!userId) return
   try {
     const store = readStore()

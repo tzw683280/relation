@@ -10,11 +10,7 @@ import type { ResolvedAnalysisProvider } from '@/features/analysis/provider'
 import type { CloudMessage } from '@/features/import/cloud'
 import { fetchMemoryContext } from '@/features/memory/api'
 import { requestScanChunk, toCandidateInput } from '@/features/todos/ai'
-import {
-  createScanBatch,
-  saveScanCandidates,
-  updateScanBatch,
-} from '@/features/todos/cloud'
+import { createScanBatch, saveScanCandidates, updateScanBatch } from '@/features/todos/cloud'
 import type { ScanBatch, ScanCheckpoint, ScanRange, ScanTarget } from '@/features/todos/types'
 
 /**
@@ -250,8 +246,7 @@ export async function runTodoScan(input: RunScanInput): Promise<RunScanResult> {
         }
       }
       const label = rangeLabel(range, messages)
-      const startChunk =
-        targetIndex === checkpoint.targetIndex ? (checkpoint.chunkIndex ?? 0) : 0
+      const startChunk = targetIndex === checkpoint.targetIndex ? (checkpoint.chunkIndex ?? 0) : 0
       let processed = startChunk > 0 ? (chunks[startChunk]?.from ?? 0) : 0
 
       for (let chunkIndex = startChunk; chunkIndex < chunks.length; chunkIndex += 1) {
@@ -261,7 +256,9 @@ export async function runTodoScan(input: RunScanInput): Promise<RunScanResult> {
         const chunkRange = chunks[chunkIndex] as { from: number; to: number }
         const chunk = messages.slice(chunkRange.from, chunkRange.to)
         const tasks = await requestScanChunk({
-          tracking: target.contactId ? { token, contactId: target.contactId, conversationId: target.conversationId } : undefined,
+          tracking: target.contactId
+            ? { token, contactId: target.contactId, conversationId: target.conversationId }
+            : undefined,
           provider,
           context: {
             targetName: target.name,

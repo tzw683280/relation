@@ -30,18 +30,13 @@ const body: ChatRequestBody = {
   stream: false,
 }
 
-function response(
-  payload: unknown,
-  status = 200,
-  contentType = 'application/json',
-): Response {
+function response(payload: unknown, status = 200, contentType = 'application/json'): Response {
   const raw = typeof payload === 'string' ? payload : JSON.stringify(payload)
   return {
     ok: status >= 200 && status < 300,
     status,
     headers: {
-      get: (name: string) =>
-        name.toLowerCase() === 'content-type' ? contentType : null,
+      get: (name: string) => (name.toLowerCase() === 'content-type' ? contentType : null),
     },
     text: () => Promise.resolve(raw),
   } as unknown as Response
@@ -79,19 +74,28 @@ describe('供应商直连客户端', () => {
   })
 
   it('401 归类为鉴权失败', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => response({}, 401)))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => response({}, 401)),
+    )
     const result = await requestChatCompletion({ config, body })
     expect(result).toMatchObject({ ok: false, kind: 'auth', status: 401 })
   })
 
   it('429 归类为限流', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => response({}, 429)))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => response({}, 429)),
+    )
     const result = await requestChatCompletion({ config, body })
     expect(result).toMatchObject({ ok: false, kind: 'rate_limit', status: 429 })
   })
 
   it('5xx 归类为供应商错误', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => response({}, 500)))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => response({}, 500)),
+    )
     const result = await requestChatCompletion({ config, body })
     expect(result).toMatchObject({ ok: false, kind: 'http', status: 500 })
   })
@@ -100,10 +104,7 @@ describe('供应商直连客户端', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(() =>
-        response(
-          { error: { message: 'This model maximum context length is 65536 tokens' } },
-          400,
-        ),
+        response({ error: { message: 'This model maximum context length is 65536 tokens' } }, 400),
       ),
     )
     const result = await requestChatCompletion({ config, body })
@@ -169,7 +170,10 @@ describe('供应商直连客户端', () => {
   })
 
   it('缺少 choices 时归类为 structure 并保留顶层字段', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => response({ id: 'x', object: 'chat.completion' })))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => response({ id: 'x', object: 'chat.completion' })),
+    )
     const result = await requestChatCompletion({ config, body })
     expect(result.ok).toBe(false)
     if (result.ok) return
@@ -217,9 +221,7 @@ describe('供应商直连客户端', () => {
   it('finish_reason=length 且正文为空时归类为 truncated', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(() =>
-        response({ choices: [{ message: { content: '' }, finish_reason: 'length' }] }),
-      ),
+      vi.fn(() => response({ choices: [{ message: { content: '' }, finish_reason: 'length' }] })),
     )
     const result = await requestChatCompletion({ config, body })
     expect(result).toMatchObject({ ok: false, kind: 'truncated' })

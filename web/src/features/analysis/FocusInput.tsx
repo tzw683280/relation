@@ -1,10 +1,6 @@
 import { cn } from '@/lib/cn'
 import { Textarea } from '@/components/ui/Input'
-import {
-  FOCUS_MAX_CHARS,
-  FOCUS_PRESETS,
-  type AnalysisFocusInput,
-} from '@/features/analysis/focus'
+import { FOCUS_MAX_CHARS, FOCUS_PRESETS, type AnalysisFocusInput } from '@/features/analysis/focus'
 
 export interface FocusInputProps {
   value: AnalysisFocusInput

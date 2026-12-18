@@ -95,7 +95,9 @@ export async function listAdvisorSessions(
     `/api/v1/advisor${query ? `?${query}` : ''}`,
     { token },
   )
-  return data.items.filter((item) => item.contactId === contactId).map((item) => toSession(item, userId))
+  return data.items
+    .filter((item) => item.contactId === contactId)
+    .map((item) => toSession(item, userId))
 }
 
 export async function getAdvisorSession(
@@ -144,7 +146,14 @@ export async function saveAdvisorSession(
   return toSession(data.item, session.userId)
 }
 
-export async function deleteAdvisorSession(token: string, id: string, contactId: string): Promise<void> {
+export async function deleteAdvisorSession(
+  token: string,
+  id: string,
+  contactId: string,
+): Promise<void> {
   if (!contactId) throw new Error('缺少联系人。')
-  await apiRequest(`/api/v1/advisor/${encodeURIComponent(id)}?contactId=${encodeURIComponent(contactId)}`, { method: 'DELETE', token })
+  await apiRequest(
+    `/api/v1/advisor/${encodeURIComponent(id)}?contactId=${encodeURIComponent(contactId)}`,
+    { method: 'DELETE', token },
+  )
 }

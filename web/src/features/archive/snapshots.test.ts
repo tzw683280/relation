@@ -110,9 +110,9 @@ describe('关系 / 风格快照', () => {
       expect(Array.isArray(dimension.evidenceIds)).toBe(true)
     }
     const emotion = snapshot.dimensions.find((item) => item.key === 'emotion')
-    expect(emotion?.evidenceIds.every((id) => id.startsWith('contact-') || id.startsWith('self-'))).toBe(
-      true,
-    )
+    expect(
+      emotion?.evidenceIds.every((id) => id.startsWith('contact-') || id.startsWith('self-')),
+    ).toBe(true)
   })
 
   it('基线快照优先使用已保存结果，旧阶段标注为回溯计算', () => {
@@ -138,7 +138,9 @@ describe('关系 / 风格快照', () => {
     const stage2 = stageOf({
       id: 'stage-2',
       stageIndex: 2,
-      messageIds: messages.filter((item) => !item.id.match(/-([0-9]|1[01])$/)).map((item) => item.id),
+      messageIds: messages
+        .filter((item) => !item.id.match(/-([0-9]|1[01])$/))
+        .map((item) => item.id),
       rangeStart: new Date(BASE + 20 * DAY_MS).toISOString(),
       rangeEnd: new Date(BASE + 29 * DAY_MS + 20 * 60_000).toISOString(),
     })
@@ -160,7 +162,11 @@ describe('关系 / 风格快照', () => {
     expect(history[1]?.metrics).toHaveLength(6)
 
     // 新阶段出现后，旧阶段快照仍然保留。
-    const laterHistory = collectRelationHistory(messages, baseline, [stage1, stage2, stageOf({ id: 'stage-3', stageIndex: 3 })])
+    const laterHistory = collectRelationHistory(messages, baseline, [
+      stage1,
+      stage2,
+      stageOf({ id: 'stage-3', stageIndex: 3 }),
+    ])
     expect(laterHistory.some((point) => point.id === 'stage-1')).toBe(true)
     expect(laterHistory.some((point) => point.id === 'stage-2')).toBe(true)
   })
@@ -194,7 +200,12 @@ describe('关系 / 风格快照', () => {
     const snapshot = buildStyleSnapshot(messages, {
       contactId: 'contact-1',
       stageId: null,
-      window: { from: null, to: BASE + 11 * DAY_MS + 20 * 60_000, label: '初始基线时段', derived: false },
+      window: {
+        from: null,
+        to: BASE + 11 * DAY_MS + 20 * 60_000,
+        label: '初始基线时段',
+        derived: false,
+      },
     })
     expect(snapshot.kind).toBe('style')
     expect(snapshot.contactId).toBe('contact-1')
@@ -220,7 +231,9 @@ describe('关系 / 风格快照', () => {
     const stage2 = stageOf({
       id: 'stage-2',
       stageIndex: 2,
-      messageIds: messages.filter((item) => !item.id.match(/-([0-9]|1[01])$/)).map((item) => item.id),
+      messageIds: messages
+        .filter((item) => !item.id.match(/-([0-9]|1[01])$/))
+        .map((item) => item.id),
       rangeEnd: new Date(BASE + 29 * DAY_MS + 20 * 60_000).toISOString(),
     })
     stage2.changeSummary = {

@@ -3,13 +3,38 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { clearWechatCacheForTests, useWechatStore } from '@/features/import/wechat-store'
 
 const sessions = [
-  { username: 'wxid_a', displayName: '张三', kind: 'friend' as const, isGroup: false, hasMessages: true, summary: '你好', lastTime: 1, avatarUrl: 'https://example.com/a.png' },
-  { username: '123@chatroom', displayName: '测试群', kind: 'group' as const, isGroup: true, hasMessages: true, summary: '群消息', lastTime: 2 },
+  {
+    username: 'wxid_a',
+    displayName: '张三',
+    kind: 'friend' as const,
+    isGroup: false,
+    hasMessages: true,
+    summary: '你好',
+    lastTime: 1,
+    avatarUrl: 'https://example.com/a.png',
+  },
+  {
+    username: '123@chatroom',
+    displayName: '测试群',
+    kind: 'group' as const,
+    isGroup: true,
+    hasMessages: true,
+    summary: '群消息',
+    lastTime: 2,
+  },
 ]
 
 afterEach(() => {
   clearWechatCacheForTests()
-  useWechatStore.setState({ status: 'idle', installed: null, running: null, account: null, sessions: [], syncedAt: null, errorMessage: null })
+  useWechatStore.setState({
+    status: 'idle',
+    installed: null,
+    running: null,
+    account: null,
+    sessions: [],
+    syncedAt: null,
+    errorMessage: null,
+  })
 })
 
 describe('微信读取结果跨页面保留', () => {

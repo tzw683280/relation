@@ -93,10 +93,9 @@ export async function listMedia(
 }
 
 export function getMediaStats(token: string, contactId: string): Promise<MediaStats> {
-  return apiRequest<MediaStats>(
-    `/api/v1/media/stats?contactId=${encodeURIComponent(contactId)}`,
-    { token },
-  )
+  return apiRequest<MediaStats>(`/api/v1/media/stats?contactId=${encodeURIComponent(contactId)}`, {
+    token,
+  })
 }
 
 /** 读取媒体文件为 Blob；鉴权头由前端携带，<img> 不能直接使用该地址。 */

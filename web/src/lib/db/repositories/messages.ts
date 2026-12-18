@@ -1,22 +1,9 @@
 import { AppError, errorCodes } from '@/lib/errors'
 import { logger } from '@/lib/logging/logger'
 import { openDatabase } from '@/lib/db'
-import type {
-  MessageRow,
-  MessageType,
-  Platform,
-  Provenance,
-  TimeConfidence,
-} from '@/lib/db/schema'
-import {
-  messagePayloadSchema,
-  type MessagePayload,
-} from '@/lib/db/repositories/payloads'
-import {
-  decryptWithSchema,
-  encryptPayload,
-  messageAad,
-} from '@/lib/db/repositories/encryption'
+import type { MessageRow, MessageType, Platform, Provenance, TimeConfidence } from '@/lib/db/schema'
+import { messagePayloadSchema, type MessagePayload } from '@/lib/db/repositories/payloads'
+import { decryptWithSchema, encryptPayload, messageAad } from '@/lib/db/repositories/encryption'
 import { getConversationRow } from '@/lib/db/repositories/conversations'
 import { getContactRow } from '@/lib/db/repositories/contacts'
 import { getHmacKey, loadContactKey, requireSession } from '@/lib/vault/keys'
@@ -106,8 +93,7 @@ export async function createMessage(input: NewMessageInput): Promise<MessageView
 
   const hmac = getHmacKey()
   const timestamp = input.timestamp === undefined ? Date.now() : input.timestamp
-  const timeConfidence =
-    input.timeConfidence ?? (timestamp === null ? 'missing' : 'exact_ms')
+  const timeConfidence = input.timeConfidence ?? (timestamp === null ? 'missing' : 'exact_ms')
   const type = input.type ?? 'text'
   const senderKeyHash =
     input.senderKeyHash ??
@@ -188,14 +174,14 @@ export async function createMessage(input: NewMessageInput): Promise<MessageView
     }
   })
 
-  logger.info('message_created', { contactId: input.contactId, conversationId: input.conversationId })
+  logger.info('message_created', {
+    contactId: input.contactId,
+    conversationId: input.conversationId,
+  })
   return decryptRow(row)
 }
 
-export async function getMessageRow(
-  contactId: string,
-  messageId: string,
-): Promise<MessageRow> {
+export async function getMessageRow(contactId: string, messageId: string): Promise<MessageRow> {
   const db = await openDatabase()
   const row = await db.messages.get(messageId)
   if (!row || row.contactId !== contactId) {
@@ -239,10 +225,7 @@ export async function listMessages(options: ListMessagesOptions): Promise<Messag
   return views
 }
 
-export async function countMessages(
-  contactId: string,
-  conversationId?: string,
-): Promise<number> {
+export async function countMessages(contactId: string, conversationId?: string): Promise<number> {
   const db = await openDatabase()
   if (conversationId) {
     return db.messages

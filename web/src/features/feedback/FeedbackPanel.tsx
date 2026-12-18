@@ -107,7 +107,11 @@ export function FeedbackPanel({
         laterUnderstanding: form.laterUnderstanding.trim(),
         stageId: form.stageId || null,
       })
-      toast.show({ title: '反馈已保存', description: '反馈会作为你的主观记录单独保存，不会混入聊天事实。', tone: 'success' })
+      toast.show({
+        title: '反馈已保存',
+        description: '反馈会作为你的主观记录单独保存，不会混入聊天事实。',
+        tone: 'success',
+      })
       setForm(emptyForm)
       setOpen(false)
       await reload()
@@ -148,7 +152,9 @@ export function FeedbackPanel({
     <div className="flex flex-col gap-4">
       {error ? (
         <Card tone="muted" className="border-danger/30 px-4 py-3">
-          <p role="alert" className="text-[12px] text-danger">{error}</p>
+          <p role="alert" className="text-[12px] text-danger">
+            {error}
+          </p>
         </Card>
       ) : null}
 
@@ -178,7 +184,8 @@ export function FeedbackPanel({
           </Button>
         </div>
         <p className="text-[11px] leading-relaxed text-ink-muted">
-          反馈由你主动提供，属于主观记录。它不会覆盖聊天记录事实，也不代表对方的真实想法；AI 判断不准确时也可以在这里修正。
+          反馈由你主动提供，属于主观记录。它不会覆盖聊天记录事实，也不代表对方的真实想法；AI
+          判断不准确时也可以在这里修正。
         </p>
 
         {items.length > 0 ? (
@@ -275,13 +282,17 @@ export function FeedbackPanel({
               label="最终实际发送了什么（可选）"
               rows={3}
               value={form.sentText}
-              onChange={(event) => setForm((previous) => ({ ...previous, sentText: event.target.value }))}
+              onChange={(event) =>
+                setForm((previous) => ({ ...previous, sentText: event.target.value }))
+              }
             />
             <Textarea
               label="对方如何回应（可选）"
               rows={2}
               value={form.reaction}
-              onChange={(event) => setForm((previous) => ({ ...previous, reaction: event.target.value }))}
+              onChange={(event) =>
+                setForm((previous) => ({ ...previous, reaction: event.target.value }))
+              }
             />
             <Input
               label="哪些表达方式有效（可选）"
@@ -310,18 +321,26 @@ export function FeedbackPanel({
               <Select
                 label="关联阶段（可选）"
                 value={form.stageId}
-                onChange={(event) => setForm((previous) => ({ ...previous, stageId: event.target.value }))}
+                onChange={(event) =>
+                  setForm((previous) => ({ ...previous, stageId: event.target.value }))
+                }
               >
                 <option value="">不关联具体阶段</option>
                 {stageOptions.map((stage) => (
                   <option key={stage.id} value={stage.id}>
-                    阶段 {stage.stageIndex} · {stage.rangeStart ? formatDateTime(stage.rangeStart) : '时间未知'}
+                    阶段 {stage.stageIndex} ·{' '}
+                    {stage.rangeStart ? formatDateTime(stage.rangeStart) : '时间未知'}
                   </option>
                 ))}
               </Select>
             ) : null}
 
-            <Button size="md" className="self-start" disabled={saving} onClick={() => void handleSave()}>
+            <Button
+              size="md"
+              className="self-start"
+              disabled={saving}
+              onClick={() => void handleSave()}
+            >
               {saving ? '保存中…' : '保存反馈'}
             </Button>
           </div>
@@ -334,11 +353,7 @@ export function FeedbackPanel({
           正在读取反馈…
         </Card>
       ) : items.length === 0 ? (
-        <EmptyState
-          icon="chat"
-          title="还没有现实反馈"
-          description="完全自愿，不影响其他分析。"
-        />
+        <EmptyState icon="chat" title="还没有现实反馈" description="完全自愿，不影响其他分析。" />
       ) : (
         <div className="flex flex-col gap-2">
           {items.map((item) => (

@@ -15,13 +15,8 @@ import { resolveFeatureProvider } from '@/features/analysis/provider'
 import { useAuthStore } from '@/features/auth/store'
 import { EvidenceDialog } from '@/features/evidence/EvidenceDialog'
 import { listContactOverview, type CloudContactOverview } from '@/features/import/cloud'
-import {
-  MemoryCard,
-} from '@/features/memory/MemoryCard'
-import {
-  MemoryEditorDialog,
-  type MemoryEditorValue,
-} from '@/features/memory/MemoryEditorDialog'
+import { MemoryCard } from '@/features/memory/MemoryCard'
+import { MemoryEditorDialog, type MemoryEditorValue } from '@/features/memory/MemoryEditorDialog'
 import { ProfileSummary } from '@/features/memory/ProfileSummary'
 import {
   confirmMemory,
@@ -72,7 +67,7 @@ function formatDate(iso: string | null): string {
  * 头像复用全局 ContactAvatar；主题与玻璃材质复用现有设计系统。
  */
 export function MemoryPage() {
-  const platform = usePlatformStore(state => state.platform)
+  const platform = usePlatformStore((state) => state.platform)
   return <MemoryContent key={platform} />
 }
 
@@ -95,16 +90,20 @@ function MemoryContent() {
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState<MemoryStatus | ''>('')
 
-  const [editor, setEditor] = useState<{ open: boolean; mode: 'create' | 'edit'; memory: MemoryEntry | null }>(
-    { open: false, mode: 'create', memory: null },
-  )
+  const [editor, setEditor] = useState<{
+    open: boolean
+    mode: 'create' | 'edit'
+    memory: MemoryEntry | null
+  }>({ open: false, mode: 'create', memory: null })
   const [deleteTarget, setDeleteTarget] = useState<MemoryEntry | null>(null)
   const [versionsTarget, setVersionsTarget] = useState<MemoryEntry | null>(null)
   const [versions, setVersions] = useState<MemoryVersion[]>([])
   const [versionsLoading, setVersionsLoading] = useState(false)
-  const [evidence, setEvidence] = useState<{ ids: string[]; contactId: string | null; contact: CloudContactOverview | null } | null>(
-    null,
-  )
+  const [evidence, setEvidence] = useState<{
+    ids: string[]
+    contactId: string | null
+    contact: CloudContactOverview | null
+  } | null>(null)
   const [updating, setUpdating] = useState(false)
   const [refining, setRefining] = useState(false)
 
@@ -163,12 +162,13 @@ function MemoryContent() {
       setTimeline(timelineItems)
       const next: Record<string, MemoryProfile | null> = {}
       for (const item of profileList) {
-        next[`${item.scope}:${item.scope === 'self' ? 'self' : selectedContactId ?? ''}`] =
+        next[`${item.scope}:${item.scope === 'self' ? 'self' : (selectedContactId ?? '')}`] =
           item.profile
       }
       setProfiles(next)
     } catch (cause) {
-      if (generation.current === request) setError(cause instanceof Error ? cause.message : '长期记忆加载失败')
+      if (generation.current === request)
+        setError(cause instanceof Error ? cause.message : '长期记忆加载失败')
     } finally {
       if (generation.current === request) setLoading(false)
     }
@@ -191,7 +191,8 @@ function MemoryContent() {
   const sourceList = useMemo(() => {
     if (tab === 'self') return selfMemories
     if (tab === 'contact') return contactMemories.filter((item) => item.scope === 'contact')
-    if (tab === 'relationship') return contactMemories.filter((item) => item.scope === 'relationship')
+    if (tab === 'relationship')
+      return contactMemories.filter((item) => item.scope === 'relationship')
     return timeline
   }, [tab, selfMemories, contactMemories, timeline])
 
@@ -446,7 +447,8 @@ function MemoryContent() {
           </div>
           {contacts.length === 0 && !loadingContacts ? (
             <p className="text-[12px] text-ink-muted">
-              当前平台还没有联系人。请先在对应导入页完成{platform === 'qq' ? 'QQ' : '微信'}联系人导入。
+              当前平台还没有联系人。请先在对应导入页完成{platform === 'qq' ? 'QQ' : '微信'}
+              联系人导入。
             </p>
           ) : (
             <div className="flex gap-2 overflow-x-auto pb-1" data-slot="scroll">
@@ -456,7 +458,14 @@ function MemoryContent() {
                   <button
                     key={contact.id}
                     type="button"
-                    onClick={() => { if (contact.id !== selectedContactId) { generation.current++; setLoading(true); setEvidence(null); setSelectedContactId(contact.id) } }}
+                    onClick={() => {
+                      if (contact.id !== selectedContactId) {
+                        generation.current++
+                        setLoading(true)
+                        setEvidence(null)
+                        setSelectedContactId(contact.id)
+                      }
+                    }}
                     className={
                       active
                         ? 'flex shrink-0 items-center gap-2 rounded-full border border-accent-line bg-accent-soft px-3 py-1.5 text-left'
@@ -524,10 +533,18 @@ function MemoryContent() {
             />
           ) : null}
 
-          {token && contacts.length > 0 && (tab === 'self' || (tab === 'contact' && selectedContact)) &&
-            <ReportObservations key={tab === 'self' ? tab : selectedContactId} token={token} contacts={contacts}
-              platform={platform} contactId={tab === 'contact' ? selectedContact?.id : undefined}
-              onOpen={({ids, contact}) => setEvidence({ids, contact, contactId: contact.id})} />}
+          {token &&
+            contacts.length > 0 &&
+            (tab === 'self' || (tab === 'contact' && selectedContact)) && (
+              <ReportObservations
+                key={tab === 'self' ? tab : selectedContactId}
+                token={token}
+                contacts={contacts}
+                platform={platform}
+                contactId={tab === 'contact' ? selectedContact?.id : undefined}
+                onOpen={({ ids, contact }) => setEvidence({ ids, contact, contactId: contact.id })}
+              />
+            )}
 
           <section className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-3">
@@ -556,11 +573,7 @@ function MemoryContent() {
                     key={memory.id}
                     memory={memory}
                     contact={
-                      memory.scope === 'self'
-                        ? null
-                        : selectedContactId
-                          ? selectedContact
-                          : null
+                      memory.scope === 'self' ? null : selectedContactId ? selectedContact : null
                     }
                     showScope={tab === 'timeline'}
                     onConfirm={() => void handleConfirm(memory)}
@@ -568,8 +581,14 @@ function MemoryContent() {
                     onDelete={() => setDeleteTarget(memory)}
                     onVersions={() => void openVersions(memory)}
                     onEvidence={() =>
-                      setEvidence({ ids: memory.evidenceMessageIds, contact: memory.scope === 'self' ? null :
-                        contacts.find((item) => item.id === memory.contactId) ?? null, contactId: memory.contactId })
+                      setEvidence({
+                        ids: memory.evidenceMessageIds,
+                        contact:
+                          memory.scope === 'self'
+                            ? null
+                            : (contacts.find((item) => item.id === memory.contactId) ?? null),
+                        contactId: memory.contactId,
+                      })
                     }
                   />
                 ))}
@@ -625,12 +644,21 @@ function MemoryContent() {
             <p className="text-[13px] text-ink-muted">还没有历史版本。</p>
           ) : (
             versions.map((version) => (
-              <div key={version.id} className="rounded-md border border-line bg-surface-muted/40 px-3.5 py-3">
+              <div
+                key={version.id}
+                className="rounded-md border border-line bg-surface-muted/40 px-3.5 py-3"
+              >
                 <div className="flex flex-wrap items-center gap-2 text-[11px] text-ink-muted">
                   <Badge tone="outline" size="sm">
                     v{version.version}
                   </Badge>
-                  <span>{version.changedBy === 'user' ? '用户修改' : version.changedBy === 'ai' ? 'AI 更新' : '系统'}</span>
+                  <span>
+                    {version.changedBy === 'user'
+                      ? '用户修改'
+                      : version.changedBy === 'ai'
+                        ? 'AI 更新'
+                        : '系统'}
+                  </span>
                   <span>{formatDate(version.createdAt)}</span>
                   {version.changeReason ? <span>{version.changeReason}</span> : null}
                 </div>

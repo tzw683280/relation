@@ -17,7 +17,10 @@ import { AppError, errorCodes } from '@/lib/errors'
 export function assistantBaseUrl(): string {
   if (typeof window !== 'undefined') {
     const injected = window.__RELATION_ENGINE_URL__
-    if (typeof injected === 'string' && /^http:\/\/(127\.0\.0\.1|localhost):\d{1,5}$/.test(injected)) {
+    if (
+      typeof injected === 'string' &&
+      /^http:\/\/(127\.0\.0\.1|localhost):\d{1,5}$/.test(injected)
+    ) {
       return injected.replace(/\/$/, '')
     }
   }

@@ -8,7 +8,7 @@ import { server } from '@/test/msw'
 
 // jsdom 未实现 matchMedia；主题系统需要读取系统配色偏好，这里提供最小实现。
 if (typeof window.matchMedia !== 'function') {
-  window.matchMedia = ((query: string) => ({
+  window.matchMedia = (query: string) => ({
     matches: false,
     media: query,
     onchange: null,
@@ -17,7 +17,7 @@ if (typeof window.matchMedia !== 'function') {
     addListener: () => {},
     removeListener: () => {},
     dispatchEvent: () => false,
-  }))
+  })
 }
 
 /**

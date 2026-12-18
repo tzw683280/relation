@@ -15,16 +15,24 @@ export async function fetchMessagesByIds(
 ): Promise<EvidenceLookupResult> {
   if (ids.length === 0) return { items: [], missingIds: [] }
   const all = [...new Set(ids)]
-  const unique = all.filter(id => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))
+  const unique = all.filter((id) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))
   if (!unique.length) return { items: [], missingIds: all }
   if (unique.length > 150) {
-    const result: EvidenceLookupResult = { items: [], missingIds: all.filter(id => !unique.includes(id)) }
+    const result: EvidenceLookupResult = {
+      items: [],
+      missingIds: all.filter((id) => !unique.includes(id)),
+    }
     for (let i = 0; i < unique.length; i += 150) {
-      const part = await fetchMessagesByIds(token, unique.slice(i, i + 150), contactId, conversationId)
+      const part = await fetchMessagesByIds(
+        token,
+        unique.slice(i, i + 150),
+        contactId,
+        conversationId,
+      )
       result.items.push(...part.items)
       result.missingIds.push(...part.missingIds)
     }
-    result.items.sort((a,b) => a.sentAt.localeCompare(b.sentAt))
+    result.items.sort((a, b) => a.sentAt.localeCompare(b.sentAt))
     return result
   }
   const search = new URLSearchParams({ ids: unique.join(',') })
@@ -34,8 +42,11 @@ export async function fetchMessagesByIds(
     `/api/v1/messages?${search.toString()}`,
     { token },
   )
-  const items = data.items.filter((item) => (!contactId || item.contactId === contactId) &&
-    (!conversationId || item.conversationId === conversationId))
+  const items = data.items.filter(
+    (item) =>
+      (!contactId || item.contactId === contactId) &&
+      (!conversationId || item.conversationId === conversationId),
+  )
   const found = new Set(items.map((m) => m.id))
   return { items, missingIds: all.filter((id) => !found.has(id)) }
 }

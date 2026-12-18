@@ -115,7 +115,12 @@ describe('人物风格增量合并', () => {
           },
         ],
         communication: [],
-        stability: { stable: ['认真讨论时更完整'], situational: [], frequent: [], insufficient: [] },
+        stability: {
+          stable: ['认真讨论时更完整'],
+          situational: [],
+          frequent: [],
+          insufficient: [],
+        },
         unknown: [],
       },
       '2026-11-26T00:00:00.000Z',

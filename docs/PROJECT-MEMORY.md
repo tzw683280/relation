@@ -50,6 +50,7 @@
 | 开发中 | [分析用量](../api/src/features/analysis/calls.ts) 有已接入阶段的回执，尚无全部功能的可核实账单。 |
 | QQ 本机连接 | [QQ 账号识别](QQ-ENGINE.md) 使用当前用户、同一 Windows 会话的签名 QQNT 进程唯一占用的候选库。仅 Codex 开发模式额外接受 localhost:5180。内置 Python 3.15.3 已验证 CLI 和活动库匹配，未证明在线登录和消息读取。 |
 | 待处理 | 验收 QQ 换号、多个候选、会话与历史消息。另需 [干净系统安装、升级和卸载验证](WINDOWS-DISTRIBUTION.md)。 |
+| 发行候选 | 产品版本一致性由 [版本检查](../installer/Test-ReleaseVersion.ps1) 自动校验。签名的 Windows 安装包须通过 [生命周期验收](../installer/WINDOWS-RELEASE-ACCEPTANCE.md) 后发布。 |
 | 已放弃 | 正式版强制云端、Windows 10 兼容层、逐轮交接文档。保留历史部署和旧数据兼容。见 [决策](DECISIONS.md)。 |
 
 ## 8. 关键决策与维护

@@ -28,7 +28,8 @@ export type QqClientStatus = z.infer<typeof statusSchema>
 
 function ensureLocalHost(): void {
   const { protocol, hostname, origin } = window.location
-  const dev = import.meta.env.DEV && import.meta.env.MODE === 'codex' && origin === 'http://localhost:5180'
+  const dev =
+    import.meta.env.DEV && import.meta.env.MODE === 'codex' && origin === 'http://localhost:5180'
   if (!dev && (protocol !== 'http:' || hostname !== '127.0.0.1')) {
     throw new Error('QQ_LOCAL_ONLY · QQ 读取仅限本机 Relation 页面。')
   }
@@ -37,7 +38,8 @@ function ensureLocalHost(): void {
 const diagnostics: Record<string, string> = {
   QQ_NOT_RUNNING: '请先启动官方 QQ。',
   QQ_NOT_LOGGED_IN: '请先在官方 QQ 登录。',
-  QQ_ACCOUNT_NOT_DETECTED: '无法唯一确认正在使用的账号，请确认 QQ 已登录且只打开一个账号，再重新检测。',
+  QQ_ACCOUNT_NOT_DETECTED:
+    '无法唯一确认正在使用的账号，请确认 QQ 已登录且只打开一个账号，再重新检测。',
   QQ_DATA_DIRECTORY_NOT_FOUND: '未在支持的位置找到 QQNT 消息库，请确认本机 QQ 已完成初始化。',
   QQ_DATABASE_UNAVAILABLE: '本机数据库无法读取，请检查文件权限、可用空间和 QQNT 版本。',
   QQ_MESSAGE_STATS_FAILED: '无法查询 QQ 消息统计，请检查本机数据库和客户端版本。',
@@ -56,8 +58,13 @@ async function qqResponse(response: Response) {
   if (response.status === 401) throw new Error('本机 API 授权失效，请刷新 Relation 后重新检测。')
   if (response.status === 403) throw new Error('本机助手拒绝了当前页面来源，请检查本地连接配置。')
   if (response.status === 404) throw new Error('当前本机助手缺少 QQ 接口，请检查助手版本。')
-  const raw = await response.json().catch(() => null)
-  if (!response.ok || raw?.ok !== true) throw new Error(qqDiagnostic(raw?.error?.message))
+  const raw: unknown = await response.json().catch(() => null)
+  const envelope = z
+    .object({ ok: z.boolean(), error: z.object({ message: z.string().optional() }).optional() })
+    .safeParse(raw)
+  if (!response.ok || envelope.data?.ok !== true) {
+    throw new Error(qqDiagnostic(envelope.data?.error?.message))
+  }
   return raw
 }
 
@@ -99,7 +106,10 @@ const sessionsResponseSchema = z
         sessions: z.array(sessionSchema),
         counts: z.record(z.string(), z.number()),
         range: z
-          .object({ start: z.string().nullable().optional(), end: z.string().nullable().optional() })
+          .object({
+            start: z.string().nullable().optional(),
+            end: z.string().nullable().optional(),
+          })
           .optional(),
       })
       .passthrough(),
@@ -236,14 +246,20 @@ export async function readQqPayload(
   })
   const result = payloadResponseSchema.safeParse(await qqResponse(response))
   if (!result.success) throw new Error('本机助手返回了无法识别的 QQ 数据。')
-  if (result.data.data.account.uin !== options.account) throw new Error(qqDiagnostic('QQ_ACCOUNT_NOT_DETECTED'))
+  if (result.data.data.account.uin !== options.account)
+    throw new Error(qqDiagnostic('QQ_ACCOUNT_NOT_DETECTED'))
   return result.data.data
 }
 
 export interface QqImportResult {
   accountUin: string
   contacts: { received: number; imported: number; existing: number }
-  conversations: { received: number; imported: number; existing: number; items?: Array<{ id: string; contactId: string }> }
+  conversations: {
+    received: number
+    imported: number
+    existing: number
+    items?: Array<{ id: string; contactId: string }>
+  }
   messages: { received: number; imported: number; duplicates: number; failed: number }
 }
 

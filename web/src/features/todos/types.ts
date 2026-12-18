@@ -9,14 +9,7 @@ export const todoStatusLabels: Record<TodoStatus, string> = {
 }
 
 export type TodoCategory =
-  | 'study'
-  | 'work'
-  | 'client'
-  | 'meeting'
-  | 'material'
-  | 'reply'
-  | 'life'
-  | 'other'
+  'study' | 'work' | 'client' | 'meeting' | 'material' | 'reply' | 'life' | 'other'
 
 export const todoCategoryLabels: Record<TodoCategory, string> = {
   study: '学习',
@@ -128,7 +121,8 @@ export interface ScanBatchTarget {
   messageCount: number
 }
 
-export type ScanBatchStatus = 'running' | 'paused' | 'stopped' | 'completed' | 'failed' | 'cancelled'
+export type ScanBatchStatus =
+  'running' | 'paused' | 'stopped' | 'completed' | 'failed' | 'cancelled'
 
 export const scanBatchStatusLabels: Record<ScanBatchStatus, string> = {
   running: '扫描中',

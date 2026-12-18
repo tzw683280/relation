@@ -121,7 +121,10 @@ async function withStore<T>(
   })
 }
 
-function normalizeModels(model: string | undefined, models: readonly string[] | undefined): string[] {
+function normalizeModels(
+  model: string | undefined,
+  models: readonly string[] | undefined,
+): string[] {
   const unique = new Set<string>()
   for (const item of [...(models ?? []), model]) {
     const trimmed = item?.trim()
@@ -158,8 +161,7 @@ function sanitizeFeatureDefaults(
   return result
 }
 
-const NOT_AVAILABLE =
-  '无法访问 Windows 凭据管理器：请确认本机助手已运行并与当前账号配对'
+const NOT_AVAILABLE = '无法访问 Windows 凭据管理器：请确认本机助手已运行并与当前账号配对'
 
 function secretName(providerId: ProviderId): string {
   return credentialKeys.providerApiKey(providerId)
@@ -180,7 +182,9 @@ async function writeSecret(providerId: ProviderId, apiKey: string): Promise<void
   }
 }
 
-async function readSecret(providerId: ProviderId): Promise<{ value: string | null; error: unknown }> {
+async function readSecret(
+  providerId: ProviderId,
+): Promise<{ value: string | null; error: unknown }> {
   try {
     const value = await getDeviceCredentialStore().get(secretName(providerId))
     return { value: value && value.length > 0 ? value : null, error: null }
@@ -283,12 +287,10 @@ async function clearFeatureDefaultFromOtherProviders(
       if (!current[feature]) continue
       const next: Partial<Record<FeatureId, string>> = { ...current }
       delete next[feature]
-      const { model, models } = supportedModels(
-        providerId,
-        payload.data.model,
-        payload.data.models,
+      const { model, models } = supportedModels(providerId, payload.data.model, payload.data.models)
+      const encrypted = await encryptString(
+        JSON.stringify({ model, models, featureDefaults: next }),
       )
-      const encrypted = await encryptString(JSON.stringify({ model, models, featureDefaults: next }))
       const updatedAt = new Date().toISOString()
       await withStore('readwrite', (store) =>
         store.put({ ...record, providerId, updatedAt, iv: encrypted.iv, cipher: encrypted.data }),
@@ -343,9 +345,7 @@ export async function saveProviderConfig(
       // 先写凭据管理器并校验，成功后才写本地模型配置。
       await writeSecret(providerId, apiKey)
     }
-    const payload = await encryptString(
-      JSON.stringify({ model, models, featureDefaults }),
-    )
+    const payload = await encryptString(JSON.stringify({ model, models, featureDefaults }))
     const record: StoredProviderRecord = {
       providerId,
       updatedAt,
@@ -386,9 +386,7 @@ interface LoadedConfig {
   keyStorage: KeyStorage
 }
 
-async function loadProviderConfigWithStorage(
-  providerId: ProviderId,
-): Promise<LoadedConfig | null> {
+async function loadProviderConfigWithStorage(providerId: ProviderId): Promise<LoadedConfig | null> {
   const record = await withStore<StoredProviderRecord | undefined>(
     'readonly',
     (store) => store.get(providerId) as IDBRequest<StoredProviderRecord | undefined>,
@@ -545,8 +543,6 @@ export async function listProviderConfigSummaries(): Promise<
   return (await readProviderConfigs()).summaries
 }
 
-
-
 export async function deleteProviderConfig(providerId: ProviderId): Promise<void> {
   logger.info('provider_config_delete_started', { providerId })
   try {
@@ -581,7 +577,9 @@ export interface FeatureSelection {
  * 2. 否则回退到第一个已配置供应商的默认模型；
  * 3. 完全没有配置时返回 null。
  */
-export async function resolveFeatureSelection(feature: FeatureId): Promise<FeatureSelection | null> {
+export async function resolveFeatureSelection(
+  feature: FeatureId,
+): Promise<FeatureSelection | null> {
   let fallback: FeatureSelection | null = null
   for (const providerId of providerIds) {
     try {

@@ -39,10 +39,14 @@ export async function analyzeStyleBatch(args: {
   const inputTokens = estimateTextTokens(prompt.system) + estimateTextTokens(prompt.user)
   const startedAt = performance.now()
   const completion = await requestChatCompletion({
-    tracking: args.scope && { ...args.scope, stage: 'style', validate: (text) => {
-      parseStyleResponse(text, new Set(args.messages.map((item) => item.id)))
-      return true
-    } },
+    tracking: args.scope && {
+      ...args.scope,
+      stage: 'style',
+      validate: (text) => {
+        parseStyleResponse(text, new Set(args.messages.map((item) => item.id)))
+        return true
+      },
+    },
     config: args.resolved.config,
     body: {
       model: args.resolved.model,

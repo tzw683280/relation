@@ -288,7 +288,9 @@ $env:RELATION_CLOUD_API_URL = 'https://relation.example.com'
 日志：`%LOCALAPPDATA%\Relation\Launcher\logs\launcher-yyyyMMdd.log`  
 WebView2 用户数据：`%LOCALAPPDATA%\Relation\Launcher\WebView2`
 
-## 15. 2026-12-04 v0.1.1 构建结果
+## 15. 历史构建记录（2026-12-04，v0.1.1）
+
+当前公开安装包和校验值以 [最新 GitHub Release](https://github.com/tzw683280/relation/releases/latest) 及 [发布说明](../RELEASE_NOTES.md) 为准。以下数据保留用于追溯旧构建。
 
 本轮完成 .NET 10 升级与 Inno Setup 安装包制作，**未安装运行验证**，由用户手动执行。
 

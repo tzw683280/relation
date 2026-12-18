@@ -128,7 +128,9 @@ function asString(value: unknown): string {
 
 function normalizeBasis(value: unknown): 'observed' | 'inferred' {
   const key = asString(value).toLowerCase()
-  return key.includes('observed') || key.includes('观察') || key.includes('fact') ? 'observed' : 'inferred'
+  return key.includes('observed') || key.includes('观察') || key.includes('fact')
+    ? 'observed'
+    : 'inferred'
 }
 
 function normalizeConfidence(value: unknown): StyleConfidence {
@@ -216,11 +218,7 @@ export function parseStyleResponse(raw: string, validIds: Set<string>): StyleBat
     stability: normalizeStability(record.stability ?? record['表达稳定性']),
     unknown: normalizeList(record.unknown ?? record['未知']),
   }
-  if (
-    !result.summary &&
-    result.language.length === 0 &&
-    result.communication.length === 0
-  ) {
+  if (!result.summary && result.language.length === 0 && result.communication.length === 0) {
     throw new Error('模型没有给出可用的表达特征，请重试或换一个模型。')
   }
   return result

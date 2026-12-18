@@ -2,13 +2,15 @@ import { AppError, errorCodes } from '@/lib/errors'
 import { logger } from '@/lib/logging/logger'
 import { openDatabase } from '@/lib/db'
 import type { ContactRow, ContactStats, Platform } from '@/lib/db/schema'
-import {
-  contactPayloadSchema,
-  type ContactPayload,
-} from '@/lib/db/repositories/payloads'
+import { contactPayloadSchema, type ContactPayload } from '@/lib/db/repositories/payloads'
 import { contactAad, decryptWithSchema, encryptPayload } from '@/lib/db/repositories/encryption'
 import { randomId } from '@/lib/vault/crypto'
-import { createContactKey, deleteContactKey, loadContactKey, requireSession } from '@/lib/vault/keys'
+import {
+  createContactKey,
+  deleteContactKey,
+  loadContactKey,
+  requireSession,
+} from '@/lib/vault/keys'
 
 export interface NewContactInput {
   displayName: string
@@ -102,7 +104,12 @@ export async function createContact(input: NewContactInput): Promise<ContactView
     createdAt: now,
     updatedAt: now,
     stats: { ...emptyStats },
-    enc: await encryptPayload(key, parsed.data, contactAad(id, session.keyVersion), session.keyVersion),
+    enc: await encryptPayload(
+      key,
+      parsed.data,
+      contactAad(id, session.keyVersion),
+      session.keyVersion,
+    ),
   }
 
   const db = await openDatabase()

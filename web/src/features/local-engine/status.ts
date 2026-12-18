@@ -4,12 +4,7 @@ import { useAuthStore } from '@/features/auth/store'
 import { getAssistantStatus } from '@/lib/local-assistant/client'
 
 export type LocalEngineStatus =
-  | 'checking'
-  | 'online'
-  | 'unpaired'
-  | 'mismatch'
-  | 'offline'
-  | 'signed-out'
+  'checking' | 'online' | 'unpaired' | 'mismatch' | 'offline' | 'signed-out'
 
 /**
  * 自动检测 Relation 本机助手是否可用、是否已与当前账号配对。

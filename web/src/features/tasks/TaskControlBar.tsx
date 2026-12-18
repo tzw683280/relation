@@ -48,10 +48,7 @@ export function TaskControlBar({
   const pausing = status === 'pausing'
   const stopping = status === 'stopping'
   const resumable =
-    status === 'paused' ||
-    status === 'stopped' ||
-    status === 'failed' ||
-    status === 'incomplete'
+    status === 'paused' || status === 'stopped' || status === 'failed' || status === 'incomplete'
 
   if (!running && !pausing && !stopping && !resumable) return null
 

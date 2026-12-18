@@ -163,9 +163,7 @@ const messageContentSchema = z.union([
       .object({
         type: z.string().optional(),
         // 有的兼容实现把分段正文放在 text 字符串里，有的放在 { value } 对象里。
-        text: z
-          .union([z.string(), z.object({ value: z.string() }).passthrough()])
-          .optional(),
+        text: z.union([z.string(), z.object({ value: z.string() }).passthrough()]).optional(),
       })
       .passthrough(),
   ),
@@ -205,7 +203,11 @@ const completionResponseSchema = z.object({
         .optional(),
       // OpenAI 兼容实现与部分供应商的缓存命中字段。
       prompt_tokens_details: z
-        .object({ cached_tokens: z.number().optional(), cache_write_tokens: z.number().optional(), cache_creation_input_tokens: z.number().optional() })
+        .object({
+          cached_tokens: z.number().optional(),
+          cache_write_tokens: z.number().optional(),
+          cache_creation_input_tokens: z.number().optional(),
+        })
         .passthrough()
         .optional(),
       cached_tokens: z.number().optional(),
@@ -217,7 +219,9 @@ const completionResponseSchema = z.object({
 })
 
 /** 兼容 content 为字符串或分段数组两种返回结构，避免只读错字段导致「假空正文」。 */
-function extractContentValue(value: z.infer<typeof messageContentSchema> | null | undefined): string {
+function extractContentValue(
+  value: z.infer<typeof messageContentSchema> | null | undefined,
+): string {
   if (typeof value === 'string') return value.trim()
   if (Array.isArray(value)) {
     return value
@@ -373,9 +377,7 @@ export async function requestChatCompletion(args: {
   let requestPayload = buildPayload(payload)
   const temperature = payload.temperature ?? null
   const sentThinkingLevel =
-    payload.reasoning_effort || payload.enable_thinking || payload.thinking
-      ? thinkingLevel
-      : null
+    payload.reasoning_effort || payload.enable_thinking || payload.thinking ? thinkingLevel : null
   if (signal?.aborted) {
     return {
       ok: false,
@@ -388,19 +390,34 @@ export async function requestChatCompletion(args: {
   if (args.tracking) {
     // A repaired response also satisfies the original task. Record each actual payload separately.
     const initial = args.tracking.initialRequest
-    const logical = initial ? {
-      ...requestPayload,
-      messages: [body.messages[0], { role: 'user', content: initial.user }],
-      [useMaxCompletionTokens ? 'max_completion_tokens' : 'max_tokens']: initial.maxTokens,
-      response_format: 'json-object-with-bounded-repair-v1',
-    } : requestPayload
-    return reuse(args.tracking, config.providerId, body.model, [thinkingLevel, logical], requestPayload,
+    const logical = initial
+      ? {
+          ...requestPayload,
+          messages: [body.messages[0], { role: 'user', content: initial.user }],
+          [useMaxCompletionTokens ? 'max_completion_tokens' : 'max_tokens']: initial.maxTokens,
+          response_format: 'json-object-with-bounded-repair-v1',
+        }
+      : requestPayload
+    return reuse(
+      args.tracking,
+      config.providerId,
+      body.model,
+      [thinkingLevel, logical],
+      requestPayload,
       () => requestChatCompletion({ ...args, tracking: undefined, strictThinking: true }),
       (content) => ({
-        ok: true, content, latencyMs: 0, usage: { promptTokens: 0, completionTokens: 0 },
-        finishReason: 'stop', truncated: false,
-        diagnostics: { ...emptyDiagnostics(body.model, 200, performance.now(), temperature, sentThinkingLevel), reused: true },
-      }))
+        ok: true,
+        content,
+        latencyMs: 0,
+        usage: { promptTokens: 0, completionTokens: 0 },
+        finishReason: 'stop',
+        truncated: false,
+        diagnostics: {
+          ...emptyDiagnostics(body.model, 200, performance.now(), temperature, sentThinkingLevel),
+          reused: true,
+        },
+      }),
+    )
   }
   const controller = new AbortController()
   let timedOut = false
@@ -443,7 +460,12 @@ export async function requestChatCompletion(args: {
     let consumedDetail: string | null = null
     if (response.status === 400) {
       const detail = await readErrorDetail(response)
-      if (!args.strictThinking && detail && THINKING_PARAM_PATTERN.test(detail) && hasThinkingParams(requestPayload)) {
+      if (
+        !args.strictThinking &&
+        detail &&
+        THINKING_PARAM_PATTERN.test(detail) &&
+        hasThinkingParams(requestPayload)
+      ) {
         thinkingParamsDropped = true
         requestPayload = stripThinkingParams(requestPayload)
         response = await send(requestPayload)
@@ -474,7 +496,13 @@ export async function requestChatCompletion(args: {
           ? `供应商拒绝了该 API Key：${detail}`
           : '供应商拒绝了该 API Key，请在模型管理中重新配置后再试。',
         diagnostics: {
-          ...emptyDiagnostics(body.model, response.status, startedAt, temperature, sentThinkingLevel),
+          ...emptyDiagnostics(
+            body.model,
+            response.status,
+            startedAt,
+            temperature,
+            sentThinkingLevel,
+          ),
           providerMessage: detail,
         },
       }
@@ -487,7 +515,13 @@ export async function requestChatCompletion(args: {
         status: response.status,
         message: '供应商限流，请稍后再试（本次不会自动重复发起请求）。',
         diagnostics: {
-          ...emptyDiagnostics(body.model, response.status, startedAt, temperature, sentThinkingLevel),
+          ...emptyDiagnostics(
+            body.model,
+            response.status,
+            startedAt,
+            temperature,
+            sentThinkingLevel,
+          ),
           providerMessage: detail,
         },
       }
@@ -509,7 +543,13 @@ export async function requestChatCompletion(args: {
             ? `供应商返回 HTTP ${response.status}：${detail}`
             : `供应商返回 HTTP ${response.status}，${hint}`,
         diagnostics: {
-          ...emptyDiagnostics(body.model, response.status, startedAt, temperature, sentThinkingLevel),
+          ...emptyDiagnostics(
+            body.model,
+            response.status,
+            startedAt,
+            temperature,
+            sentThinkingLevel,
+          ),
           providerMessage: detail,
           thinkingParamsDropped,
         },
@@ -558,8 +598,11 @@ export async function requestChatCompletion(args: {
     const choice = parsed.data.choices[0]
     const finishReason = choice?.finish_reason?.trim().toLowerCase() ?? null
     const content = extractContentValue(choice?.message?.content)
-    const reasoning =
-      (choice?.message?.reasoning_content ?? choice?.message?.reasoning ?? '').trim()
+    const reasoning = (
+      choice?.message?.reasoning_content ??
+      choice?.message?.reasoning ??
+      ''
+    ).trim()
     const usage = parsed.data.usage
     const usageInfo = usage
       ? {
@@ -586,7 +629,11 @@ export async function requestChatCompletion(args: {
       usage: usageInfo,
       actualInput: usage?.prompt_tokens ?? usage?.input_tokens ?? null,
       actualOutput: usage?.completion_tokens ?? usage?.output_tokens ?? null,
-      writeTokens: usage?.prompt_tokens_details?.cache_write_tokens ?? usage?.prompt_tokens_details?.cache_creation_input_tokens ?? usage?.cache_creation_input_tokens ?? null,
+      writeTokens:
+        usage?.prompt_tokens_details?.cache_write_tokens ??
+        usage?.prompt_tokens_details?.cache_creation_input_tokens ??
+        usage?.cache_creation_input_tokens ??
+        null,
       choices: parsed.data.choices.length,
       contentChars: content.length,
       hasReasoning: reasoning.length > 0 || (reasoningTokens ?? 0) > 0,
@@ -684,7 +731,10 @@ export function describeDiagnostics(diagnostics: CompletionDiagnostics): Diagnos
   const lines: DiagnosticLine[] = [
     { label: 'HTTP 状态', value: String(diagnostics.status || '无响应') },
     { label: '模型', value: diagnostics.model },
-    { label: 'temperature', value: diagnostics.temperature === null ? '未发送' : String(diagnostics.temperature) },
+    {
+      label: 'temperature',
+      value: diagnostics.temperature === null ? '未发送' : String(diagnostics.temperature),
+    },
     { label: '结束原因', value: diagnostics.finishReason ?? '未提供' },
   ]
   if (diagnostics.usage) {

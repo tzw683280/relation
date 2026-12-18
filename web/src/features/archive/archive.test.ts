@@ -150,9 +150,7 @@ describe('变化结果解析', () => {
           {
             key: 'interaction',
             title: '互动',
-            claims: [
-              { conclusion: '回应变慢', judgement: 'fact', evidenceIds: ['m2'] },
-            ],
+            claims: [{ conclusion: '回应变慢', judgement: 'fact', evidenceIds: ['m2'] }],
           },
         ],
         suggestions: ['直接表达感受'],

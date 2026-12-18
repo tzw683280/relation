@@ -2,11 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import { isAppError } from '@/lib/errors'
 import { relationDb } from '@/lib/db'
-import {
-  createContact,
-  getContact,
-  listContacts,
-} from '@/lib/db/repositories/contacts'
+import { createContact, getContact, listContacts } from '@/lib/db/repositories/contacts'
 import {
   createConversation,
   getConversationRow,
@@ -23,8 +19,7 @@ import { deleteContactCascade } from '@/lib/db/maintenance'
 import { loadContactKey } from '@/lib/vault/keys'
 import { freshVault } from '@/test/vault'
 
-const hasCode = (code: string) => (error: unknown) =>
-  isAppError(error) && error.code === code
+const hasCode = (code: string) => (error: unknown) => isAppError(error) && error.code === code
 
 describe('联系人 / 会话 / 消息仓储', () => {
   beforeEach(async () => {
@@ -135,9 +130,7 @@ describe('联系人 / 会话 / 消息仓储', () => {
       isSelf: false,
     })
 
-    await expect(getMessageRow(stranger.id, message.id)).rejects.toSatisfy(
-      hasCode('E_NOT_FOUND'),
-    )
+    await expect(getMessageRow(stranger.id, message.id)).rejects.toSatisfy(hasCode('E_NOT_FOUND'))
     await expect(
       createMessage({
         contactId: stranger.id,
@@ -193,9 +186,7 @@ describe('联系人 / 会话 / 消息仓储', () => {
     expect(await relationDb().contactKeys.get(target.id)).toBeUndefined()
     expect(await relationDb().conversations.where('contactId').equals(target.id).count()).toBe(0)
     expect(await relationDb().messages.where('contactId').equals(target.id).count()).toBe(0)
-    await expect(loadContactKey(target.id)).rejects.toSatisfy(
-      hasCode('E_CRYPTO_FAILED'),
-    )
+    await expect(loadContactKey(target.id)).rejects.toSatisfy(hasCode('E_CRYPTO_FAILED'))
 
     expect(await relationDb().contacts.get(kept.id)).toBeDefined()
     expect(await countMessages(kept.id)).toBe(1)

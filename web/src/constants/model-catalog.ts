@@ -42,11 +42,7 @@ function textModel(
   extra: Partial<
     Pick<
       ModelMeta,
-      | 'contextWindow'
-      | 'isFree'
-      | 'supportsThinking'
-      | 'supportsStructuredOutput'
-      | 'source'
+      'contextWindow' | 'isFree' | 'supportsThinking' | 'supportsStructuredOutput' | 'source'
     >
   > = {},
 ): ModelMeta {
@@ -67,9 +63,15 @@ function textModel(
 /** 本地模型清单：按需求列出的候选 ID，必须经官方接口或实测后才能标记为已验证。 */
 const localCatalog: readonly ModelMeta[] = [
   // DeepSeek
-  textModel('deepseek', 'deepseek-flash', 'DeepSeek Flash', 'DeepSeek-V4.1-Flash，低延迟通用模型。', {
-    contextWindow: 1_000_000,
-  }),
+  textModel(
+    'deepseek',
+    'deepseek-flash',
+    'DeepSeek Flash',
+    'DeepSeek-V4.1-Flash，低延迟通用模型。',
+    {
+      contextWindow: 1_000_000,
+    },
+  ),
   textModel('deepseek', 'deepseek-v4-pro', 'DeepSeek V4 Pro', '旗舰推理与长文模型，成本更高。', {
     contextWindow: 1_000_000,
     supportsThinking: true,
@@ -97,15 +99,25 @@ const localCatalog: readonly ModelMeta[] = [
   textModel('kimi', 'kimi-k2.5', 'Kimi K2.5', '长上下文通用模型。', { contextWindow: 262_144 }),
 
   // 阿里云百炼（渠道模型 ID 与官方直连不同，统一标注为百炼渠道）
-  textModel('bailian', 'qwen4-max', '通义千问 4 Max', '百炼渠道旗舰模型。', { contextWindow: 1_000_000 }),
-  textModel('bailian', 'qwen3.7-plus', '通义千问 3.7 Plus', '百炼渠道通用模型。', { contextWindow: 1_000_000 }),
+  textModel('bailian', 'qwen4-max', '通义千问 4 Max', '百炼渠道旗舰模型。', {
+    contextWindow: 1_000_000,
+  }),
+  textModel('bailian', 'qwen3.7-plus', '通义千问 3.7 Plus', '百炼渠道通用模型。', {
+    contextWindow: 1_000_000,
+  }),
   textModel('bailian', 'qwen3.8-flash', '通义千问 3.8 Flash', '百炼渠道低延迟模型。', {
     contextWindow: 1_000_000,
   }),
-  textModel('bailian', 'deepseek-v4-pro', 'DeepSeek V4 Pro（百炼）', '百炼渠道提供的 DeepSeek 模型。', {
-    contextWindow: 1_000_000,
-    source: 'bailian',
-  }),
+  textModel(
+    'bailian',
+    'deepseek-v4-pro',
+    'DeepSeek V4 Pro（百炼）',
+    '百炼渠道提供的 DeepSeek 模型。',
+    {
+      contextWindow: 1_000_000,
+      source: 'bailian',
+    },
+  ),
   textModel('bailian', 'glm-4.6', 'GLM-4.6（百炼）', '百炼渠道提供的 GLM 模型。', {
     contextWindow: 200_000,
     source: 'bailian',
@@ -116,8 +128,7 @@ const localCatalog: readonly ModelMeta[] = [
   }),
 ]
 
-const visionPattern =
-  /(?:^|[-_.])(?:vl?|vision)(?:$|[-_.])|[0-9]v(?:$|[-_.])|vision/i
+const visionPattern = /(?:^|[-_.])(?:vl?|vision)(?:$|[-_.])|[0-9]v(?:$|[-_.])|vision/i
 
 export function looksLikeVisionModel(modelId: string): boolean {
   return visionPattern.test(modelId)
@@ -138,7 +149,9 @@ function visionMeta(provider: ProviderId, modelId: string): ModelMeta {
 
 /** 某个供应商的本地候选清单。 */
 export function localModels(providerId: ProviderId): ModelMeta[] {
-  return localCatalog.filter((model) => model.provider === providerId).map((model) => ({ ...model }))
+  return localCatalog
+    .filter((model) => model.provider === providerId)
+    .map((model) => ({ ...model }))
 }
 
 export function findLocalModel(providerId: ProviderId, modelId: string): ModelMeta | undefined {
@@ -207,9 +220,7 @@ export function mergeConfiguredModels(
   const extra = configuredIds
     .map((id) => id.trim())
     // 历史配置里可能残留已下线模型；读取时过滤，不再出现在任何选择列表。
-    .filter(
-      (id) => id.length > 0 && !known.has(id) && !isDeprecatedModel(providerId, id),
-    )
+    .filter((id) => id.length > 0 && !known.has(id) && !isDeprecatedModel(providerId, id))
     .map<ModelMeta>((modelId) => ({
       provider: providerId,
       modelId,

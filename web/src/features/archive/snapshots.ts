@@ -268,7 +268,11 @@ export function buildRelationSnapshot(
 /** 风格快照：窗口内双方各自统计，严格按 senderIsSelf 区分。 */
 export function buildStyleSnapshot(
   messages: AnalysisSourceMessage[],
-  options: { contactId: string; stageId: string | null; window: Omit<SnapshotWindow, 'textMessages'> },
+  options: {
+    contactId: string
+    stageId: string | null
+    window: Omit<SnapshotWindow, 'textMessages'>
+  },
 ): StyleSnapshot {
   const comparison = computeStyleComparison(messages, {
     from: options.window.from,
@@ -503,8 +507,7 @@ export function collectRelationHistory(
   for (const stage of completed) {
     const saved = relationSnapshotOfStage(stage)
     const snapshot =
-      saved ??
-      buildRelationSnapshot(messages, relationWindowOfStage(messages, stage))
+      saved ?? buildRelationSnapshot(messages, relationWindowOfStage(messages, stage))
     points.push({
       id: stage.id,
       label: `阶段 ${stage.stageIndex}`,

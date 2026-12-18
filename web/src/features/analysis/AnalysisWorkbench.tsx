@@ -20,11 +20,7 @@ import {
   listSessions,
   type AnalysisSession,
 } from '@/features/analysis/sessions'
-import {
-  createProject,
-  listProjects,
-  type AnalysisProject,
-} from '@/features/analysis/projects'
+import { createProject, listProjects, type AnalysisProject } from '@/features/analysis/projects'
 import { CloudReportView } from '@/features/analysis/CloudReportView'
 import { EvidenceDialog } from '@/features/evidence/EvidenceDialog'
 import {
@@ -290,7 +286,8 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
   const runner = useSessionRunner({
     token: token ?? '',
     thinkingLevel,
-    mediaMode: media.mode, visionKey: media.visionModelKey,
+    mediaMode: media.mode,
+    visionKey: media.visionModelKey,
     onSession: (next) => {
       setCurrent(next)
       setSessions((previous) =>
@@ -414,7 +411,9 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
         return
       }
       if (messages.length < MIN_ANALYSIS_MESSAGES) {
-        setUploadError(`有效消息仅 ${messages.length} 条，少于 ${MIN_ANALYSIS_MESSAGES} 条的最低要求。`)
+        setUploadError(
+          `有效消息仅 ${messages.length} 条，少于 ${MIN_ANALYSIS_MESSAGES} 条的最低要求。`,
+        )
         return
       }
       const checksum = await checksumOf(file.name, raw)
@@ -468,9 +467,13 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
       const ranges = planReading(messages, planModel.model, {
         providerId: planModel.providerId,
       }).ranges
-      const safeRanges =
-        ranges.length > 0 ? ranges : [{ from: 0, to: messages.length, tokens: 0 }]
-      const fileProfile = await analysisProfile([planModel.providerId, planModel.model, thinkingLevel, focusKey])
+      const safeRanges = ranges.length > 0 ? ranges : [{ from: 0, to: messages.length, tokens: 0 }]
+      const fileProfile = await analysisProfile([
+        planModel.providerId,
+        planModel.model,
+        thinkingLevel,
+        focusKey,
+      ])
       const createdSessions: AnalysisSession[] = []
       for (let index = 0; index < safeRanges.length; index += 1) {
         const range = safeRanges[index]
@@ -492,8 +495,22 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
           rangeFirstAt: slice[0]?.timestamp ?? null,
           rangeLastAt: slice[slice.length - 1]?.timestamp ?? null,
           title,
-          fingerprint: 'file:v3:' + fileProfile + ':' + await digest([projectRecord.id, checksum, index, range.from, range.to, slice,
-            focusKey, planModel.providerId, planModel.model, thinkingLevel]),
+          fingerprint:
+            'file:v3:' +
+            fileProfile +
+            ':' +
+            (await digest([
+              projectRecord.id,
+              checksum,
+              index,
+              range.from,
+              range.to,
+              slice,
+              focusKey,
+              planModel.providerId,
+              planModel.model,
+              thinkingLevel,
+            ])),
           focus: nextFocus,
           messages: slice,
           messageTotal: slice.length,
@@ -512,7 +529,9 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
         }
         return merged
       })
-      setCurrent(createdSessions.find((item) => item.status !== 'completed') ?? createdSessions[0] ?? null)
+      setCurrent(
+        createdSessions.find((item) => item.status !== 'completed') ?? createdSessions[0] ?? null,
+      )
       toast.show({
         title:
           safeRanges.length > 1
@@ -643,10 +662,10 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
     setUploaded(null)
     setConsent(false)
     const first = id
-      ? (sessions ?? [])
+      ? ((sessions ?? [])
           .filter((item) => item.projectId === id)
           .sort((a, b) => (a.batchIndex ?? 0) - (b.batchIndex ?? 0))
-          .find((item) => item.status !== 'completed') ?? null
+          .find((item) => item.status !== 'completed') ?? null)
       : null
     setCurrent(first)
   }
@@ -705,18 +724,19 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
       )
       const projectId = sameProjectId
         ? common.projectId
-        : activeProject &&
-            activeProject.contactId &&
-            activeProject.contactId === common.contactId
+        : activeProject && activeProject.contactId && activeProject.contactId === common.contactId
           ? activeProject.id
           : null
       const scopeTitle =
-        activeProject &&
-        (!common.contactId || activeProject.contactId === common.contactId)
+        activeProject && (!common.contactId || activeProject.contactId === common.contactId)
           ? activeProject.title
           : common.title || '关系分析'
       const generated = await integrateReports({
-        reuseScope: { token: requireToken(), contactId: common.contactId, context: ['project', projectId, common.conversationId, focus] },
+        reuseScope: {
+          token: requireToken(),
+          contactId: common.contactId,
+          context: ['project', projectId, common.conversationId, focus],
+        },
         focus: distillFocus(focus),
         provider,
         reports: inputs,
@@ -776,8 +796,7 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
   }
 
   const busy = runner.running || starting || creating
-  const canIntegrate =
-    selectedReports.length >= 2 && selectedScopes.size === 1 && !integrating
+  const canIntegrate = selectedReports.length >= 2 && selectedScopes.size === 1 && !integrating
 
   // 分析入口当前选中的对象：优先看项目归属，其次看正在处理的批次。
   const entryIdentity = identityOf({
@@ -795,322 +814,336 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
 
   return (
     <>
-      <div className={integrateOnly ? "mx-auto max-w-4xl" : "grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"}>
-        {!integrateOnly && <Card className="flex flex-col gap-4 p-5">
-          <SectionHeading
-            level={3}
-            title="上传聊天文件"
-            description="支持微信、QQ 等导出的 TXT / JSON / JSONL / HTML。超出单次容量时自动拆分为多个批次。"
-          />
-
-          {entryIdentity ? (
-            <div className="glass flex items-center gap-3 rounded-lg p-3">
-              <ContactAvatar
-                name={entryIdentity.name}
-                avatarUrl={entryIdentity.avatarUrl ?? null}
-                platform={entryIdentity.platform ?? null}
-                size="lg"
-                ring
-                showPlatformBadge
-                isGroup={entryIdentity.isGroup}
-              />
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="truncate text-[13px] font-medium text-ink">
-                  {entryIdentity.name}
-                </span>
-                <span className="text-[11px] text-ink-muted">
-                  {entryIdentity.platform
-                    ? (PLATFORM_LABELS[entryIdentity.platform] ?? '未知来源')
-                    : '未知来源'}
-                  {entryIdentity.isGroup ? ' · 群聊' : ''}
-                </span>
-              </div>
-            </div>
-          ) : null}
-
-          <label className="flex flex-col gap-1 text-[11px] text-ink-muted">
-            归入分析项目
-            <Select
-              value={activeProjectId ?? ''}
-              disabled={busy}
-              onChange={(event) => selectProject(event.target.value || null)}
-              className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12px] text-ink-soft"
-            >
-              <option value="">新项目（按文件自动创建）</option>
-              {projects.map((project) => (
-                <option key={project.id} value={project.id}>
-                  {project.title}
-                </option>
-              ))}
-            </Select>
-          </label>
-
-          <FocusInput
-            value={focus}
-            onChange={(value) => {
-              setFocus(value)
-              saveFocusDraft(value)
-            }}
-            disabled={busy}
-          />
-
-          <input
-            type="file"
-            accept=".txt,.json,.jsonl,.ndjson,.html,.htm,.log"
-            disabled={busy}
-            onChange={(event) => void handleFile(event.target.files?.[0] ?? null)}
-            className="w-full rounded-md border border-line bg-surface px-3 py-2 text-[12px] text-ink-soft file:mr-3 file:rounded file:border-0 file:bg-accent-soft file:px-2 file:py-1 file:text-accent"
-          />
-
-          {uploadError ? (
-            <p role="alert" className="text-[12px] text-danger">
-              {uploadError}
-            </p>
-          ) : null}
-
-          {uploaded ? (
-            <>
-              <div className="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4">
-                <Metric label="消息条数" value={uploaded.messages.length.toLocaleString('zh-CN')} />
-                <Metric label="文本长度" value={`${uploaded.chars.toLocaleString('zh-CN')} 字`} />
-                <Metric
-                  label="预计输入 Token"
-                  value={`约 ${uploaded.tokens.toLocaleString('zh-CN')}`}
-                />
-                <Metric
-                  label="处理方式"
-                  value={
-                    plan
-                      ? plan.singleShot
-                        ? '一次分析'
-                        : `${plan.ranges.length} 个批次`
-                      : '—'
-                  }
-                />
-              </div>
-              {uploaded.warnings.length > 0 ? (
-                <ul className="list-disc space-y-1 pl-5 text-[11px] text-warn">
-                  {uploaded.warnings.map((item) => (
-                    <li key={item}>{item}</li>
-                  ))}
-                </ul>
-              ) : null}
-
-              <ModelSelect
-                options={options}
-                selection={selection}
-                onChange={setSelection}
-                disabled={busy}
-                hint="上传时按当前模型容量判断是否需要拆分；更换模型只影响之后的分析请求。"
-              />
-
-              <ThinkingLevelSelect
-                providerId={selection?.providerId}
-                model={selection?.model}
-                level={thinkingLevel}
-                onChange={setThinkingLevel}
-                disabled={busy}
-              />
-
-              <label className="flex items-start gap-2 text-[12px] leading-relaxed text-ink-soft">
-                <input
-                  type="checkbox"
-                  className="mt-0.5"
-                  checked={consent}
-                  onChange={(event) => setConsent(event.target.checked)}
-                />
-                我同意把这份聊天文件的内容发送给所选模型，用于生成关系分析报告。
-              </label>
-            </>
-          ) : (
-            <p className="text-[12px] text-ink-muted">
-              选择文件后会显示消息条数、文本长度与预计 Token；未点击开始前不会调用模型。
-            </p>
-          )}
-
-          {current ? (
-            <>
-              {current.contactId ? (
-                <AnalysisMaterialSelect
-                  value={media.mode}
-                  onChange={media.setMode}
-                  imageCount={media.imageCount}
-                  visionModels={media.visionOptions}
-                  visionModelKey={media.visionModelKey}
-                  onVisionModelChange={media.setVisionModelKey}
-                  disabled={busy}
-                  busy={busy}
-                  notice={media.notice}
-                  progressText={
-                    media.progress
-                      ? `图片理解进度：${media.progress.done}/${media.progress.total}（缓存复用 ${media.progress.cached}）`
-                      : null
-                  }
-                />
-              ) : null}
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="primary"
-                  size="md"
-                  disabled={
-                    busy ||
-                    !consent ||
-                    !selection ||
-                    current.status === 'completed' ||
-                    current.status === 'synthesizing' ||
-                    current.status === 'saving'
-                  }
-                  onClick={() => void analyzeBatch(current)}
-                >
-                  {busy
-                    ? '正在处理…'
-                    : current.status === 'failed' || current.status === 'paused' || current.status === 'stopped'
-                      ? (current.batchTotal ?? 1) > 1
-                        ? '继续本批'
-                        : '继续分析'
-                      : (current.batchTotal ?? 1) > 1
-                        ? '分析本批'
-                        : '开始分析'}
-                </Button>
-                {current.status === 'completed' && current.reportId ? (
-                  <Button
-                    variant="secondary"
-                    size="md"
-                    onClick={() => void viewReport(current.reportId as string)}
-                  >
-                    查看{(current.batchTotal ?? 1) > 1 ? '本批' : ''}报告
-                  </Button>
-                ) : null}
-              </div>
-
-              <SessionStatusCard
-                session={current}
-                phase={runner.phase}
-                running={busy}
-                error={runner.error}
-                control={runner.control}
-                canPause={runner.phase?.kind === 'reading' || current.status === 'reading'}
-                contact={currentIdentity}
-                onPause={runner.pause}
-                onStop={() => runner.stop(current)}
-                onContinue={() => void handleContinue()}
-                onGenerate={() => void handleGenerate()}
-                onViewReport={
-                  current.reportId ? () => void viewReport(current.reportId as string) : undefined
-                }
-                onResumeSave={() => void handleResumeSave()}
-              />
-            </>
-          ) : null}
-        </Card>}
-
-        <div className="flex flex-col gap-5">
-          {!integrateOnly && <Card className="flex flex-col gap-3 p-5">
+      <div
+        className={
+          integrateOnly
+            ? 'mx-auto max-w-4xl'
+            : 'grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]'
+        }
+      >
+        {!integrateOnly && (
+          <Card className="flex flex-col gap-4 p-5">
             <SectionHeading
               level={3}
-              title="分析项目与批次"
-              description="上传记录与进度保存在服务端；失败批次可单独恢复，不影响其他批次。"
+              title="上传聊天文件"
+              description="支持微信、QQ 等导出的 TXT / JSON / JSONL / HTML。超出单次容量时自动拆分为多个批次。"
             />
-            {projects.length === 0 ? (
-              <p className="text-[12px] text-ink-muted">还没有分析项目，上传文件后会自动创建。</p>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {projects.slice(0, 8).map((project) => (
-                  <Button
-                    key={project.id}
-                    size="sm"
-                    variant={project.id === activeProjectId ? 'secondary' : 'ghost'}
-                    onClick={() => selectProject(project.id)}
-                  >
-                    {project.title}
-                  </Button>
-                ))}
-              </div>
-            )}
 
-            {activeProject ? (
+            {entryIdentity ? (
+              <div className="glass flex items-center gap-3 rounded-lg p-3">
+                <ContactAvatar
+                  name={entryIdentity.name}
+                  avatarUrl={entryIdentity.avatarUrl ?? null}
+                  platform={entryIdentity.platform ?? null}
+                  size="lg"
+                  ring
+                  showPlatformBadge
+                  isGroup={entryIdentity.isGroup}
+                />
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span className="truncate text-[13px] font-medium text-ink">
+                    {entryIdentity.name}
+                  </span>
+                  <span className="text-[11px] text-ink-muted">
+                    {entryIdentity.platform
+                      ? (PLATFORM_LABELS[entryIdentity.platform] ?? '未知来源')
+                      : '未知来源'}
+                    {entryIdentity.isGroup ? ' · 群聊' : ''}
+                  </span>
+                </div>
+              </div>
+            ) : null}
+
+            <label className="flex flex-col gap-1 text-[11px] text-ink-muted">
+              归入分析项目
+              <Select
+                value={activeProjectId ?? ''}
+                disabled={busy}
+                onChange={(event) => selectProject(event.target.value || null)}
+                className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12px] text-ink-soft"
+              >
+                <option value="">新项目（按文件自动创建）</option>
+                {projects.map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.title}
+                  </option>
+                ))}
+              </Select>
+            </label>
+
+            <FocusInput
+              value={focus}
+              onChange={(value) => {
+                setFocus(value)
+                saveFocusDraft(value)
+              }}
+              disabled={busy}
+            />
+
+            <input
+              type="file"
+              accept=".txt,.json,.jsonl,.ndjson,.html,.htm,.log"
+              disabled={busy}
+              onChange={(event) => void handleFile(event.target.files?.[0] ?? null)}
+              className="w-full rounded-md border border-line bg-surface px-3 py-2 text-[12px] text-ink-soft file:mr-3 file:rounded file:border-0 file:bg-accent-soft file:px-2 file:py-1 file:text-accent"
+            />
+
+            {uploadError ? (
+              <p role="alert" className="text-[12px] text-danger">
+                {uploadError}
+              </p>
+            ) : null}
+
+            {uploaded ? (
               <>
-                <p className="text-[11px] text-ink-muted">
-                  {activeProject.title} ·{' '}
-                  {batches.length > 1
-                    ? `已完成 ${completedBatches.length}/${batches.length} 批`
-                    : completedBatches.length > 0
-                      ? '已完成分析'
-                      : '待分析'}{' '}
-                  · 更新于 {formatDateTime(activeProject.updatedAt)}
-                </p>
-                {batches.length === 0 ? (
-                  <p className="text-[12px] text-ink-muted">该项目下还没有批次。</p>
-                ) : (
-                  <ul className="flex flex-col gap-2">
-                    {batches.map((batch, index) => (
-                      <li
-                        key={batch.id}
-                        className={`flex flex-col gap-1.5 rounded-md border px-3 py-2 ${
-                          current?.id === batch.id
-                            ? 'border-accent/40 bg-accent-soft/30'
-                            : 'border-line bg-surface'
-                        }`}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="truncate text-[12px] font-medium text-ink">
-                            {(batch.batchTotal ?? 1) > 1
-                              ? `第 ${(batch.batchIndex ?? index) + 1} 批 / ${batch.batchTotal}`
-                              : '完整记录'}
-                          </span>
-                          <Badge
-                            tone={
-                              batch.status === 'completed'
-                                ? 'success'
-                                : batch.status === 'failed'
-                                  ? 'warn'
-                                  : 'accent'
-                            }
-                            dot
-                          >
-                            {STATUS_LABEL[batch.status] ?? batch.status}
-                          </Badge>
-                        </div>
-                        <p className="text-[10px] text-ink-muted">
-                          {formatRange(batch.rangeFirstAt, batch.rangeLastAt)} · 消息{' '}
-                          {batch.rangeFrom ?? 0}–{batch.rangeTo ?? batch.messageTotal}（{batch.messageTotal} 条）
-                          {batch.model ? ` · ${batch.model}` : ''}
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            disabled={busy}
-                            onClick={() => void analyzeBatch(batch)}
-                          >
-                            {batch.status === 'completed'
-                              ? '查看报告'
-                              : batch.status === 'failed' || batch.status === 'paused' || batch.status === 'stopped'
-                                ? (batch.batchTotal ?? 1) > 1
-                                  ? '恢复本批'
-                                  : '恢复分析'
-                                : (batch.batchTotal ?? 1) > 1
-                                  ? '分析本批'
-                                  : '开始分析'}
-                          </Button>
-                          {batch.status !== 'completed' ? (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              disabled={busy}
-                              onClick={() => void selectBatch(batch.id)}
-                            >
-                              查看进度
-                            </Button>
-                          ) : null}
-                        </div>
-                      </li>
+                <div className="grid grid-cols-2 gap-2 text-[11px] sm:grid-cols-4">
+                  <Metric
+                    label="消息条数"
+                    value={uploaded.messages.length.toLocaleString('zh-CN')}
+                  />
+                  <Metric label="文本长度" value={`${uploaded.chars.toLocaleString('zh-CN')} 字`} />
+                  <Metric
+                    label="预计输入 Token"
+                    value={`约 ${uploaded.tokens.toLocaleString('zh-CN')}`}
+                  />
+                  <Metric
+                    label="处理方式"
+                    value={
+                      plan ? (plan.singleShot ? '一次分析' : `${plan.ranges.length} 个批次`) : '—'
+                    }
+                  />
+                </div>
+                {uploaded.warnings.length > 0 ? (
+                  <ul className="list-disc space-y-1 pl-5 text-[11px] text-warn">
+                    {uploaded.warnings.map((item) => (
+                      <li key={item}>{item}</li>
                     ))}
                   </ul>
-                )}
+                ) : null}
+
+                <ModelSelect
+                  options={options}
+                  selection={selection}
+                  onChange={setSelection}
+                  disabled={busy}
+                  hint="上传时按当前模型容量判断是否需要拆分；更换模型只影响之后的分析请求。"
+                />
+
+                <ThinkingLevelSelect
+                  providerId={selection?.providerId}
+                  model={selection?.model}
+                  level={thinkingLevel}
+                  onChange={setThinkingLevel}
+                  disabled={busy}
+                />
+
+                <label className="flex items-start gap-2 text-[12px] leading-relaxed text-ink-soft">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={consent}
+                    onChange={(event) => setConsent(event.target.checked)}
+                  />
+                  我同意把这份聊天文件的内容发送给所选模型，用于生成关系分析报告。
+                </label>
+              </>
+            ) : (
+              <p className="text-[12px] text-ink-muted">
+                选择文件后会显示消息条数、文本长度与预计 Token；未点击开始前不会调用模型。
+              </p>
+            )}
+
+            {current ? (
+              <>
+                {current.contactId ? (
+                  <AnalysisMaterialSelect
+                    value={media.mode}
+                    onChange={media.setMode}
+                    imageCount={media.imageCount}
+                    visionModels={media.visionOptions}
+                    visionModelKey={media.visionModelKey}
+                    onVisionModelChange={media.setVisionModelKey}
+                    disabled={busy}
+                    busy={busy}
+                    notice={media.notice}
+                    progressText={
+                      media.progress
+                        ? `图片理解进度：${media.progress.done}/${media.progress.total}（缓存复用 ${media.progress.cached}）`
+                        : null
+                    }
+                  />
+                ) : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="primary"
+                    size="md"
+                    disabled={
+                      busy ||
+                      !consent ||
+                      !selection ||
+                      current.status === 'completed' ||
+                      current.status === 'synthesizing' ||
+                      current.status === 'saving'
+                    }
+                    onClick={() => void analyzeBatch(current)}
+                  >
+                    {busy
+                      ? '正在处理…'
+                      : current.status === 'failed' ||
+                          current.status === 'paused' ||
+                          current.status === 'stopped'
+                        ? (current.batchTotal ?? 1) > 1
+                          ? '继续本批'
+                          : '继续分析'
+                        : (current.batchTotal ?? 1) > 1
+                          ? '分析本批'
+                          : '开始分析'}
+                  </Button>
+                  {current.status === 'completed' && current.reportId ? (
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      onClick={() => void viewReport(current.reportId as string)}
+                    >
+                      查看{(current.batchTotal ?? 1) > 1 ? '本批' : ''}报告
+                    </Button>
+                  ) : null}
+                </div>
+
+                <SessionStatusCard
+                  session={current}
+                  phase={runner.phase}
+                  running={busy}
+                  error={runner.error}
+                  control={runner.control}
+                  canPause={runner.phase?.kind === 'reading' || current.status === 'reading'}
+                  contact={currentIdentity}
+                  onPause={runner.pause}
+                  onStop={() => runner.stop(current)}
+                  onContinue={() => void handleContinue()}
+                  onGenerate={() => void handleGenerate()}
+                  onViewReport={
+                    current.reportId ? () => void viewReport(current.reportId as string) : undefined
+                  }
+                  onResumeSave={() => void handleResumeSave()}
+                />
               </>
             ) : null}
-          </Card>}
+          </Card>
+        )}
+
+        <div className="flex flex-col gap-5">
+          {!integrateOnly && (
+            <Card className="flex flex-col gap-3 p-5">
+              <SectionHeading
+                level={3}
+                title="分析项目与批次"
+                description="上传记录与进度保存在服务端；失败批次可单独恢复，不影响其他批次。"
+              />
+              {projects.length === 0 ? (
+                <p className="text-[12px] text-ink-muted">还没有分析项目，上传文件后会自动创建。</p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {projects.slice(0, 8).map((project) => (
+                    <Button
+                      key={project.id}
+                      size="sm"
+                      variant={project.id === activeProjectId ? 'secondary' : 'ghost'}
+                      onClick={() => selectProject(project.id)}
+                    >
+                      {project.title}
+                    </Button>
+                  ))}
+                </div>
+              )}
+
+              {activeProject ? (
+                <>
+                  <p className="text-[11px] text-ink-muted">
+                    {activeProject.title} ·{' '}
+                    {batches.length > 1
+                      ? `已完成 ${completedBatches.length}/${batches.length} 批`
+                      : completedBatches.length > 0
+                        ? '已完成分析'
+                        : '待分析'}{' '}
+                    · 更新于 {formatDateTime(activeProject.updatedAt)}
+                  </p>
+                  {batches.length === 0 ? (
+                    <p className="text-[12px] text-ink-muted">该项目下还没有批次。</p>
+                  ) : (
+                    <ul className="flex flex-col gap-2">
+                      {batches.map((batch, index) => (
+                        <li
+                          key={batch.id}
+                          className={`flex flex-col gap-1.5 rounded-md border px-3 py-2 ${
+                            current?.id === batch.id
+                              ? 'border-accent/40 bg-accent-soft/30'
+                              : 'border-line bg-surface'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="truncate text-[12px] font-medium text-ink">
+                              {(batch.batchTotal ?? 1) > 1
+                                ? `第 ${(batch.batchIndex ?? index) + 1} 批 / ${batch.batchTotal}`
+                                : '完整记录'}
+                            </span>
+                            <Badge
+                              tone={
+                                batch.status === 'completed'
+                                  ? 'success'
+                                  : batch.status === 'failed'
+                                    ? 'warn'
+                                    : 'accent'
+                              }
+                              dot
+                            >
+                              {STATUS_LABEL[batch.status] ?? batch.status}
+                            </Badge>
+                          </div>
+                          <p className="text-[10px] text-ink-muted">
+                            {formatRange(batch.rangeFirstAt, batch.rangeLastAt)} · 消息{' '}
+                            {batch.rangeFrom ?? 0}–{batch.rangeTo ?? batch.messageTotal}（
+                            {batch.messageTotal} 条）
+                            {batch.model ? ` · ${batch.model}` : ''}
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={busy}
+                              onClick={() => void analyzeBatch(batch)}
+                            >
+                              {batch.status === 'completed'
+                                ? '查看报告'
+                                : batch.status === 'failed' ||
+                                    batch.status === 'paused' ||
+                                    batch.status === 'stopped'
+                                  ? (batch.batchTotal ?? 1) > 1
+                                    ? '恢复本批'
+                                    : '恢复分析'
+                                  : (batch.batchTotal ?? 1) > 1
+                                    ? '分析本批'
+                                    : '开始分析'}
+                            </Button>
+                            {batch.status !== 'completed' ? (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={busy}
+                                onClick={() => void selectBatch(batch.id)}
+                              >
+                                查看进度
+                              </Button>
+                            ) : null}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              ) : null}
+            </Card>
+          )}
 
           <Card className="flex flex-col gap-3 p-5">
             <SectionHeading
@@ -1237,61 +1270,67 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
             ) : null}
           </Card>
 
-          {!integrateOnly && <Card id="report-history" className="flex scroll-mt-20 flex-col gap-3 p-5">
-            <SectionHeading level={3} title="历史报告" description="每次分析都会保存为独立记录。" />
-            {reports.length === 0 ? (
-              <p className="text-[12px] text-ink-muted">还没有保存的报告。</p>
-            ) : (
-              <ul className="flex flex-col gap-2">
-                {reports.slice(0, 10).map((report) => {
-                  const identity = identityOf({ contactId: report.contactId, name: report.title })
-                  return (
-                    <li
-                      key={report.id}
-                      className="flex flex-col gap-1 rounded-md border border-line bg-surface px-3 py-2"
-                    >
-                      <div className="flex items-center gap-2">
-                        {identity ? (
-                          <ContactAvatar
-                            name={identity.name}
-                            avatarUrl={identity.avatarUrl ?? null}
-                            platform={identity.platform ?? null}
-                            size="sm"
-                            showPlatformBadge
-                            isGroup={identity.isGroup}
-                          />
-                        ) : null}
-                        <span className="min-w-0 flex-1 truncate text-[12px] text-ink">
-                          {report.title}
-                        </span>
-                        {report.reportKind === 'integrated' ? (
-                          <Badge tone="accent">整合</Badge>
-                        ) : null}
-                      </div>
-                      <p className="text-[10px] text-ink-muted">
-                        {formatDateTime(report.createdAt)}
-                        {report.modelName ? ` · ${report.modelName}` : ''}
-                      </p>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="self-start"
-                        onClick={() =>
-                          openReportContent(report.content, {
-                            contactId: report.contactId,
-                            name: report.title,
-                            focus: focusOfReport(report.id),
-                          })
-                        }
+          {!integrateOnly && (
+            <Card id="report-history" className="flex scroll-mt-20 flex-col gap-3 p-5">
+              <SectionHeading
+                level={3}
+                title="历史报告"
+                description="每次分析都会保存为独立记录。"
+              />
+              {reports.length === 0 ? (
+                <p className="text-[12px] text-ink-muted">还没有保存的报告。</p>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {reports.slice(0, 10).map((report) => {
+                    const identity = identityOf({ contactId: report.contactId, name: report.title })
+                    return (
+                      <li
+                        key={report.id}
+                        className="flex flex-col gap-1 rounded-md border border-line bg-surface px-3 py-2"
                       >
-                        查看报告
-                      </Button>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-          </Card>}
+                        <div className="flex items-center gap-2">
+                          {identity ? (
+                            <ContactAvatar
+                              name={identity.name}
+                              avatarUrl={identity.avatarUrl ?? null}
+                              platform={identity.platform ?? null}
+                              size="sm"
+                              showPlatformBadge
+                              isGroup={identity.isGroup}
+                            />
+                          ) : null}
+                          <span className="min-w-0 flex-1 truncate text-[12px] text-ink">
+                            {report.title}
+                          </span>
+                          {report.reportKind === 'integrated' ? (
+                            <Badge tone="accent">整合</Badge>
+                          ) : null}
+                        </div>
+                        <p className="text-[10px] text-ink-muted">
+                          {formatDateTime(report.createdAt)}
+                          {report.modelName ? ` · ${report.modelName}` : ''}
+                        </p>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="self-start"
+                          onClick={() =>
+                            openReportContent(report.content, {
+                              contactId: report.contactId,
+                              name: report.title,
+                              focus: focusOfReport(report.id),
+                            })
+                          }
+                        >
+                          查看报告
+                        </Button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </Card>
+          )}
         </div>
       </div>
 
@@ -1320,15 +1359,13 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
               取消
             </Button>
             <Button size="sm" disabled={integrating} onClick={() => void handleIntegrate()}>
-              {integrating ? integratePhase ?? '正在整合…' : '确认整合'}
+              {integrating ? (integratePhase ?? '正在整合…') : '确认整合'}
             </Button>
           </>
         }
       >
         <div className="flex flex-col gap-3 text-[12px] text-ink-soft">
-          <p>
-            整合 {selectedReportIds.length} 份报告会产生额外 token 费用；原始报告保持不变。
-          </p>
+          <p>整合 {selectedReportIds.length} 份报告会产生额外 token 费用；原始报告保持不变。</p>
           <FocusInput
             value={focus}
             onChange={(value) => {
@@ -1368,15 +1405,25 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
       <Dialog open={reportOpen} onClose={() => setReportOpen(false)} title="关系分析报告" size="lg">
         {viewing ? (
           <CloudReportView
-            content={viewing} ownerId={viewingMeta?.contactId}
+            content={viewing}
+            ownerId={viewingMeta?.contactId}
             identity={viewingMeta?.identity ?? null}
             focus={viewingMeta?.focus ?? null}
             onViewEvidence={viewingMeta?.contactId ? setEvidenceIds : undefined}
-            history={reports.filter((report) => Boolean(viewingMeta?.contactId) && report.contactId === viewingMeta?.contactId)}
+            history={reports.filter(
+              (report) =>
+                Boolean(viewingMeta?.contactId) && report.contactId === viewingMeta?.contactId,
+            )}
           />
         ) : null}
       </Dialog>
-      <EvidenceDialog contactId={viewingMeta?.contactId} conversationId={viewing?.scope?.conversationId} open={evidenceIds.length > 0} ids={evidenceIds} onClose={() => setEvidenceIds([])} />
+      <EvidenceDialog
+        contactId={viewingMeta?.contactId}
+        conversationId={viewing?.scope?.conversationId}
+        open={evidenceIds.length > 0}
+        ids={evidenceIds}
+        onClose={() => setEvidenceIds([])}
+      />
     </>
   )
 }

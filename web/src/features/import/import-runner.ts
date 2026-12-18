@@ -6,7 +6,13 @@ import {
   upsertConversation,
 } from './cloud'
 import { fetchWechatMessages, listWechatSessions, toNormalizedMessage } from './wechat'
-import { isJobActive, markJobActive, useImportJobStore, consumeImportIntent, type ImportJob } from './import-jobs'
+import {
+  isJobActive,
+  markJobActive,
+  useImportJobStore,
+  consumeImportIntent,
+  type ImportJob,
+} from './import-jobs'
 import { AppError, errorCodes } from '@/lib/errors'
 
 /**
@@ -44,8 +50,12 @@ function messageOf(error: unknown): string {
 async function conversationStillExists(token: string, job: ImportJob): Promise<boolean> {
   try {
     const saved = await getCloudConversation(token, job.conversationId!)
-    if (saved.externalId !== job.sessionId || (job.contactId && job.contactId !== saved.contactId) ||
-        saved.kind !== (job.kind === 'group' ? 'group' : 'direct')) throw new Error('原任务与本机会话不匹配，已暂停导入。')
+    if (
+      saved.externalId !== job.sessionId ||
+      (job.contactId && job.contactId !== saved.contactId) ||
+      saved.kind !== (job.kind === 'group' ? 'group' : 'direct')
+    )
+      throw new Error('原任务与本机会话不匹配，已暂停导入。')
     return true
   } catch (error) {
     if (error instanceof AppError && error.code === errorCodes.notFound) return false
@@ -144,7 +154,8 @@ export async function runImportJob(token: string, jobId: string): Promise<Import
         offset,
       })
       // 每批响应都带该会话符合筛选条件的消息总数，用它作为本次任务的总量基准。
-      if (page.isGroup !== (job.kind === 'group')) throw new Error('微信返回的会话类型与导入任务不一致，本批未保存。')
+      if (page.isGroup !== (job.kind === 'group'))
+        throw new Error('微信返回的会话类型与导入任务不一致，本批未保存。')
       total = page.total
       if (page.items.length === 0) break
 

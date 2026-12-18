@@ -90,8 +90,7 @@ export function ThinkingLevelSelect({
   onChange: (level: ThinkingLevel) => void
   disabled?: boolean
 }) {
-  const supported =
-    providerId && model ? thinkingSupportFor(providerId, model) !== 'none' : false
+  const supported = providerId && model ? thinkingSupportFor(providerId, model) !== 'none' : false
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -158,7 +157,9 @@ function phaseLabel(phase: EnginePhase | null, session: AnalysisSession): string
   if (session.status === 'paused') return '任务已暂停，进度已保存'
   if (session.status === 'stopped') return '任务已停止，进度已保存'
   if (session.cursor >= session.messageTotal && session.messageTotal > 0) {
-    return session.memory.some((entry) => entry.skipped) ? '分段处理完成，部分片段无法判断' : '聊天记录已全部阅读'
+    return session.memory.some((entry) => entry.skipped)
+      ? '分段处理完成，部分片段无法判断'
+      : '聊天记录已全部阅读'
   }
   if (session.cursor > 0) return '上次阅读位置已保存'
   return '准备开始'
@@ -187,7 +188,10 @@ export function TokenSummary({ requests }: { requests: AnalysisRequestLog[] }) {
 
   return (
     <p className="text-[10px] leading-relaxed text-ink-muted">
-      近期记录 {requests.length} 次 · {missing === requests.length ? '用量未知' : `已记录输入 ${promptTokens} / 输出 ${completionTokens} tokens`}
+      近期记录 {requests.length} 次 ·{' '}
+      {missing === requests.length
+        ? '用量未知'
+        : `已记录输入 ${promptTokens} / 输出 ${completionTokens} tokens`}
       {missing ? ` · ${missing} 次回执不全` : ''}
       {reasoningTokens !== null ? ` · 思考 ${reasoningTokens}` : ''}
       {cachedTokens !== null
@@ -199,33 +203,85 @@ export function TokenSummary({ requests }: { requests: AnalysisRequestLog[] }) {
 }
 
 type MeterRow = {
-  provider: string; model: string; stage: string; status: string; requests: string; reused: string
-  input: string | null; output: string | null; reasoning: string | null; cached: string | null
-  written: string | null; missing_usage: string; amount: string | null; currency: string | null
+  provider: string
+  model: string
+  stage: string
+  status: string
+  requests: string
+  reused: string
+  input: string | null
+  output: string | null
+  reasoning: string | null
+  cached: string | null
+  written: string | null
+  missing_usage: string
+  amount: string | null
+  currency: string | null
 }
-function SessionMeter({ id, running, status, requests }: {
-  id: string; running: boolean; status: string; requests: AnalysisRequestLog[]
+function SessionMeter({
+  id,
+  running,
+  status,
+  requests,
+}: {
+  id: string
+  running: boolean
+  status: string
+  requests: AnalysisRequestLog[]
 }) {
-  const [rows, setRows] = useState<MeterRow[]>([])
+  const [meter, setMeter] = useState<{ id: string; status: string; rows: MeterRow[] } | null>(null)
+  const rows = meter?.id === id && meter.status === status ? meter.rows : []
   useEffect(() => {
     let active = true
     const token = currentToken()
-    setRows([])
     if (running || !token) return
-    void apiRequest<{ items: MeterRow[] }>(`/api/v1/analysis/sessions/calls/usage?sessionId=${id}`, { token })
-      .then(({ items }) => { if (active) setRows(items) }).catch(() => { if (active) setRows([]) })
-    return () => { active = false }
+    void apiRequest<{ items: MeterRow[] }>(
+      `/api/v1/analysis/sessions/calls/usage?sessionId=${id}`,
+      { token },
+    )
+      .then(({ items }) => {
+        if (active) setMeter({ id, status, rows: items })
+      })
+      .catch(() => {
+        if (active) setMeter(null)
+      })
+    return () => {
+      active = false
+    }
   }, [id, running, status])
   if (running || !rows.length) return requests.length ? <TokenSummary requests={requests} /> : null
-  const total = (field: 'requests' | 'reused' | 'missing_usage') => rows.reduce((n, row) => n + Number(row[field]), 0)
-  const labels: Record<string,string> = { read:'分段', merge:'合并', report:'报告', success:'成功', invalid:'格式异常',
-    timeout:'超时', unknown:'未知', aborted:'已中断', pending:'尚无回执', reused:'本机复用', rejected:'请求被拒绝' }
-  return <details className="text-xs leading-relaxed text-ink-muted">
-    <summary className="cursor-pointer">模型请求 {total('requests')} 次 · 本机复用 {total('reused')} 次 · 用量不全 {total('missing_usage')} 次</summary>
-    {rows.map((r,i) => <p key={i}>{r.provider} / {r.model} · {labels[r.stage] ?? r.stage} · {labels[r.status] ?? r.status}
-      {r.status === 'reused' ? ` ${r.reused} 次` : ` ${r.requests} 次 · 已知输入 ${r.input ?? '未知'} / 输出 ${r.output ?? '未知'} · 推理 ${r.reasoning ?? '未知'} · 缓存读取 ${r.cached ?? '未知'} / 写入 ${r.written ?? '未知'} · 费用 ${r.amount ? r.amount + ' ' + r.currency : '未知'}`}</p>)}
-    <p>按供应商回执汇总。缺失用量未计入，实际扣费以账单为准。</p>
-  </details>
+  const total = (field: 'requests' | 'reused' | 'missing_usage') =>
+    rows.reduce((n, row) => n + Number(row[field]), 0)
+  const labels: Record<string, string> = {
+    read: '分段',
+    merge: '合并',
+    report: '报告',
+    success: '成功',
+    invalid: '格式异常',
+    timeout: '超时',
+    unknown: '未知',
+    aborted: '已中断',
+    pending: '尚无回执',
+    reused: '本机复用',
+    rejected: '请求被拒绝',
+  }
+  return (
+    <details className="text-xs leading-relaxed text-ink-muted">
+      <summary className="cursor-pointer">
+        模型请求 {total('requests')} 次 · 本机复用 {total('reused')} 次 · 用量不全{' '}
+        {total('missing_usage')} 次
+      </summary>
+      {rows.map((r, i) => (
+        <p key={i}>
+          {r.provider} / {r.model} · {labels[r.stage] ?? r.stage} · {labels[r.status] ?? r.status}
+          {r.status === 'reused'
+            ? ` ${r.reused} 次`
+            : ` ${r.requests} 次 · 已知输入 ${r.input ?? '未知'} / 输出 ${r.output ?? '未知'} · 推理 ${r.reasoning ?? '未知'} · 缓存读取 ${r.cached ?? '未知'} / 写入 ${r.written ?? '未知'} · 费用 ${r.amount ? r.amount + ' ' + r.currency : '未知'}`}
+        </p>
+      ))}
+      <p>按供应商回执汇总。缺失用量未计入，实际扣费以账单为准。</p>
+    </details>
+  )
 }
 
 /** 统一的会话进度卡片：真实条数、真实阶段，不显示虚假百分比。 */
@@ -310,7 +366,9 @@ export function SessionStatusCard({
         </div>
         <div className="rounded border border-line bg-surface/70 px-2 py-1.5">
           <p className="text-[10px] text-ink-muted">剩余</p>
-          <p className="text-ink tabular-nums">{Math.max(session.messageTotal - session.cursor, 0)}</p>
+          <p className="text-ink tabular-nums">
+            {Math.max(session.messageTotal - session.cursor, 0)}
+          </p>
         </div>
         <div className="rounded border border-line bg-surface/70 px-2 py-1.5">
           <p className="text-[10px] text-ink-muted">已阅读比例</p>
@@ -319,10 +377,19 @@ export function SessionStatusCard({
       </div>
 
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-line">
-        <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${percent}%` }} />
+        <div
+          className="h-full rounded-full bg-accent transition-all"
+          style={{ width: `${percent}%` }}
+        />
       </div>
 
-      <SessionMeter key={session.id} id={session.id} running={running} status={session.status} requests={session.requests} />
+      <SessionMeter
+        key={session.id}
+        id={session.id}
+        running={running}
+        status={session.status}
+        requests={session.requests}
+      />
 
       {saving && !running ? (
         <p className="text-[10px] leading-relaxed text-warn">
@@ -357,12 +424,7 @@ export function SessionStatusCard({
                 {control === 'pausing' ? '正在暂停…' : '暂停'}
               </Button>
             ) : null}
-            <Button
-              size="sm"
-              variant="danger"
-              onClick={onStop}
-              disabled={control === 'stopping'}
-            >
+            <Button size="sm" variant="danger" onClick={onStop} disabled={control === 'stopping'}>
               {control === 'stopping' ? '正在停止…' : '停止'}
             </Button>
           </>
@@ -378,12 +440,7 @@ export function SessionStatusCard({
           </Button>
         ) : null}
         {!running && session.status === 'paused' ? (
-          <Button
-            size="sm"
-            variant="danger"
-            onClick={onStop}
-            disabled={control === 'stopping'}
-          >
+          <Button size="sm" variant="danger" onClick={onStop} disabled={control === 'stopping'}>
             {control === 'stopping' ? '正在停止…' : '停止'}
           </Button>
         ) : null}
@@ -448,7 +505,8 @@ export function FailureNotice({ error }: { error: AnalysisFailureView }) {
             <div className="flex gap-1">
               <dt className="text-ink-muted">temperature：</dt>
               <dd className="text-ink-soft">
-                {error.diagnostics.temperature === null || error.diagnostics.temperature === undefined
+                {error.diagnostics.temperature === null ||
+                error.diagnostics.temperature === undefined
                   ? '未发送'
                   : error.diagnostics.temperature}
               </dd>

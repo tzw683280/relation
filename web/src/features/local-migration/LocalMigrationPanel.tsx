@@ -71,7 +71,10 @@ export function LocalMigrationPanel() {
     : false
 
   return (
-    <section aria-label="旧设备历史数据迁移" className="surface-plain flex flex-col gap-4 rounded-lg p-5">
+    <section
+      aria-label="旧设备历史数据迁移"
+      className="surface-plain flex flex-col gap-4 rounded-lg p-5"
+    >
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-2 text-sm font-semibold text-ink">
           <Icon name="upload" size={16} className="text-accent" />
@@ -127,8 +130,8 @@ export function LocalMigrationPanel() {
             {result.contacts.unsupported}
           </p>
           <p>
-            会话：新增 {result.conversations.imported}，已存在 {result.conversations.existing}，未迁移{' '}
-            {result.conversations.unsupported}
+            会话：新增 {result.conversations.imported}，已存在 {result.conversations.existing}
+            ，未迁移 {result.conversations.unsupported}
           </p>
           <p>
             消息：新增 {result.messages.imported}，重复跳过 {result.messages.duplicates}，未迁移{' '}

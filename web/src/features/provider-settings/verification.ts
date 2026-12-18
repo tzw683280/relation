@@ -137,10 +137,7 @@ export async function checkModelAccess(
   const checkedAt = Date.now()
   try {
     // 检测请求也用低档：思考预算必须小于输出上限，否则支持 thinking_budget 的供应商会直接 400。
-    const probeTokens = Math.max(
-      outputBudgetFor(config.providerId, model, 64, 0, 'low'),
-      1024,
-    )
+    const probeTokens = Math.max(outputBudgetFor(config.providerId, model, 64, 0, 'low'), 1024)
     const completion = await requestChatCompletion({
       config,
       body: {

@@ -6,7 +6,7 @@ Relation 是一款 Windows 本地关系档案工具。它将你选择的微信�
 
 从 [GitHub Releases](https://github.com/tzw683280/relation/releases/latest) 下载 `Relation-Setup-x64.exe` 和同一版本的 `Relation-Setup-x64.exe.sha256`。在 PowerShell 中用 `Get-FileHash .\Relation-Setup-x64.exe -Algorithm SHA256` 核对哈希。安装包未签名。
 
-当前源码版本为 **v0.1.3**。安装要求为 **Windows 11 25H2 或更新版本，x64，内部版本 26200 起**。需要 Microsoft Edge WebView2 Evergreen Runtime。缺少该组件时，安装程序会启动微软官方安装流程。Node、Python 与桌面启动器需要的 .NET 运行时随安装包提供。
+源码中的 Relation 版本为 **v0.1.4**。可下载的正式版本以 GitHub Releases 为准。安装要求为 **Windows 11 25H2 或更新版本，x64，内部版本 26200 起**。需要 Microsoft Edge WebView2 Evergreen Runtime。缺少该组件时，安装程序会启动微软官方安装流程。Node、Python 与桌面启动器需要的 .NET 运行时随安装包提供。
 
 ## 导入与分析
 

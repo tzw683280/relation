@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { version as APP_VERSION } from '../../../package.json'
 
 import { AppError, errorCodes, isAppError } from '@/lib/errors'
 import { logger } from '@/lib/logging/logger'
@@ -30,7 +31,6 @@ import { createContactKey, loadContactKey, requireSession } from '@/lib/vault/ke
  * - API Key 存放在独立数据库，从不进入备份。
  */
 
-const APP_VERSION = '0.1.1'
 const MANIFEST_AAD = utf8('RABK|manifest|1')
 const CHUNK_AAD = (index: number): Uint8Array<ArrayBuffer> => utf8(`RABK|chunk|${index}|1`)
 const CHUNK_SIZE = 256
@@ -283,12 +283,7 @@ export async function createBackup(
   for (let start = 0; start < records.length; start += CHUNK_SIZE) {
     const slice = records.slice(start, start + CHUNK_SIZE)
     const index = chunks.length
-    const cipher = await encryptJson(
-      backupKey,
-      { records: slice },
-      backupAad('chunk', index),
-      1,
-    )
+    const cipher = await encryptJson(backupKey, { records: slice }, backupAad('chunk', index), 1)
     const ctBytes = new Uint8Array(cipher.ct)
     const hash = await sha256Hex(ctBytes)
     chunks.push({
@@ -503,10 +498,7 @@ async function openBackup(content: string, password: string): Promise<OpenedBack
   return { file, manifest, records }
 }
 
-export async function inspectBackup(
-  content: string,
-  password: string,
-): Promise<BackupPreview> {
+export async function inspectBackup(content: string, password: string): Promise<BackupPreview> {
   const opened = await openBackup(content, password)
   const contacts = opened.records
     .filter((item) => item.store === 'contacts')
@@ -617,7 +609,13 @@ async function verifyShadow(
     await decryptJson(
       key,
       firstContact.enc,
-      recordAad('contacts', firstContact.id, firstContact.id, firstContact.enc.ev, firstContact.enc.kv),
+      recordAad(
+        'contacts',
+        firstContact.id,
+        firstContact.id,
+        firstContact.enc.ev,
+        firstContact.enc.kv,
+      ),
     )
   }
 }
@@ -706,7 +704,9 @@ export async function restoreBackup(options: BackupRestoreOptions): Promise<Rest
       },
     )
 
-    await updateJob(job.id, { progress: { current: rows.length, total: rows.length, phase: 'verify' } })
+    await updateJob(job.id, {
+      progress: { current: rows.length, total: rows.length, phase: 'verify' },
+    })
     await recalculateStats(contactIds)
     await finishJob(job.id, 'done', { checkpoint: 'complete' })
     logger.info('backup_restored', { mode: options.mode, records: rows.length })

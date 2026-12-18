@@ -164,10 +164,7 @@ function readJobs(scope: string): ImportJob[] {
 
 function writeJobs(scope: string, jobs: ImportJob[]): void {
   try {
-    localStorage.setItem(
-      storageKey(scope),
-      JSON.stringify({ jobs: jobs.slice(0, MAX_JOBS) }),
-    )
+    localStorage.setItem(storageKey(scope), JSON.stringify({ jobs: jobs.slice(0, MAX_JOBS) }))
   } catch {
     // 隐私模式下无法持久化：不影响当前页面内的导入，只影响刷新后恢复。
   }
@@ -231,9 +228,7 @@ export const useImportJobStore = create<ImportJobState>((set, get) => {
       if (isJobActive(local.id)) continue
       if (item.updatedAt > local.updatedAt) merged.set(item.id, item)
     }
-    const jobs = [...merged.values()]
-      .sort((a, b) => b.updatedAt - a.updatedAt)
-      .slice(0, MAX_JOBS)
+    const jobs = [...merged.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_JOBS)
     writeJobs(targetScope, jobs)
     set({ jobs })
     // 网络恢复或重新进入导入页时，自动重试尚未成功同步的任务。

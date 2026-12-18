@@ -30,11 +30,21 @@ describe('表单控件', () => {
   it('应用选择菜单支持分组、键盘跳过禁用项与取消', async () => {
     const user = userEvent.setup()
     const changes: string[] = []
-    render(<Select label="供应商" defaultValue="a" onChange={event => changes.push(event.target.value)}>
-      <optgroup label="已配置">
-        <option value="a">甲</option><option disabled value="b">乙</option><option value="c">丙</option>
-      </optgroup>
-    </Select>)
+    render(
+      <Select
+        label="供应商"
+        defaultValue="a"
+        onChange={(event) => changes.push(event.target.value)}
+      >
+        <optgroup label="已配置">
+          <option value="a">甲</option>
+          <option disabled value="b">
+            乙
+          </option>
+          <option value="c">丙</option>
+        </optgroup>
+      </Select>,
+    )
     const field = screen.getByLabelText('供应商')
     await user.click(field)
     const popup = screen.getByRole('listbox')

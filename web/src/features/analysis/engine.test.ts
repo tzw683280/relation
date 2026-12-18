@@ -182,9 +182,9 @@ describe('容量判断与分段计划', () => {
       source: 'conservative',
     })
     // 30k 字符的聊天记录在 1M 模型下一次即可分析。
-    expect(planReading(makeMessages(60, 500), 'deepseek-flash', { providerId: 'deepseek' }).singleShot).toBe(
-      true,
-    )
+    expect(
+      planReading(makeMessages(60, 500), 'deepseek-flash', { providerId: 'deepseek' }).singleShot,
+    ).toBe(true)
   })
 
   it('超出容量时按 token 预算切分且不丢消息', () => {
@@ -203,9 +203,10 @@ describe('容量判断与分段计划', () => {
 describe('聊天文本解析', () => {
   it('解析 TXT 并保留时间、发送者与正文', () => {
     const parsed = parseTxtChat(
-      ['[2026-01-01 12:30:00] 用户A：今天过得怎么样？', '[2026-01-01 12:31:20] 用户B：还不错，你呢？'].join(
-        '\n',
-      ),
+      [
+        '[2026-01-01 12:30:00] 用户A：今天过得怎么样？',
+        '[2026-01-01 12:31:20] 用户B：还不错，你呢？',
+      ].join('\n'),
     )
     expect(parsed.messages).toHaveLength(2)
     expect(parsed.messages[0]).toMatchObject({ sender: '用户A', text: '今天过得怎么样？' })
@@ -241,8 +242,14 @@ describe('报告结构与证据绑定', () => {
       headline: '标题',
       overview: '概况',
       sections: [
-        { key: '双方关系概况', claims: [{ conclusion: '经常互相问候', judgement: '事实', evidenceMessageIds: ['m-1'] }] },
-        { key: 'overview', claims: [{ conclusion: '关系稳定', judgement: 'inference', evidenceMessageIds: ['m-2'] }] },
+        {
+          key: '双方关系概况',
+          claims: [{ conclusion: '经常互相问候', judgement: '事实', evidenceMessageIds: ['m-1'] }],
+        },
+        {
+          key: 'overview',
+          claims: [{ conclusion: '关系稳定', judgement: 'inference', evidenceMessageIds: ['m-2'] }],
+        },
       ],
     })
     const claims = draft.sections.get('overview') ?? []
@@ -256,7 +263,12 @@ describe('报告结构与证据绑定', () => {
       [
         { id: 'a', conclusion: '有证据', judgement: 'fact', evidenceMessageIds: ['m-1'] },
         { id: 'b', conclusion: '伪造证据', judgement: 'fact', evidenceMessageIds: ['不存在'] },
-        { id: 'c', conclusion: '证据不足', judgement: 'insufficient_evidence', evidenceMessageIds: [] },
+        {
+          id: 'c',
+          conclusion: '证据不足',
+          judgement: 'insufficient_evidence',
+          evidenceMessageIds: [],
+        },
       ],
       map,
     )
@@ -344,16 +356,23 @@ describe('统一分析引擎的断点续读', () => {
     const messages = makeMessages(600, 500)
     storedSession = makeSession({ messages, messageTotal: messages.length })
     const current = { ...provider, model: 'kimi-k2.5' }
-    mockedChunk.mockRejectedValueOnce(new AnalysisFailure({
-      stage: 'read', kind: 'json_parse', detail: '已用尽格式修复机会',
-    }))
-    await expect(runAnalysisSession({ token: 'token', session: storedSession, provider: current }))
-      .rejects.toMatchObject({ kind: 'json_parse' })
+    mockedChunk.mockRejectedValueOnce(
+      new AnalysisFailure({
+        stage: 'read',
+        kind: 'json_parse',
+        detail: '已用尽格式修复机会',
+      }),
+    )
+    await expect(
+      runAnalysisSession({ token: 'token', session: storedSession, provider: current }),
+    ).rejects.toMatchObject({ kind: 'json_parse' })
     expect(mockedReport).not.toHaveBeenCalled()
-    expect(mockedUpdate.mock.calls.some(([, , patch]) => patch.analyzedMessageIds?.length)).toBe(false)
+    expect(mockedUpdate.mock.calls.some(([, , patch]) => patch.analyzedMessageIds?.length)).toBe(
+      false,
+    )
     await runAnalysisSession({ token: 'token', session: storedSession, provider: current })
     const completed = mockedUpdate.mock.calls.find(([, , patch]) => patch.status === 'completed')
-    expect(completed?.[2].analyzedMessageIds).toEqual(messages.map(message => message.id))
+    expect(completed?.[2].analyzedMessageIds).toEqual(messages.map((message) => message.id))
     expect(mockedReport).toHaveBeenCalledTimes(1)
     const post = mockedApi.mock.calls.find(([path]) => path === '/api/v1/reports')
     expect(post?.[1]?.body).toMatchObject({ analysisSessionId: storedSession.id })
@@ -363,13 +382,23 @@ describe('统一分析引擎的断点续读', () => {
     const messages = makeMessages(600, 500)
     storedSession = makeSession({ messages, messageTotal: messages.length })
     const currentProvider = { ...provider, model: 'kimi-k2.5' }
-    mockedReport.mockRejectedValueOnce(new AnalysisFailure({ stage: 'report', kind: 'timeout', detail: '超时' }))
-    await expect(runAnalysisSession({ token: 'token', session: storedSession, provider: currentProvider })).rejects.toThrow()
+    mockedReport.mockRejectedValueOnce(
+      new AnalysisFailure({ stage: 'report', kind: 'timeout', detail: '超时' }),
+    )
+    await expect(
+      runAnalysisSession({ token: 'token', session: storedSession, provider: currentProvider }),
+    ).rejects.toThrow()
     const calls = mockedChunk.mock.calls.length
-    const changed = messages.map((message, index) => index === 0 ? { ...message, text: '已更改' } : message)
-    await expect(runAnalysisSession({
-      token: 'token', session: { ...storedSession, messages: changed }, provider: currentProvider,
-    })).rejects.toMatchObject({ kind: 'source_changed' })
+    const changed = messages.map((message, index) =>
+      index === 0 ? { ...message, text: '已更改' } : message,
+    )
+    await expect(
+      runAnalysisSession({
+        token: 'token',
+        session: { ...storedSession, messages: changed },
+        provider: currentProvider,
+      }),
+    ).rejects.toMatchObject({ kind: 'source_changed' })
     expect(mockedChunk).toHaveBeenCalledTimes(calls)
     expect(mockedReport).toHaveBeenCalledTimes(1)
   })
@@ -443,7 +472,9 @@ describe('统一分析引擎的断点续读', () => {
     const draftPatch = mockedUpdate.mock.calls.find(([, , patch]) => patch.reportDraft)
     expect(draftPatch?.[2].status).toBe('saving')
     expect(mockedReport).toHaveBeenCalledTimes(1)
-    const failed = mockedUpdate.mock.calls.find(([, , patch]) => patch.status === 'saving' && patch.lastError)
+    const failed = mockedUpdate.mock.calls.find(
+      ([, , patch]) => patch.status === 'saving' && patch.lastError,
+    )
     expect(failed?.[2].lastError?.stage).toBe('保存报告')
     expect(failed?.[2].reportDraft).toEqual(draftPatch?.[2].reportDraft)
 

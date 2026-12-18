@@ -37,7 +37,9 @@ afterEach(() => {
 describe('应用路由', () => {
   it.each(pageCases)('$path 渲染对应主标题', async ({ path, heading }) => {
     renderAt(path)
-    expect(await screen.findByRole('heading', { level: 1, name: heading }, { timeout: 4000 })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { level: 1, name: heading }, { timeout: 4000 }),
+    ).toBeInTheDocument()
   })
 
   it('本机服务未连接时工作台只显示空状态，不展示演示数据', () => {

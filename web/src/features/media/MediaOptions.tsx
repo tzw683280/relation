@@ -35,6 +35,7 @@ function OptionCard({
   const selected = value === current
   return (
     <label
+      aria-label={title}
       className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 transition-colors ${
         selected
           ? 'border-accent/60 bg-accent-soft/40'
@@ -145,8 +146,8 @@ export function AnalysisMaterialSelect({
             </p>
           ) : missingVisionModel ? (
             <p role="alert" className="text-[12px] leading-relaxed text-warn">
-              当前已保存的模型中未发现支持图片输入的视觉模型。请在模型管理中填写或启用
-              名称包含 VL / Vision 的视觉模型后再试。
+              当前已保存的模型中未发现支持图片输入的视觉模型。请在模型管理中填写或启用 名称包含 VL /
+              Vision 的视觉模型后再试。
             </p>
           ) : (
             <>
@@ -168,8 +169,8 @@ export function AnalysisMaterialSelect({
               </label>
               <p className="text-[11px] leading-relaxed text-ink-muted">
                 可分析图片 {imageCount ?? 0} 张。图片分析会额外产生 API 调用与 Token 消耗，
-                并增加等待时间；单次最多分析 24 张，相同图片复用缓存不重复计费。
-                表情包与动态 GIF 不进入视觉分析。
+                并增加等待时间；单次最多分析 24 张，相同图片复用缓存不重复计费。 表情包与动态 GIF
+                不进入视觉分析。
               </p>
             </>
           )}

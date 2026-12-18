@@ -1,9 +1,5 @@
 import { apiRequest } from '@/lib/api-client'
-import type {
-  ContactFeedback,
-  FeedbackExpectedMet,
-  FeedbackKind,
-} from '@/features/feedback/types'
+import type { ContactFeedback, FeedbackExpectedMet, FeedbackKind } from '@/features/feedback/types'
 
 export async function listFeedback(token: string, contactId: string): Promise<ContactFeedback[]> {
   const search = new URLSearchParams({ contactId })

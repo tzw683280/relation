@@ -31,7 +31,7 @@ vi.mock('@/features/auth/store', () => ({
   currentToken: () => null,
   useAuthStore: (selector: (state: { user: null }) => unknown) => selector({ user: null }),
 }))
-vi.mock('@/features/media/api', () => ({ getMediaStats: async () => ({ images: 0 }) }))
+vi.mock('@/features/media/api', () => ({ getMediaStats: () => Promise.resolve({ images: 0 }) }))
 vi.mock('@/features/analysis/engine', () => ({
   MIN_ANALYSIS_MESSAGES: 6,
   loadSavedReport: state.loadSavedReport,
@@ -141,7 +141,13 @@ beforeEach(() => {
     fn.mockReset()
   }
   state.getContactCoverage.mockResolvedValue({
-    total: 10, analyzed: 10, historicalAnalyzed: 10, skipped: 10, pending: 0, messageIds: [], cursors: [],
+    total: 10,
+    analyzed: 10,
+    historicalAnalyzed: 10,
+    skipped: 10,
+    pending: 0,
+    messageIds: [],
+    cursors: [],
   })
   state.listSessions.mockResolvedValue([])
 })
@@ -172,9 +178,7 @@ describe('关系报告弹窗的关闭行为', () => {
     const user = userEvent.setup()
 
     renderDialog(onClose)
-    await waitFor(() =>
-      expect(screen.getByText('任务已暂停，进度已保存')).toBeInTheDocument(),
-    )
+    await waitFor(() => expect(screen.getByText('任务已暂停，进度已保存')).toBeInTheDocument())
 
     await user.click(screen.getByRole('button', { name: '点击背景关闭对话框' }))
     expect(onClose).toHaveBeenCalledTimes(1)
@@ -201,11 +205,19 @@ describe('关系报告弹窗的关闭行为', () => {
 
   it('有历史背景时，单条补录可入批且只保存本地返回的待分析 ID', async () => {
     const result = {
-      total: 11, analyzed: 10, historicalAnalyzed: 10, skipped: 10, pending: 1,
-      messageIds: ['backfill-1'], cursors: [],
+      total: 11,
+      analyzed: 10,
+      historicalAnalyzed: 10,
+      skipped: 10,
+      pending: 1,
+      messageIds: ['backfill-1'],
+      cursors: [],
     }
     state.getContactCoverage.mockResolvedValue(result)
-    state.resolveSelection.mockResolvedValue({ config: { providerId: 'deepseek' }, model: 'deepseek-flash' })
+    state.resolveSelection.mockResolvedValue({
+      config: { providerId: 'deepseek' },
+      model: 'deepseek-flash',
+    })
     state.createSession.mockResolvedValue({ item: makeSession({ status: 'ready' }), created: true })
     const user = userEvent.setup()
     renderDialog(vi.fn())

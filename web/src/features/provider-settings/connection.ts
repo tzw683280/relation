@@ -132,9 +132,7 @@ const discoveryResponseSchema = z.object({
  * 读取供应商官方模型列表（GET /models）。
  * 失败时不猜测原因：返回明确类别，界面继续使用内置模型清单并显示状态。
  */
-export async function fetchProviderModels(
-  config: ProviderConfig,
-): Promise<ModelDiscoveryResult> {
+export async function fetchProviderModels(config: ProviderConfig): Promise<ModelDiscoveryResult> {
   const info = providerInfo(config.providerId)
   if (!info.supportsModelDiscovery) {
     return {

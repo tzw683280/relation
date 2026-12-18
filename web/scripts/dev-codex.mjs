@@ -73,21 +73,31 @@ try {
   await Promise.all([assertFree(5180), assertFree(47654)])
   const existing = await health(bridge)
   const matchesBridge = (data) =>
-    data?.engine === 'relation-wechat-engine' && data.apiOrigin === api && data.loopbackOnly === true
+    data?.engine === 'relation-wechat-engine' &&
+    data.apiOrigin === api &&
+    data.loopbackOnly === true
   if (existing && !matchesBridge(existing)) {
-    throw new Error('47653 上的助手未连接到当前本机 API，请从原启动方式停止该助手，再启动开发环境。')
+    throw new Error(
+      '47653 上的助手未连接到当前本机 API，请从原启动方式停止该助手，再启动开发环境。',
+    )
   }
   if (!existing) await assertFree(47653)
 
   const token = randomBytes(32).toString('hex')
-  start('本机 API', ['--import', 'tsx', 'src/index.ts'], 'api/', {
-    NODE_ENV: 'development',
-    PORT: '47654',
-    RELATION_LOCAL_MODE: 'true',
-    RELATION_LOCAL_API_TOKEN: token,
-    RELATION_SHUTDOWN_ON_STDIN_END: 'true',
-    CORS_ORIGIN: `${frontend},${api}`,
-  }, true)
+  start(
+    '本机 API',
+    ['--import', 'tsx', 'src/index.ts'],
+    'api/',
+    {
+      NODE_ENV: 'development',
+      PORT: '47654',
+      RELATION_LOCAL_MODE: 'true',
+      RELATION_LOCAL_API_TOKEN: token,
+      RELATION_SHUTDOWN_ON_STDIN_END: 'true',
+      CORS_ORIGIN: `${frontend},${api}`,
+    },
+    true,
+  )
   await waitFor(api, (data) => data?.service === 'relation-local-api' && data.db === 'up')
 
   if (!existing) {

@@ -1,10 +1,6 @@
 import { currentToken } from '@/features/auth/store'
 import { AppError, errorCodes } from '@/lib/errors'
-import {
-  getAssistantStatus,
-  invokeLocalProvider,
-  localRequest,
-} from '@/lib/local-assistant/client'
+import { getAssistantStatus, invokeLocalProvider, localRequest } from '@/lib/local-assistant/client'
 
 /**
  * 设备级凭据存储。
@@ -63,11 +59,7 @@ export const deviceCredentialStore: DeviceCredentialStore = {
   capabilities: { proxyProviderRequests: true },
   async isAvailable() {
     const status = await getAssistantStatus()
-    return (
-      status.reachable &&
-      status.paired &&
-      status.credentialStore === 'available'
-    )
+    return status.reachable && status.paired && status.credentialStore === 'available'
   },
   async has(key) {
     const data = await call<{ present: boolean }>(key, { method: 'GET', suffix: '/presence' })

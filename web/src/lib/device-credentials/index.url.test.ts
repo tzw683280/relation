@@ -24,7 +24,7 @@ vi.mock('@/lib/local-assistant/client', () => ({
       reachable: true,
       paired: true,
       accountEmail: 'user@example.com',
-      engineVersion: '0.3.0',
+      engineVersion: '0.1.4',
       credentialStore: 'available' as const,
     }),
   invokeLocalProvider: () => Promise.reject(new Error('unused')),

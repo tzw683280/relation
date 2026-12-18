@@ -1,9 +1,6 @@
 import type { AnalysisSourceMessage } from '@/features/analysis/cloud-analysis'
 import { outputBudgetFor } from '@/features/analysis/model-params'
-import {
-  requestChatCompletion,
-  type ResolvedAnalysisProvider,
-} from '@/features/analysis/provider'
+import { requestChatCompletion, type ResolvedAnalysisProvider } from '@/features/analysis/provider'
 import {
   todoCategoryOptions,
   type ScanCandidateInput,
@@ -169,7 +166,9 @@ function normalizeAttribution(value: unknown): 'user' | 'uncertain' | 'other' {
   if (['other', 'others', 'someone_else', '他人', '别人', '其他成员', 'not_user'].includes(key)) {
     return 'other'
   }
-  if (['uncertain', 'unclear', 'unknown', '不确定', '待确认', '归属不确定', '不明确'].includes(key)) {
+  if (
+    ['uncertain', 'unclear', 'unknown', '不确定', '待确认', '归属不确定', '不明确'].includes(key)
+  ) {
     return 'uncertain'
   }
   if (['user', 'self', 'me', '用户', '我', '当前用户', '本人'].includes(key)) return 'user'
@@ -315,8 +314,12 @@ export function parseScanTasks(raw: string, messageIds: string[]): ParsedScanTas
     const evidence = parseEvidenceIndexes(rawEvidence)
       .map((index) => messageIds[index - 1])
       .filter((id): id is string => typeof id === 'string')
-    if (!Array.isArray(rawEvidence) || !evidence.length || evidence.length > 200 ||
-      rawEvidence.some(value => !messageIds[(parseEvidenceIndexes([value])[0] ?? 0) - 1]))
+    if (
+      !Array.isArray(rawEvidence) ||
+      !evidence.length ||
+      evidence.length > 200 ||
+      rawEvidence.some((value) => !messageIds[(parseEvidenceIndexes([value])[0] ?? 0) - 1])
+    )
       throw new Error('待办证据缺失或编号越界，本段未保存。')
 
     const confidence = normalizeConfidence(record.confidence ?? record['可信度'])
@@ -328,8 +331,7 @@ export function parseScanTasks(raw: string, messageIds: string[]): ParsedScanTas
       ),
       category: normalizeCategory(record.category ?? record['类别']),
       dueAt: parseAbsoluteTime(record.dueAt ?? record.deadline ?? record['截止时间']),
-      dueHint:
-        clip(pickString(record, ['dueHint', 'due', '截止', '时间说明']), 200) || null,
+      dueHint: clip(pickString(record, ['dueHint', 'due', '截止', '时间说明']), 200) || null,
       proposer: clip(pickString(record, ['proposer', '提出者', 'sender', '发起人']), 200) || null,
       taskKind: normalizeTaskKind(record.taskKind ?? record.kind ?? record['类型']),
       attribution,
@@ -358,9 +360,14 @@ export async function requestScanChunk(input: RequestScanChunkInput): Promise<Pa
   const prompt = buildScanPrompt(input.context)
   const completion = await requestChatCompletion({
     tracking: input.tracking && {
-      token: input.tracking.token, contactId: input.tracking.contactId, stage: 'todo-scan',
+      token: input.tracking.token,
+      contactId: input.tracking.contactId,
+      stage: 'todo-scan',
       context: [input.tracking.conversationId, input.messageIds],
-      validate: text => { parseScanTasks(text, input.messageIds); return true },
+      validate: (text) => {
+        parseScanTasks(text, input.messageIds)
+        return true
+      },
     },
     config: input.provider.config,
     body: {
@@ -384,7 +391,12 @@ export async function requestScanChunk(input: RequestScanChunkInput): Promise<Pa
 /** 把解析结果转成服务端候选输入；证据只保留真实消息 ID。 */
 export function toCandidateInput(
   task: ParsedScanTask,
-  target: { conversationId: string; contactId: string | null; name: string; kind: 'group' | 'direct' },
+  target: {
+    conversationId: string
+    contactId: string | null
+    name: string
+    kind: 'group' | 'direct'
+  },
 ): ScanCandidateInput {
   return {
     title: task.title,

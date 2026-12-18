@@ -41,7 +41,10 @@ function statusOf(contact: CloudContactOverview): ContactStatus {
   return 'pending'
 }
 
-const statusCopy: Record<ContactStatus, { label: string; tone: 'success' | 'accent' | 'warn' | 'neutral' }> = {
+const statusCopy: Record<
+  ContactStatus,
+  { label: string; tone: 'success' | 'accent' | 'warn' | 'neutral' }
+> = {
   analyzed: { label: '已分析', tone: 'success' },
   pending: { label: '待分析', tone: 'accent' },
   insufficient: { label: '数据不足', tone: 'warn' },
@@ -134,10 +137,15 @@ export function ContactsPage() {
         title="联系人"
         accent="sage"
         actions={
-          <div className="flex gap-2"><Link to={routes.todos} className={linkButtonClass('ghost', 'md')}>全部待办</Link><Link to={routes.import} className={linkButtonClass('primary', 'md')}>
-            <Icon name="upload" size={16} />
-            导入{platformLabels[platform]}记录
-          </Link></div>
+          <div className="flex gap-2">
+            <Link to={routes.todos} className={linkButtonClass('ghost', 'md')}>
+              全部待办
+            </Link>
+            <Link to={routes.import} className={linkButtonClass('primary', 'md')}>
+              <Icon name="upload" size={16} />
+              导入{platformLabels[platform]}记录
+            </Link>
+          </div>
         }
       />
       <PlatformSwitcher />
@@ -174,7 +182,12 @@ export function ContactsPage() {
                 />
               </div>
               <div className="flex items-end gap-2">
-                <Button variant="secondary" size="sm" onClick={() => void load()} disabled={loading}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => void load()}
+                  disabled={loading}
+                >
                   {loading ? '刷新中…' : '刷新'}
                 </Button>
               </div>

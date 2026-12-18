@@ -45,9 +45,7 @@ export const normalizedMessageSchema = z.object({
   content: z.string(),
   timestamp: z.number().int().nonnegative(),
   metadata: z.record(z.string(), z.unknown()).default({}),
-  quote: z
-    .object({ senderName: z.string().nullable(), text: z.string() })
-    .nullish(),
+  quote: z.object({ senderName: z.string().nullable(), text: z.string() }).nullish(),
   forwardCount: z.number().int().nonnegative().nullish(),
 })
 

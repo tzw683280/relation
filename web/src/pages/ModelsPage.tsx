@@ -91,7 +91,10 @@ export function ModelsPage() {
     const [providerId, model] = value.split('|')
     if (!providerId || !model) return
     try {
-      await setFeatureDefault(feature, { providerId: providerId as typeof providers[number]['id'], model })
+      await setFeatureDefault(feature, {
+        providerId: providerId as (typeof providers)[number]['id'],
+        model,
+      })
       toast.show({ title: `${featureLabels[feature]}默认模型已更新`, tone: 'success' })
     } catch (cause) {
       toast.show({

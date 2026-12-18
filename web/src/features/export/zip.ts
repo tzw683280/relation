@@ -34,8 +34,7 @@ export interface ZipEntry {
 function dosDateTime(date: Date): { time: number; date: number } {
   const time =
     (date.getHours() << 11) | (date.getMinutes() << 5) | Math.floor(date.getSeconds() / 2)
-  const day =
-    ((date.getFullYear() - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate()
+  const day = ((date.getFullYear() - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate()
   return { time, date: day }
 }
 
@@ -112,8 +111,7 @@ export function buildZip(entries: ZipEntry[]): Blob {
   endView.setUint32(12, centralSize, true)
   endView.setUint32(16, offset, true)
 
-  const totalSize =
-    locals.reduce((sum, item) => sum + item.length, 0) + centralSize + end.length
+  const totalSize = locals.reduce((sum, item) => sum + item.length, 0) + centralSize + end.length
   const output = new Uint8Array(totalSize)
   let cursor = 0
   for (const chunk of [...locals, ...centrals, end]) {

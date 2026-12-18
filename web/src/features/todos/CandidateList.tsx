@@ -2,10 +2,7 @@ import { useMemo, useState } from 'react'
 
 import { requireToken } from '@/features/auth/store'
 import { acceptCandidates, ignoreCandidate } from '@/features/todos/cloud'
-import {
-  taskKindLabels,
-  type ScanCandidate,
-} from '@/features/todos/types'
+import { taskKindLabels, type ScanCandidate } from '@/features/todos/types'
 import type { CloudContactOverview } from '@/features/import/cloud'
 import { ContactAvatar } from '@/components/common/ContactAvatar'
 import { Badge } from '@/components/ui/Badge'
@@ -30,7 +27,12 @@ function formatDateTime(iso: string | null): string {
 export interface CandidateListProps {
   candidates: ScanCandidate[]
   onChanged: () => void
-  onOpenEvidence: (ids: string[], title?: string, contactId?: string | null, conversationId?: string | null) => void
+  onOpenEvidence: (
+    ids: string[],
+    title?: string,
+    contactId?: string | null,
+    conversationId?: string | null,
+  ) => void
   /** 按 contactId 精确索引的联系人；头像只取自该联系人自身数据。 */
   contacts?: ReadonlyMap<string, CloudContactOverview>
 }
@@ -121,11 +123,13 @@ export function CandidateList({
         result.skipped.length > 0
           ? `，跳过 ${result.skipped.length} 项（${result.skipped[0]?.reason ?? '证据校验未通过'}）`
           : ''
-      const existing = result.accepted.filter(item => item.existing).length
+      const existing = result.accepted.filter((item) => item.existing).length
       setNotice(`新增 ${result.accepted.length - existing} 项，已存在 ${existing} 项${skippedText}`)
-      const remaining = new Set(result.skipped.map(item => item.candidateId))
+      const remaining = new Set(result.skipped.map((item) => item.candidateId))
       setSelected(remaining)
-      setOverrides(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => remaining.has(id))))
+      setOverrides((prev) =>
+        Object.fromEntries(Object.entries(prev).filter(([id]) => remaining.has(id))),
+      )
       onChanged()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '添加到待办失败，请重试')
@@ -167,7 +171,9 @@ export function CandidateList({
           onClick={() => void handleAccept()}
           disabled={busy || selectedCandidates.length === 0}
         >
-          {busy ? '处理中…' : `添加到待办${selectedCandidates.length > 0 ? `（${selectedCandidates.length}）` : ''}`}
+          {busy
+            ? '处理中…'
+            : `添加到待办${selectedCandidates.length > 0 ? `（${selectedCandidates.length}）` : ''}`}
         </Button>
       </div>
 
@@ -207,7 +213,9 @@ export function CandidateList({
                   ) : null}
                 </div>
 
-                <p className="text-[13px] text-ink-soft whitespace-pre-wrap">{candidate.description}</p>
+                <p className="text-[13px] text-ink-soft whitespace-pre-wrap">
+                  {candidate.description}
+                </p>
 
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-ink-muted">
                   <span>

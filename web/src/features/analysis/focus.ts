@@ -178,7 +178,9 @@ export function focusPromptBlock(brief: AnalysisFocusBrief): string {
   const lines = ['用户本次重点分析（第一优先级）：']
   if (brief.raw) lines.push(`- 用户原话：${brief.raw}`)
   if (brief.questions.length > 0) {
-    lines.push(`- 核心问题：${brief.questions.map((item, index) => `${index + 1}. ${item}`).join('；')}`)
+    lines.push(
+      `- 核心问题：${brief.questions.map((item, index) => `${index + 1}. ${item}`).join('；')}`,
+    )
   }
   lines.push(`- 重点分析对象：${brief.targets.join('、')}`)
   if (brief.timeRange) lines.push(`- 关注时间范围：${brief.timeRange}`)

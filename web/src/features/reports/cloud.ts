@@ -28,7 +28,12 @@ export async function listReports(
 }
 
 export async function reportPage(
-  token: string, limit: number, projectId?: string, platform?: 'wechat' | 'qq', contactId?: string, offset = 0,
+  token: string,
+  limit: number,
+  projectId?: string,
+  platform?: 'wechat' | 'qq',
+  contactId?: string,
+  offset = 0,
 ) {
   const search = new URLSearchParams({ limit: String(Math.min(Math.max(limit, 1), 500)) })
   if (offset) search.set('offset', String(offset))

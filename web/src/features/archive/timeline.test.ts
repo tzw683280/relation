@@ -82,7 +82,13 @@ function richMessages(): AnalysisSourceMessage[] {
   for (let day = 0; day < 5; day += 1) {
     for (let index = 0; index < 9; index += 1) {
       messages.push(
-        message(`dev-${day}-${index}`, day, 9 + index, index % 2 === 0, '今天上班有点忙，晚上吃了面'),
+        message(
+          `dev-${day}-${index}`,
+          day,
+          9 + index,
+          index % 2 === 0,
+          '今天上班有点忙，晚上吃了面',
+        ),
       )
     }
   }
@@ -93,7 +99,7 @@ function richMessages(): AnalysisSourceMessage[] {
     message('n-1', 21, 22, false, '最近有点想你，想见面'),
     message('n-2', 22, 9, false, '有空吗，想聊聊'),
     message('n-3', 23, 10, true, '当然，晚上陪你'),
-    )
+  )
   for (let index = 0; index < 4; index += 1) {
     messages.push(message(`resume-${index}`, 60, 10 + index, index % 2 === 0, '好久没联系了'))
   }

@@ -77,7 +77,9 @@ function scan(dir) {
     let license = manifest.license ?? manifest.licenses?.[0]?.type ?? ''
     if (!license && REVIEWED_LICENSE_FILES.has(label)) {
       try {
-        const hash = createHash('sha256').update(readFileSync(join(full, 'LICENSE'))).digest('hex')
+        const hash = createHash('sha256')
+          .update(readFileSync(join(full, 'LICENSE')))
+          .digest('hex')
         if (hash === REVIEWED_LICENSE_FILES.get(label)) license = 'MIT'
       } catch {
         // Missing or changed license files still fail the check.

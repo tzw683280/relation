@@ -85,7 +85,9 @@ function TraitList({
                 <span className="text-[10px] text-ink-muted">· {trait.scenario}</span>
               ) : null}
               {trait.updatedAt ? (
-                <span className="text-[10px] text-ink-muted">· 更新于 {formatDate(trait.updatedAt)}</span>
+                <span className="text-[10px] text-ink-muted">
+                  · 更新于 {formatDate(trait.updatedAt)}
+                </span>
               ) : null}
             </div>
             <p className="text-[12px] leading-relaxed text-ink-soft">{trait.text}</p>
@@ -199,12 +201,16 @@ function LegacyProfilesCard({
               )
             : []
           return (
-            <li key={record.id} className="flex flex-col gap-2 rounded-md border border-line px-3 py-2.5">
+            <li
+              key={record.id}
+              className="flex flex-col gap-2 rounded-md border border-line px-3 py-2.5"
+            >
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-[12px] font-medium text-ink">{record.contactName}</span>
                 <Badge tone="neutral">旧版档案</Badge>
                 <span className="text-[10px] text-ink-muted">
-                  旧档案更新于 {formatDate(record.legacyUpdatedAt)} · 迁移于 {formatDate(record.importedAt)}
+                  旧档案更新于 {formatDate(record.legacyUpdatedAt)} · 迁移于{' '}
+                  {formatDate(record.importedAt)}
                 </span>
               </div>
               {compatible ? (
@@ -342,9 +348,11 @@ export function StylePanel({
 
   const activeStyleComparison = activeStylePoint?.comparison ?? null
   const activeStyleMetric =
-    activeStyleComparison?.contact.metrics.find((metric) => metric.key === activeStyleDimension) ?? null
+    activeStyleComparison?.contact.metrics.find((metric) => metric.key === activeStyleDimension) ??
+    null
   const activeSelfStyleMetric =
-    activeStyleComparison?.self.metrics.find((metric) => metric.key === activeStyleDimension) ?? null
+    activeStyleComparison?.self.metrics.find((metric) => metric.key === activeStyleDimension) ??
+    null
 
   const reload = useCallback(async () => {
     setLoading(true)
@@ -475,7 +483,9 @@ export function StylePanel({
     <div className="flex flex-col gap-4">
       {error ? (
         <Card tone="muted" className="border-danger/30 px-4 py-3">
-          <p role="alert" className="text-[12px] text-danger">{error}</p>
+          <p role="alert" className="text-[12px] text-danger">
+            {error}
+          </p>
         </Card>
       ) : null}
 
@@ -494,7 +504,11 @@ export function StylePanel({
         {activeStylePoint && activeStyleComparison ? (
           <>
             <div className="flex flex-col gap-2">
-              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="选择要查看的时期">
+              <div
+                className="flex flex-wrap items-center gap-1.5"
+                role="group"
+                aria-label="选择要查看的时期"
+              >
                 {styleHistory.map((point) => {
                   const active = point.id === activeStylePoint.id
                   return (
@@ -570,7 +584,9 @@ export function StylePanel({
                     </div>
                     <p className="mt-1 text-[10px] text-ink-muted">
                       有效文本 {entry.side.sample.textMessages.toLocaleString('zh-CN')} 条
-                      {entry.side.sample.spanDays > 0 ? ` · 覆盖约 ${entry.side.sample.spanDays} 天` : ''}
+                      {entry.side.sample.spanDays > 0
+                        ? ` · 覆盖约 ${entry.side.sample.spanDays} 天`
+                        : ''}
                     </p>
                   </div>
                 </div>
@@ -595,11 +611,14 @@ export function StylePanel({
                     <span className="text-[12px] font-medium text-ink">{definition.label}</span>
                     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[11px]">
                       <span className="text-accent">
-                        我 {selfMetric?.value === null ? '证据不足' : `${selfMetric?.value ?? '—'}%`}
+                        我{' '}
+                        {selfMetric?.value === null ? '证据不足' : `${selfMetric?.value ?? '—'}%`}
                       </span>
                       <span className="text-success">
                         {contact.displayName}{' '}
-                        {contactMetric?.value === null ? '证据不足' : `${contactMetric?.value ?? '—'}%`}
+                        {contactMetric?.value === null
+                          ? '证据不足'
+                          : `${contactMetric?.value ?? '—'}%`}
                       </span>
                     </div>
                     <p className="line-clamp-2 text-[10px] leading-relaxed text-ink-muted">
@@ -612,8 +631,9 @@ export function StylePanel({
             </div>
 
             <p className="text-[11px] leading-relaxed text-ink-muted">
-              指标口径见各维度说明：主动性 = 该方先开口的对话段占比；直接度 = 不含模糊词的消息占比；情绪 / 关心 = 相关语言消息占比；
-              回应 = 1 小时内回应的轮次占比；丰富度 = 去重二字片段占比（均匀抽样，最多 300 条）。
+              指标口径见各维度说明：主动性 = 该方先开口的对话段占比；直接度 =
+              不含模糊词的消息占比；情绪 / 关心 = 相关语言消息占比； 回应 = 1
+              小时内回应的轮次占比；丰富度 = 去重二字片段占比（均匀抽样，最多 300 条）。
               双方始终使用同一口径；样本不足的维度显示证据不足，不补 0，也不代表关系变差。
             </p>
           </>
@@ -646,7 +666,9 @@ export function StylePanel({
                 <div className="h-1.5 overflow-hidden rounded-full bg-surface-sunken">
                   <div
                     className="h-full rounded-full bg-accent"
-                    style={{ width: `${Math.min(100, Math.round((metric.value / metric.max) * 100))}%` }}
+                    style={{
+                      width: `${Math.min(100, Math.round((metric.value / metric.max) * 100))}%`,
+                    }}
                   />
                 </div>
                 <p className="text-[10px] leading-relaxed text-ink-muted">
@@ -722,7 +744,10 @@ export function StylePanel({
             <h4 className="text-[12px] font-medium text-ink">典型表达示例</h4>
             <ul className="flex flex-col divide-y divide-line/70">
               {styleMetrics.examples.map((example) => (
-                <li key={example.messageId} className="flex flex-col gap-0.5 py-2 first:pt-0 last:pb-0">
+                <li
+                  key={example.messageId}
+                  className="flex flex-col gap-0.5 py-2 first:pt-0 last:pb-0"
+                >
                   <div className="flex flex-wrap items-center gap-2 text-[10px] text-ink-muted">
                     <span className="tabular-nums">{example.timeLabel}</span>
                     <span>{example.sender}</span>
@@ -813,7 +838,11 @@ export function StylePanel({
                 disabled={running || !consent || !selection}
                 onClick={() => void handleBuild()}
               >
-                {running ? '正在归纳表达风格…' : record ? '分析新增消息并更新档案' : '建立人物风格档案'}
+                {running
+                  ? '正在归纳表达风格…'
+                  : record
+                    ? '分析新增消息并更新档案'
+                    : '建立人物风格档案'}
               </Button>
               {progress ? (
                 <span className="text-[11px] text-ink-muted">
@@ -838,17 +867,28 @@ export function StylePanel({
 
           {versions.length > 1 ? (
             <Card className="flex flex-col gap-2 p-5">
-              <SectionHeading level={3} title="历史版本" description="更新风味档案不会覆盖旧版本。" />
+              <SectionHeading
+                level={3}
+                title="历史版本"
+                description="更新风味档案不会覆盖旧版本。"
+              />
               <ul className="flex flex-col divide-y divide-line/70">
                 {versions.slice(0, 6).map((version) => (
-                  <li key={version.version} className="flex flex-wrap items-center gap-2 py-2 first:pt-0 last:pb-0">
-                    <span className="text-[12px] tabular-nums text-ink-muted">版本 {version.version}</span>
+                  <li
+                    key={version.version}
+                    className="flex flex-wrap items-center gap-2 py-2 first:pt-0 last:pb-0"
+                  >
+                    <span className="text-[12px] tabular-nums text-ink-muted">
+                      版本 {version.version}
+                    </span>
                     <span className="text-[11px] text-ink-muted">
-                      {formatDate(version.createdAt)} · {version.source.analyzedMessages ?? 0} 条消息
+                      {formatDate(version.createdAt)} · {version.source.analyzedMessages ?? 0}{' '}
+                      条消息
                       {version.model ? ` · ${version.model}` : ''}
                     </span>
                     <Badge tone="outline" className="ml-auto">
-                      {version.profile.language.length + version.profile.communication.length} 条特征
+                      {version.profile.language.length + version.profile.communication.length}{' '}
+                      条特征
                     </Badge>
                   </li>
                 ))}
@@ -869,7 +909,9 @@ export function StylePanel({
         {activeStyleMetric && activeSelfStyleMetric ? (
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1">
-              <p className="text-[12px] leading-relaxed text-ink-soft">{activeStyleMetric.definition}</p>
+              <p className="text-[12px] leading-relaxed text-ink-soft">
+                {activeStyleMetric.definition}
+              </p>
               <p className="text-[10px] text-ink-muted">统计口径：{activeStyleMetric.basis}</p>
               <p className="text-[10px] text-ink-muted">
                 时期：{activeStylePoint?.label ?? '当前'} ·{' '}
@@ -910,17 +952,20 @@ export function StylePanel({
                   <p className="mt-0.5 text-lg font-semibold tabular-nums text-ink">
                     {entry.metric.value === null ? '证据不足' : `${entry.metric.value}%`}
                   </p>
-                  <p className="text-[10px] leading-relaxed text-ink-muted">{entry.metric.detail}</p>
+                  <p className="text-[10px] leading-relaxed text-ink-muted">
+                    {entry.metric.detail}
+                  </p>
                   <p className="mt-1 text-[10px] text-ink-muted">
-                    {metricConfidenceLabels[entry.metric.confidence]} · 有效分母 {entry.metric.sample} ·
-                    该方文本 {entry.sample.toLocaleString('zh-CN')} 条
+                    {metricConfidenceLabels[entry.metric.confidence]} · 有效分母{' '}
+                    {entry.metric.sample} · 该方文本 {entry.sample.toLocaleString('zh-CN')} 条
                   </p>
                 </div>
               ))}
             </div>
 
             <p className="rounded-md border border-line bg-surface-muted/40 px-3 py-2 text-[10px] leading-relaxed text-ink-muted">
-              该维度只表示可观察的语言行为，不解释为固定人格、心理诊断或感情程度；证据不足时不会补 0。
+              该维度只表示可观察的语言行为，不解释为固定人格、心理诊断或感情程度；证据不足时不会补
+              0。
             </p>
 
             <div className="flex flex-col gap-3">
@@ -930,7 +975,9 @@ export function StylePanel({
               ].map((entry) => (
                 <div key={entry.key} className="flex flex-col gap-1.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="text-[12px] font-semibold text-ink">{entry.label}的真实消息证据</h4>
+                    <h4 className="text-[12px] font-semibold text-ink">
+                      {entry.label}的真实消息证据
+                    </h4>
                     {entry.metric.evidence.length > 0 ? (
                       <button
                         type="button"
@@ -966,7 +1013,6 @@ export function StylePanel({
           </div>
         ) : null}
       </Dialog>
-
 
       <EvidenceDialog
         open={evidence !== null}

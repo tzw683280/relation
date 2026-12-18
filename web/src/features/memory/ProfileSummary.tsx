@@ -80,14 +80,20 @@ export function ProfileSummary({
           {profile.sections.length > 0 ? (
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               {profile.sections.map((section) => (
-                <div key={section.category} className="rounded-lg border border-line bg-surface-muted/50 px-4 py-3">
+                <div
+                  key={section.category}
+                  className="rounded-lg border border-line bg-surface-muted/50 px-4 py-3"
+                >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[12px] font-medium text-ink-soft">{section.label}</span>
                     <span className="text-[11px] text-ink-muted">{section.total} 条</span>
                   </div>
                   <ul className="mt-2 flex flex-col gap-1.5">
                     {section.items.map((item) => (
-                      <li key={item.id} className="flex items-start gap-1.5 text-[12.5px] leading-5 text-ink-soft">
+                      <li
+                        key={item.id}
+                        className="flex items-start gap-1.5 text-[12.5px] leading-5 text-ink-soft"
+                      >
                         <span
                           aria-hidden="true"
                           className={
@@ -102,7 +108,10 @@ export function ProfileSummary({
                           className="text-left underline-offset-2 hover:underline"
                         >
                           {item.content}
-                          <span className="ml-2 text-xs text-ink-muted">{memoryConfidenceLabels[item.confidence]}{item.evidenceCount ? ` · ${item.evidenceCount} 条证据` : ''}</span>
+                          <span className="ml-2 text-xs text-ink-muted">
+                            {memoryConfidenceLabels[item.confidence]}
+                            {item.evidenceCount ? ` · ${item.evidenceCount} 条证据` : ''}
+                          </span>
                         </button>
                       </li>
                     ))}

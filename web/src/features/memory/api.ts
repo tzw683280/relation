@@ -49,9 +49,9 @@ export const memoryCategoryLabels: Record<MemoryCategory, string> = {
   other: '其他',
 }
 
-export const memoryCategoryOptions = (
-  Object.keys(memoryCategoryLabels) as MemoryCategory[]
-).map((value) => ({ value, label: memoryCategoryLabels[value] }))
+export const memoryCategoryOptions = (Object.keys(memoryCategoryLabels) as MemoryCategory[]).map(
+  (value) => ({ value, label: memoryCategoryLabels[value] }),
+)
 
 export interface MemoryEntry {
   id: string
@@ -293,10 +293,11 @@ export async function patchMemory(
 }
 
 export async function confirmMemory(token: string, memoryId: string): Promise<MemoryEntry> {
-  const data = await apiRequest<{ memory: MemoryEntry }>(
-    `/api/v1/memories/${memoryId}/confirm`,
-    { method: 'POST', token, body: {} },
-  )
+  const data = await apiRequest<{ memory: MemoryEntry }>(`/api/v1/memories/${memoryId}/confirm`, {
+    method: 'POST',
+    token,
+    body: {},
+  })
   return data.memory
 }
 
@@ -304,10 +305,7 @@ export async function deleteMemory(token: string, memoryId: string): Promise<voi
   await apiRequest(`/api/v1/memories/${memoryId}`, { method: 'DELETE', token })
 }
 
-export async function reprofileMemories(
-  token: string,
-  contactId: string | null,
-): Promise<void> {
+export async function reprofileMemories(token: string, contactId: string | null): Promise<void> {
   await apiRequest('/api/v1/memories/reprofile', {
     method: 'POST',
     token,

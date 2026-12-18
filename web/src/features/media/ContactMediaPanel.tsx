@@ -2,13 +2,7 @@ import { useEffect, useState } from 'react'
 
 import { Icon } from '@/components/ui/Icon'
 import { SectionHeading } from '@/components/ui/SectionHeading'
-import {
-  fetchMediaBlob,
-  getMediaStats,
-  listMedia,
-  type MediaItem,
-  type MediaStats,
-} from './api'
+import { fetchMediaBlob, getMediaStats, listMedia, type MediaItem, type MediaStats } from './api'
 
 /**
  * 联系人媒体展示：图片与表情的缩略图、状态和数量。
@@ -31,13 +25,7 @@ const KIND_LABEL: Record<MediaItem['kind'], string> = {
   sticker: '表情',
 }
 
-export function ContactMediaPanel({
-  token,
-  contactId,
-}: {
-  token: string
-  contactId: string
-}) {
+export function ContactMediaPanel({ token, contactId }: { token: string; contactId: string }) {
   const [items, setItems] = useState<MediaItem[]>([])
   const [stats, setStats] = useState<MediaStats | null>(null)
   const [filter, setFilter] = useState<Filter>('all')
@@ -46,18 +34,17 @@ export function ContactMediaPanel({
   const [urls, setUrls] = useState<Record<string, string>>({})
 
   useEffect(() => {
-    if (!token || !contactId) {
-      setLoading(false)
-      return
-    }
     let cancelled = false
-    setLoading(true)
-    setError(null)
-    Promise.all([
-      listMedia(token, contactId, { limit: 5000 }),
-      getMediaStats(token, contactId).catch(() => null),
-    ])
-      .then(([mediaItems, mediaStats]) => {
+    void Promise.resolve()
+      .then(async () => {
+        if (cancelled) return
+        setError(null)
+        if (!token || !contactId) return
+        setLoading(true)
+        const [mediaItems, mediaStats] = await Promise.all([
+          listMedia(token, contactId, { limit: 5000 }),
+          getMediaStats(token, contactId).catch(() => null),
+        ])
         if (cancelled) return
         setItems(mediaItems)
         setStats(mediaStats)
@@ -79,10 +66,6 @@ export function ContactMediaPanel({
       .filter((item) => filter === 'all' || item.kind === filter)
       .slice(0, 240)
       .filter((item) => item.status === 'ready' && (item.thumbSha256 || item.sha256))
-    if (visible.length === 0) {
-      setUrls({})
-      return
-    }
     let cancelled = false
     const created: string[] = []
     const next: Record<string, string> = {}
@@ -105,11 +88,11 @@ export function ContactMediaPanel({
         }
       }
     }
-    void Promise.all(
-      Array.from({ length: Math.min(4, visible.length) }, () => worker()),
-    ).then(() => {
-      if (!cancelled) setUrls({ ...next })
-    })
+    void Promise.all(Array.from({ length: Math.min(4, visible.length) }, () => worker())).then(
+      () => {
+        if (!cancelled) setUrls({ ...next })
+      },
+    )
     return () => {
       cancelled = true
       for (const url of created) URL.revokeObjectURL(url)
@@ -174,10 +157,9 @@ export function ContactMediaPanel({
 
       {unavailable > 0 ? (
         <p className="flex items-center gap-1.5 text-[11px] leading-relaxed text-warn">
-          <Icon name="alert" size={13} />
-          有 {unavailable} 个媒体未能提取：未下载 {stats?.byStatus.missing ?? 0} · 加密未解码{' '}
-          {stats?.byStatus.encrypted ?? 0} · 失败 {stats?.byStatus.failed ?? 0}。
-          文件准备好后可重新选择「文本 + 图片 + 表情」提取。
+          <Icon name="alert" size={13} />有 {unavailable} 个媒体未能提取：未下载{' '}
+          {stats?.byStatus.missing ?? 0} · 加密未解码 {stats?.byStatus.encrypted ?? 0} · 失败{' '}
+          {stats?.byStatus.failed ?? 0}。 文件准备好后可重新选择「文本 + 图片 + 表情」提取。
         </p>
       ) : null}
 
@@ -213,7 +195,7 @@ export function ContactMediaPanel({
                   {item.width && item.height ? ` · ${item.width}×${item.height}` : ''}
                 </span>
                 <span className="truncate text-[10px] text-ink-soft">
-                  {item.senderIsSelf ? '我' : item.senderName ?? '未知发送者'}
+                  {item.senderIsSelf ? '我' : (item.senderName ?? '未知发送者')}
                 </span>
               </div>
             </li>

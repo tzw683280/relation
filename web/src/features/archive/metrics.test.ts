@@ -87,7 +87,9 @@ describe('六维指标', () => {
     const messages: AnalysisSourceMessage[] = []
     for (let day = 0; day < 6; day += 1) {
       for (let hour = 9; hour < 15; hour += 1) {
-        messages.push(message(`m-${day}-${hour}`, day, hour, hour % 2 === 0, '今天工作有点累，你呢？'))
+        messages.push(
+          message(`m-${day}-${hour}`, day, hour, hour % 2 === 0, '今天工作有点累，你呢？'),
+        )
       }
     }
     const metrics = computeDimensionMetrics(messages)
@@ -117,7 +119,13 @@ describe('六维指标', () => {
     const messages: AnalysisSourceMessage[] = []
     for (let index = 0; index < 30; index += 1) {
       messages.push(
-        message(`m-${index}`, Math.floor(index / 5), 9 + (index % 5), index % 2 === 0, '今天吃了面'),
+        message(
+          `m-${index}`,
+          Math.floor(index / 5),
+          9 + (index % 5),
+          index % 2 === 0,
+          '今天吃了面',
+        ),
       )
     }
     const conflict = computeDimensionMetrics(messages).find((item) => item.key === 'conflict')
@@ -171,10 +179,7 @@ describe('基线 / 当前阶段对比', () => {
   })
 
   it('没有阶段时使用基线之后的消息；没有新增消息则当前维度为证据不足', () => {
-    const messages = [
-      message('base-1', 0, 9, false, '早'),
-      message('base-2', 0, 10, true, '早'),
-    ]
+    const messages = [message('base-1', 0, 9, false, '早'), message('base-2', 0, 10, true, '早')]
     const baseline = baselineOf({
       firstAt: BASE,
       lastAt: BASE + 3_600_000,

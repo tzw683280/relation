@@ -132,9 +132,7 @@ export function CloudBackupPanel() {
     setRebindConfirmed(false)
   }
 
-  const accountMismatch = Boolean(
-    restorePreview && user && restorePreview.accountId !== user.id,
-  )
+  const accountMismatch = Boolean(restorePreview && user && restorePreview.accountId !== user.id)
   // 本地模式下允许把旧版本云端账号的备份导入本机数据空间，但必须由用户明确确认。
   const canRebind = accountMismatch && localMode
   const restoreAllowed = !accountMismatch || (canRebind && rebindConfirmed)
@@ -169,11 +167,7 @@ export function CloudBackupPanel() {
     setRestoring(true)
     try {
       const token = requireToken()
-      const result = await restoreCloudData(
-        token,
-        restoreData,
-        canRebind && rebindConfirmed,
-      )
+      const result = await restoreCloudData(token, restoreData, canRebind && rebindConfirmed)
       closeRestore()
       const counts = result.counts
         ? `联系人 ${result.counts.contacts} · 会话 ${result.counts.conversations} · 消息 ${result.counts.messages} · 报告 ${result.counts.reports} · 档案 ${result.counts.archives} · 待办 ${result.counts.todos}`
@@ -254,7 +248,8 @@ export function CloudBackupPanel() {
           </div>
           <p className="max-w-3xl text-[12px] leading-relaxed text-ink-muted text-pretty">
             导出本机的联系人、群聊、完整聊天正文、分析报告、长期档案、阶段、人物风格、顾问历史、现实反馈与待办。
-            文件在你的浏览器内用独立密码加密，密码不发送到服务器；换电脑时安装 Relation 后导入该文件即可恢复。
+            文件在你的浏览器内用独立密码加密，密码不发送到服务器；换电脑时安装 Relation
+            后导入该文件即可恢复。
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
@@ -314,7 +309,10 @@ export function CloudBackupPanel() {
             onChange={(event) => setExportConfirm(event.target.value)}
             disabled={exporting}
           />
-          <label className="flex items-start gap-2 rounded-md border border-line bg-surface-plain px-3 py-2.5">
+          <label
+            aria-label="同时备份聊天媒体文件"
+            className="flex items-start gap-2 rounded-md border border-line bg-surface-plain px-3 py-2.5"
+          >
             <input
               type="checkbox"
               checked={exportIncludeMedia}
@@ -338,7 +336,8 @@ export function CloudBackupPanel() {
           ) : null}
           <div className="rounded-md border border-line bg-surface-muted/40 px-3 py-2 text-[10px] leading-relaxed text-ink-muted">
             备份包含聊天正文与关系分析结果，但不包含任何 API Key、访问令牌或设备密钥。
-            文件由你自行保存，Relation 不会上传到网盘或第三方存储。          </div>
+            文件由你自行保存，Relation 不会上传到网盘或第三方存储。{' '}
+          </div>
         </div>
       </Dialog>
 
@@ -354,10 +353,7 @@ export function CloudBackupPanel() {
               <Button variant="ghost" onClick={() => setRestorePreview(null)} disabled={restoring}>
                 重新选择
               </Button>
-              <Button
-                onClick={() => void handleRestore()}
-                disabled={restoring || !restoreAllowed}
-              >
+              <Button onClick={() => void handleRestore()} disabled={restoring || !restoreAllowed}>
                 {restoring ? '正在恢复…' : '确认恢复'}
               </Button>
             </>
@@ -399,9 +395,7 @@ export function CloudBackupPanel() {
               }}
               className="block w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-xs text-ink-muted file:mr-3 file:rounded-md file:border-0 file:bg-surface-muted file:px-2.5 file:py-1.5 file:text-xs file:font-medium file:text-ink-soft"
             />
-            {restoreFile ? (
-              <p className="text-[10px] text-ink-muted">{restoreFile.name}</p>
-            ) : null}
+            {restoreFile ? <p className="text-[10px] text-ink-muted">{restoreFile.name}</p> : null}
           </div>
 
           <Input
@@ -436,7 +430,8 @@ export function CloudBackupPanel() {
                 备份创建时间：{new Date(restorePreview.createdAt).toLocaleString()}
               </p>
               <div className="rounded-md border border-line bg-surface px-3 py-2 text-[10px] leading-relaxed text-ink-muted">
-                恢复方式：合并写入。备份中同 ID 的记录会更新为备份内容，现有但备份中不存在的记录会被保留；
+                恢复方式：合并写入。备份中同 ID
+                的记录会更新为备份内容，现有但备份中不存在的记录会被保留；
                 不会清空本机数据，也不会恢复任何 API Key。恢复前会自动保存一份本机数据库快照。
               </div>
               {accountMismatch ? (
@@ -482,7 +477,11 @@ export function CloudBackupPanel() {
         footer={
           deleteConfirming ? (
             <>
-              <Button variant="ghost" onClick={() => setDeleteConfirming(false)} disabled={deleting}>
+              <Button
+                variant="ghost"
+                onClick={() => setDeleteConfirming(false)}
+                disabled={deleting}
+              >
                 返回
               </Button>
               <Button variant="danger" onClick={() => void handleDelete()} disabled={deleting}>
@@ -503,14 +502,16 @@ export function CloudBackupPanel() {
       >
         <div className="flex flex-col gap-3">
           <div className="rounded-md border border-danger/25 bg-danger-soft/50 px-3 py-2 text-[11px] leading-relaxed text-ink-soft">
-            此操作不可撤销。建议先导出加密备份；删除后不会影响其它 Windows 用户的数据。
-            历史 IndexedDB 旧业务数据也会一并清理（保留设备密钥）；微信/QQ 本地缓存会在下次启动或清理任务中处理，你自行保存的备份文件不会被删除。
+            此操作不可撤销。建议先导出加密备份；删除后不会影响其它 Windows 用户的数据。 历史
+            IndexedDB 旧业务数据也会一并清理（保留设备密钥）；微信/QQ
+            本地缓存会在下次启动或清理任务中处理，你自行保存的备份文件不会被删除。
           </div>
           {deleteConfirming ? (
             <div className="rounded-md border border-danger/40 bg-danger-soft/70 px-3 py-2 text-[11px] leading-relaxed text-danger">
               <p className="font-medium">最后确认：删除后无法恢复。</p>
               <p className="mt-1 text-ink-soft">
-                请确认已经导出加密备份并试过打开它。继续后将立即删除本机联系人、聊天记录、报告、关系档案、长期记忆、顾问记录与待办；本机 API Key 与账号不受影响。
+                请确认已经导出加密备份并试过打开它。继续后将立即删除本机联系人、聊天记录、报告、关系档案、长期记忆、顾问记录与待办；本机
+                API Key 与账号不受影响。
               </p>
             </div>
           ) : (

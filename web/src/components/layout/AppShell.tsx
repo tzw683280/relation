@@ -39,8 +39,17 @@ export function AppShell() {
           className="flex-1 px-5 pt-6 pb-24 focus:outline-none sm:px-8 lg:px-12 lg:pt-8 lg:pb-12"
         >
           {/* 路由切换时整体淡入，遵循 150–300ms 的轻量动效范围。 */}
-          <div key={location.pathname} className="mx-auto flex w-full max-w-[1240px] animate-fade-in flex-col gap-7">
-            <Suspense fallback={<p role="status" className="text-sm text-ink-muted">正在加载页面…</p>}>
+          <div
+            key={location.pathname}
+            className="mx-auto flex w-full max-w-[1240px] animate-fade-in flex-col gap-7"
+          >
+            <Suspense
+              fallback={
+                <p role="status" className="text-sm text-ink-muted">
+                  正在加载页面…
+                </p>
+              }
+            >
               <Outlet />
             </Suspense>
           </div>

@@ -153,7 +153,11 @@ export async function uploadMessages(
 export async function importConversation(
   token: string,
   input: CloudImportInput,
-  onProgress?: (stage: 'contact' | 'conversation' | 'messages', done: number, total: number) => void,
+  onProgress?: (
+    stage: 'contact' | 'conversation' | 'messages',
+    done: number,
+    total: number,
+  ) => void,
 ): Promise<CloudImportResult> {
   let contactId: string | null = null
   if (input.contact) {
@@ -181,10 +185,7 @@ export async function importConversation(
 }
 
 /** 读取单个会话；会话不存在时抛出 404，用于校验任务里持久化的会话 ID 是否仍然有效。 */
-export async function getCloudConversation(
-  token: string,
-  id: string,
-): Promise<CloudConversation> {
+export async function getCloudConversation(token: string, id: string): Promise<CloudConversation> {
   const data = await apiRequest<{ item: CloudConversation }>(
     `/api/v1/conversations/${encodeURIComponent(id)}`,
     { token },
@@ -192,7 +193,8 @@ export async function getCloudConversation(
   return data.item
 }
 
-export async function listCloudConversations(  token: string,
+export async function listCloudConversations(
+  token: string,
   platform?: 'wechat' | 'qq',
 ): Promise<CloudConversation[]> {
   const search = new URLSearchParams({ limit: '200' })

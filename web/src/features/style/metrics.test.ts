@@ -65,13 +65,7 @@ describe('人物表达风格指标', () => {
     const messages: AnalysisSourceMessage[] = []
     for (let index = 0; index < 12; index += 1) {
       messages.push(
-        message(
-          `night-${index}`,
-          index % 2 === 0 ? 3 : 4,
-          23,
-          false,
-          '还没睡，有点想你',
-        ),
+        message(`night-${index}`, index % 2 === 0 ? 3 : 4, 23, false, '还没睡，有点想你'),
       )
     }
     const metrics = computeStyleMetrics(messages)

@@ -1,9 +1,5 @@
 import { requestChatCompletion, type ResolvedAnalysisProvider } from '@/features/analysis/provider'
-import {
-  fetchMediaBlob,
-  listMedia,
-  type MediaItem,
-} from './api'
+import { fetchMediaBlob, listMedia, type MediaItem } from './api'
 
 /**
  * 可选的图片理解增强。
@@ -104,7 +100,7 @@ function formatTime(value: string | null): string {
 async function describeImage(
   input: BuildImageContextInput,
   item: MediaItem,
-): Promise<{summary: string; cached: boolean} | null> {
+): Promise<{ summary: string; cached: boolean } | null> {
   if (!item.sha256) return null
   const blob = await fetchMediaBlob(input.token, item.sha256, input.signal)
   // 超大原图不送进视觉模型；压缩后仍无法处理时按失败统计，不阻断其余图片。
@@ -113,8 +109,12 @@ async function describeImage(
   if (!dataUrl) return null
   const result = await requestChatCompletion({
     tracking: {
-      token: input.token, contactId: input.contactId, sessionId: input.sessionId,
-      stage: 'vision', context: [item.sha256, item.messageId], validate: (text) => Boolean(text.trim()),
+      token: input.token,
+      contactId: input.contactId,
+      sessionId: input.sessionId,
+      stage: 'vision',
+      context: [item.sha256, item.messageId],
+      validate: (text) => Boolean(text.trim()),
     },
     config: input.provider.config,
     body: {
@@ -150,8 +150,9 @@ export async function buildImageContext(
 ): Promise<ImageContextResult> {
   const maxImages = Math.max(1, Math.min(input.maxImages ?? MAX_IMAGES, 40))
   const allowed = input.messageIds ? new Set(input.messageIds) : null
-  const all = (await listMedia(input.token, input.contactId, { kind: 'image' }))
-    .filter((item) => !allowed || (item.messageId !== null && allowed.has(item.messageId)))
+  const all = (await listMedia(input.token, input.contactId, { kind: 'image' })).filter(
+    (item) => !allowed || (item.messageId !== null && allowed.has(item.messageId)),
+  )
   const unavailable = all.filter((item) => item.status !== 'ready' || !item.sha256).length
   const ready = all.filter((item) => item.status === 'ready' && item.sha256)
   const selected = pickEvenly(ready, maxImages)
@@ -201,7 +202,7 @@ export async function buildImageContext(
   for (const item of selected) {
     const summary = summaries.get(item.sha256 as string)
     if (!summary) continue
-    const line = `- ${formatTime(item.sentAt)} ${item.senderIsSelf ? '我' : item.senderName ?? '对方'}：${summary}`
+    const line = `- ${formatTime(item.sentAt)} ${item.senderIsSelf ? '我' : (item.senderName ?? '对方')}：${summary}`
     if (length + line.length > MAX_CONTEXT_CHARS) break
     length += line.length + 1
     lines.push(line)

@@ -5,16 +5,38 @@ import { AppShell } from '@/components/layout/AppShell'
 import { WorkbenchPage } from '@/pages/WorkbenchPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 
-const ImportPage = lazy(() => import('@/pages/ImportPage').then(({ ImportPage }) => ({ default: ImportPage })))
-const ContactsPage = lazy(() => import('@/pages/ContactsPage').then(({ ContactsPage }) => ({ default: ContactsPage })))
-const TodosPage = lazy(() => import('@/pages/TodosPage').then(({ TodosPage }) => ({ default: TodosPage })))
-const ContactDetailPage = lazy(() => import('@/pages/ContactDetailPage').then(({ ContactDetailPage }) => ({ default: ContactDetailPage })))
-const AnalysisPage = lazy(() => import('@/pages/AnalysisPage').then(({ AnalysisPage }) => ({ default: AnalysisPage })))
-const AdvisorPage = lazy(() => import('@/pages/AdvisorPage').then(({ AdvisorPage }) => ({ default: AdvisorPage })))
-const MemoryPage = lazy(() => import('@/pages/MemoryPage').then(({ MemoryPage }) => ({ default: MemoryPage })))
-const ModelsPage = lazy(() => import('@/pages/ModelsPage').then(({ ModelsPage }) => ({ default: ModelsPage })))
-const DataPage = lazy(() => import('@/pages/DataPage').then(({ DataPage }) => ({ default: DataPage })))
-const SettingsPage = lazy(() => import('@/pages/SettingsPage').then(({ SettingsPage }) => ({ default: SettingsPage })))
+const ImportPage = lazy(() =>
+  import('@/pages/ImportPage').then(({ ImportPage }) => ({ default: ImportPage })),
+)
+const ContactsPage = lazy(() =>
+  import('@/pages/ContactsPage').then(({ ContactsPage }) => ({ default: ContactsPage })),
+)
+const TodosPage = lazy(() =>
+  import('@/pages/TodosPage').then(({ TodosPage }) => ({ default: TodosPage })),
+)
+const ContactDetailPage = lazy(() =>
+  import('@/pages/ContactDetailPage').then(({ ContactDetailPage }) => ({
+    default: ContactDetailPage,
+  })),
+)
+const AnalysisPage = lazy(() =>
+  import('@/pages/AnalysisPage').then(({ AnalysisPage }) => ({ default: AnalysisPage })),
+)
+const AdvisorPage = lazy(() =>
+  import('@/pages/AdvisorPage').then(({ AdvisorPage }) => ({ default: AdvisorPage })),
+)
+const MemoryPage = lazy(() =>
+  import('@/pages/MemoryPage').then(({ MemoryPage }) => ({ default: MemoryPage })),
+)
+const ModelsPage = lazy(() =>
+  import('@/pages/ModelsPage').then(({ ModelsPage }) => ({ default: ModelsPage })),
+)
+const DataPage = lazy(() =>
+  import('@/pages/DataPage').then(({ DataPage }) => ({ default: DataPage })),
+)
+const SettingsPage = lazy(() =>
+  import('@/pages/SettingsPage').then(({ SettingsPage }) => ({ default: SettingsPage })),
+)
 
 /** 主页面 + 联系人详情 + 404。路由集中定义，便于测试与导航元数据对齐。 */
 export function AppRoutes() {

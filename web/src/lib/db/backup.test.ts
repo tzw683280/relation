@@ -11,8 +11,7 @@ import { freshVault } from '@/test/vault'
 
 const BACKUP_PASSWORD = 'backup-password-123'
 
-const hasCode = (code: string) => (error: unknown) =>
-  isAppError(error) && error.code === code
+const hasCode = (code: string) => (error: unknown) => isAppError(error) && error.code === code
 
 async function seedAndBackup() {
   await seedDemoData()
@@ -65,26 +64,26 @@ describe('RABK v1 加密备份', () => {
 
   it('错误密码无法读取备份内容', async () => {
     const backup = await seedAndBackup()
-    await expect(
-      inspectBackup(backup.content, 'wrong-backup-password'),
-    ).rejects.toSatisfy(hasCode('E_BACKUP_DECRYPT_FAILED'))
+    await expect(inspectBackup(backup.content, 'wrong-backup-password')).rejects.toSatisfy(
+      hasCode('E_BACKUP_DECRYPT_FAILED'),
+    )
   })
 
   it('数据块被篡改时校验失败', async () => {
     const backup = await seedAndBackup()
     const file = JSON.parse(backup.content)
-    await expect(
-      inspectBackup(tamper(file), BACKUP_PASSWORD),
-    ).rejects.toSatisfy(hasCode('E_BACKUP_INVALID'))
+    await expect(inspectBackup(tamper(file), BACKUP_PASSWORD)).rejects.toSatisfy(
+      hasCode('E_BACKUP_INVALID'),
+    )
   })
 
   it('数据块被截断时校验失败', async () => {
     const backup = await seedAndBackup()
     const file = JSON.parse(backup.content) as { chunks: Array<{ ct: string }> }
     file.chunks.pop()
-    await expect(
-      inspectBackup(JSON.stringify(file), BACKUP_PASSWORD),
-    ).rejects.toSatisfy(hasCode('E_BACKUP_INVALID'))
+    await expect(inspectBackup(JSON.stringify(file), BACKUP_PASSWORD)).rejects.toSatisfy(
+      hasCode('E_BACKUP_INVALID'),
+    )
   })
 
   it('非法 JSON 与未知格式都会被拒绝', async () => {

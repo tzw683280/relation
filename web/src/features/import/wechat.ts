@@ -1,8 +1,5 @@
 import { localRequest } from '@/lib/local-assistant/client'
-import {
-  kindFromWechatType,
-  type NormalizedMessage,
-} from './types'
+import { kindFromWechatType, type NormalizedMessage } from './types'
 
 export interface WechatStatus {
   installPath: string | null
@@ -69,9 +66,7 @@ export function connectWechat(
 export async function listWechatSessions(token: string): Promise<WechatSession[]> {
   const data = await localRequest<{ sessions: WechatSession[] }>('/wechat/sessions', { token })
   // 助手已在读取阶段过滤；这里再兜底一次，避免旧缓存或旧助手把非好友会话带进界面。
-  return data.sessions.filter(
-    (session) => session.kind === 'friend' || session.kind === 'group',
-  )
+  return data.sessions.filter((session) => session.kind === 'friend' || session.kind === 'group')
 }
 
 export async function fetchWechatMessages(
@@ -87,7 +82,10 @@ export async function fetchWechatMessages(
 }
 
 /** 引擎消息 → 统一结构。非文本消息不填正文，只在 metadata 里保留原始载荷片段。 */
-export function toNormalizedMessage(message: WechatMessage, fallbackSender: string): NormalizedMessage {
+export function toNormalizedMessage(
+  message: WechatMessage,
+  fallbackSender: string,
+): NormalizedMessage {
   const kind = kindFromWechatType(message.type)
   return {
     externalId: message.serverId || `local-${message.localId}`,

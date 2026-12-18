@@ -250,8 +250,7 @@ export function formatTime(timestamp: number | null): string {
 export function toSourceMessage(message: CloudMessage): AnalysisSourceMessage {
   const timestamp = new Date(message.sentAt).getTime()
   const at = Number.isNaN(timestamp) ? null : timestamp
-  const typeName =
-    typeof message.metadata?.typeName === 'string' ? message.metadata.typeName : null
+  const typeName = typeof message.metadata?.typeName === 'string' ? message.metadata.typeName : null
   return {
     id: message.id,
     conversationId: message.conversationId,
@@ -428,8 +427,10 @@ export class AnalysisFailure extends AppError {
 }
 
 export function isLocalOutputFailure(error: unknown): boolean {
-  return error instanceof AnalysisFailure &&
+  return (
+    error instanceof AnalysisFailure &&
     ['json_parse', 'structure', 'truncated', 'evidence_unresolved'].includes(error.kind)
+  )
 }
 
 export interface AnalysisFailureView {
@@ -468,10 +469,7 @@ export function describeAnalysisFailure(error: unknown): AnalysisFailureView | n
   return null
 }
 
-function mapCompletionFailure(
-  failure: CompletionFailure,
-  stage: AnalysisStage,
-): AnalysisFailure {
+function mapCompletionFailure(failure: CompletionFailure, stage: AnalysisStage): AnalysisFailure {
   switch (failure.kind) {
     case 'aborted':
       return new AnalysisFailure({
@@ -481,17 +479,47 @@ function mapCompletionFailure(
         diagnostics: failure.diagnostics,
       })
     case 'auth':
-      return new AnalysisFailure({ stage, kind: 'auth', detail: failure.message, diagnostics: failure.diagnostics })
+      return new AnalysisFailure({
+        stage,
+        kind: 'auth',
+        detail: failure.message,
+        diagnostics: failure.diagnostics,
+      })
     case 'rate_limit':
-      return new AnalysisFailure({ stage, kind: 'rate_limit', detail: failure.message, diagnostics: failure.diagnostics })
+      return new AnalysisFailure({
+        stage,
+        kind: 'rate_limit',
+        detail: failure.message,
+        diagnostics: failure.diagnostics,
+      })
     case 'http':
-      return new AnalysisFailure({ stage, kind: 'http', detail: failure.message, diagnostics: failure.diagnostics })
+      return new AnalysisFailure({
+        stage,
+        kind: 'http',
+        detail: failure.message,
+        diagnostics: failure.diagnostics,
+      })
     case 'cors':
-      return new AnalysisFailure({ stage, kind: 'cors', detail: failure.message, diagnostics: failure.diagnostics })
+      return new AnalysisFailure({
+        stage,
+        kind: 'cors',
+        detail: failure.message,
+        diagnostics: failure.diagnostics,
+      })
     case 'network':
-      return new AnalysisFailure({ stage, kind: 'network', detail: failure.message, diagnostics: failure.diagnostics })
+      return new AnalysisFailure({
+        stage,
+        kind: 'network',
+        detail: failure.message,
+        diagnostics: failure.diagnostics,
+      })
     case 'timeout':
-      return new AnalysisFailure({ stage, kind: 'timeout', detail: failure.message, diagnostics: failure.diagnostics })
+      return new AnalysisFailure({
+        stage,
+        kind: 'timeout',
+        detail: failure.message,
+        diagnostics: failure.diagnostics,
+      })
     case 'context_overflow':
       return new AnalysisFailure({
         stage,
@@ -500,9 +528,19 @@ function mapCompletionFailure(
         diagnostics: failure.diagnostics,
       })
     case 'empty':
-      return new AnalysisFailure({ stage, kind: 'empty', detail: failure.message, diagnostics: failure.diagnostics })
+      return new AnalysisFailure({
+        stage,
+        kind: 'empty',
+        detail: failure.message,
+        diagnostics: failure.diagnostics,
+      })
     case 'truncated':
-      return new AnalysisFailure({ stage, kind: 'truncated', detail: failure.message, diagnostics: failure.diagnostics })
+      return new AnalysisFailure({
+        stage,
+        kind: 'truncated',
+        detail: failure.message,
+        diagnostics: failure.diagnostics,
+      })
     case 'invalid_json':
       return new AnalysisFailure({
         stage,
@@ -511,9 +549,19 @@ function mapCompletionFailure(
         diagnostics: failure.diagnostics,
       })
     case 'structure':
-      return new AnalysisFailure({ stage, kind: 'structure', detail: failure.message, diagnostics: failure.diagnostics })
+      return new AnalysisFailure({
+        stage,
+        kind: 'structure',
+        detail: failure.message,
+        diagnostics: failure.diagnostics,
+      })
     default:
-      return new AnalysisFailure({ stage, kind: 'http', detail: failure.message, diagnostics: failure.diagnostics })
+      return new AnalysisFailure({
+        stage,
+        kind: 'http',
+        detail: failure.message,
+        diagnostics: failure.diagnostics,
+      })
   }
 }
 
@@ -566,7 +614,9 @@ const judgementAliases: Record<string, CloudJudgement> = {
 }
 
 export function normalizeJudgement(value: unknown): CloudJudgement | null {
-  const raw = asText(value, 40).toLowerCase().replace(/[\s-]+/g, '_')
+  const raw = asText(value, 40)
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_')
   if (!raw) return null
   return judgementAliases[raw] ?? null
 }
@@ -600,7 +650,11 @@ export function collectEvidenceIds(value: unknown): string[] {
 }
 
 /** 单条结论归一化；没有 conclusion 的条目直接丢弃，不编造内容。 */
-export function normalizeClaim(raw: unknown, prefix: string, index: number): NormalizedClaim | null {
+export function normalizeClaim(
+  raw: unknown,
+  prefix: string,
+  index: number,
+): NormalizedClaim | null {
   if (typeof raw === 'string') {
     const conclusion = raw.trim().slice(0, prefix === 'm' ? Infinity : 600)
     if (!conclusion) return null
@@ -633,14 +687,18 @@ export function normalizeClaim(raw: unknown, prefix: string, index: number): Nor
   )
   // 缺省时取保守值：有证据也只是推测，没有证据就是证据不足。
   const judgement =
-    explicitJudgement ??
-    (evidenceMessageIds.length > 0 ? 'inference' : 'insufficient_evidence')
+    explicitJudgement ?? (evidenceMessageIds.length > 0 ? 'inference' : 'insufficient_evidence')
   const id = asText(raw.id ?? raw.key, 80) || `${prefix}-${index + 1}`
   const note = asText(raw.note ?? raw.reason ?? raw.explanation, prefix === 'm' ? Infinity : 400)
   const contextSegments = Array.isArray(raw.contextSegments)
-    ? [...new Set(raw.contextSegments.filter((item: unknown): item is number =>
-        typeof item === 'number' && Number.isSafeInteger(item) && item > 0,
-      ))].slice(0, 8)
+    ? [
+        ...new Set(
+          raw.contextSegments.filter(
+            (item: unknown): item is number =>
+              typeof item === 'number' && Number.isSafeInteger(item) && item > 0,
+          ),
+        ),
+      ].slice(0, 8)
     : []
 
   return {
@@ -693,10 +751,18 @@ export function normalizeChunkOutput(raw: unknown): ChunkResult {
   }
   if (!isRecord(root)) return { observations: [], claims: [] }
   return {
-    observations: toStringList(root.observations ?? root.notes ?? root.observation, Infinity, Infinity),
+    observations: toStringList(
+      root.observations ?? root.notes ?? root.observation,
+      Infinity,
+      Infinity,
+    ),
     claims: normalizeClaimList(root.claims ?? root.conclusions ?? root.findings, 'm', Infinity),
-    ...(Array.isArray(root.observations) && root.observations.length === 0 &&
-      Array.isArray(root.claims) && root.claims.length === 0 ? { explicitlyEmpty: true as const } : {}),
+    ...(Array.isArray(root.observations) &&
+    root.observations.length === 0 &&
+    Array.isArray(root.claims) &&
+    root.claims.length === 0
+      ? { explicitlyEmpty: true as const }
+      : {}),
   }
 }
 
@@ -782,7 +848,9 @@ const sectionAliases: Record<string, CloudSectionKey> = {
 
 export function resolveSectionKey(...candidates: unknown[]): CloudSectionKey | null {
   for (const candidate of candidates) {
-    const raw = asText(candidate, 40).toLowerCase().replace(/[\s_\-/、，]/g, '')
+    const raw = asText(candidate, 40)
+      .toLowerCase()
+      .replace(/[\s_\-/、，]/g, '')
     if (!raw) continue
     const found = sectionAliases[raw]
     if (found) return found
@@ -872,7 +940,11 @@ export function extractJsonValue(text: string): unknown {
   if (fenced?.[1]) body = fenced[1].trim()
 
   // A valid top-level array must not be reduced to its first nested object.
-  try { return JSON.parse(body) } catch { /* strip surrounding prose below */ }
+  try {
+    return JSON.parse(body)
+  } catch {
+    /* strip surrounding prose below */
+  }
   const objectStart = body.indexOf('{')
   const objectEnd = body.lastIndexOf('}')
   const arrayStart = body.indexOf('[')
@@ -929,13 +1001,16 @@ export function resolveClaims(
         text: message.text,
       })
     }
-    const segments = claim.contextSegments?.flatMap((index) => {
-      const segment = context?.get(index)
-      return segment ? [`阅读片段 ${index}（第 ${segment.from + 1}–${segment.to} 条）`] : []
-    }) ?? []
+    const segments =
+      claim.contextSegments?.flatMap((index) => {
+        const segment = context?.get(index)
+        return segment ? [`阅读片段 ${index}（第 ${segment.from + 1}–${segment.to} 条）`] : []
+      }) ?? []
     const groundedByContext = Boolean(segments.length && claim.note)
-    if (evidence.length === 0 && (claim.judgement === 'fact' ||
-        (!context && claim.judgement === 'inference'))) {
+    if (
+      evidence.length === 0 &&
+      (claim.judgement === 'fact' || (!context && claim.judgement === 'inference'))
+    ) {
       dropped += 1
       continue
     }
@@ -945,8 +1020,12 @@ export function resolveClaims(
     const note = [
       uncertain ? '未经证实的观察，未找到可核对的消息或分段依据。' : '',
       claim.note,
-      groundedByContext && claim.judgement === 'inference' ? `综合依据：${segments.join('、')}。` : '',
-    ].filter(Boolean).join(' ')
+      groundedByContext && claim.judgement === 'inference'
+        ? `综合依据：${segments.join('、')}。`
+        : '',
+    ]
+      .filter(Boolean)
+      .join(' ')
     resolved.push({
       id: claim.id,
       conclusion: claim.conclusion,
@@ -971,18 +1050,27 @@ function evidenceMap(messages: AnalysisSourceMessage[]): Map<string, AnalysisSou
 
 function scopeMemoryClaims(claims: NormalizedClaim[], allowedIds: ReadonlyMap<string, string>) {
   return claims.flatMap((claim): NormalizedClaim[] => {
-    const ids = [...new Set(claim.evidenceMessageIds.flatMap((id) => {
-      const canonical = allowedIds.get(id)
-      return canonical ? [canonical] : []
-    }))]
+    const ids = [
+      ...new Set(
+        claim.evidenceMessageIds.flatMap((id) => {
+          const canonical = allowedIds.get(id)
+          return canonical ? [canonical] : []
+        }),
+      ),
+    ]
     if (claim.judgement === 'fact' && !ids.length) return []
-    return [{
-      id: claim.id,
-      conclusion: claim.conclusion,
-      judgement: claim.judgement === 'inference' && !ids.length ? 'insufficient_evidence' : claim.judgement,
-      evidenceMessageIds: ids,
-      ...(claim.note ? { note: claim.note } : {}),
-    }]
+    return [
+      {
+        id: claim.id,
+        conclusion: claim.conclusion,
+        judgement:
+          claim.judgement === 'inference' && !ids.length
+            ? 'insufficient_evidence'
+            : claim.judgement,
+        evidenceMessageIds: ids,
+        ...(claim.note ? { note: claim.note } : {}),
+      },
+    ]
   })
 }
 
@@ -1110,8 +1198,15 @@ const FOCUS_PRIORITY_RULES = `本次重点分析的执行顺序：
 5. 最终仍只输出这一份完整报告，不额外生成第二份报告。`
 
 export function analysisProfile(options: unknown) {
-  return digest(['analysis-v3', options, MEMORY_SYSTEM_PROMPT, MERGE_SYSTEM_PROMPT,
-    SINGLE_SHOT_SYSTEM_PROMPT, REPORTS_SYSTEM_PROMPT, FOCUS_PRIORITY_RULES])
+  return digest([
+    'analysis-v3',
+    options,
+    MEMORY_SYSTEM_PROMPT,
+    MERGE_SYSTEM_PROMPT,
+    SINGLE_SHOT_SYSTEM_PROMPT,
+    REPORTS_SYSTEM_PROMPT,
+    FOCUS_PRIORITY_RULES,
+  ])
 }
 
 function systemWithFocus(base: string, focus?: AnalysisFocusBrief | null): string {
@@ -1204,10 +1299,15 @@ async function requestStructured<T>(request: StructuredRequest<T>): Promise<Stru
   // Only send JSON mode to known native endpoints and supported Bailian model IDs.
   // Custom and third-party variants keep the same JSON prompt, validator and repair path.
   const modelId = provider.model.toLowerCase().trim()
-  let jsonMode = providerId === 'bailian'
-    ? ['qwen4-max', 'qwen3.7-plus', 'qwen3.8-flash', 'deepseek-v4-pro'].includes(modelId)
-    : localModels(providerId).some((item) => item.modelId === modelId)
-  try { if (Number(localStorage.getItem(capability)) > Date.now()) jsonMode = false } catch { /* storage disabled */ }
+  let jsonMode =
+    providerId === 'bailian'
+      ? ['qwen4-max', 'qwen3.7-plus', 'qwen3.8-flash', 'deepseek-v4-pro'].includes(modelId)
+      : localModels(providerId).some((item) => item.modelId === modelId)
+  try {
+    if (Number(localStorage.getItem(capability)) > Date.now()) jsonMode = false
+  } catch {
+    /* storage disabled */
+  }
   let localHits = 0
   let attempts = 0
   let latencyMs = 0
@@ -1229,16 +1329,15 @@ async function requestStructured<T>(request: StructuredRequest<T>): Promise<Stru
     const inputTokens = estimateTextTokens(request.system) + estimateTextTokens(user)
     const contextTokens = contextCapacityFor(provider.model, providerId).contextTokens
     const availableOutput = Math.max(contextTokens - inputTokens - INPUT_SAFETY_TOKENS, 512)
-    const attemptMaxTokens = Math.max(
-      Math.min(maxTokens, hardCap, availableOutput),
-      512,
-    )
+    const attemptMaxTokens = Math.max(Math.min(maxTokens, hardCap, availableOutput), 512)
     if (inputTokens + INPUT_SAFETY_TOKENS + 512 > contextTokens) {
       throw new Error('分析资料超过当前模型容量，已保留阅读进度。请选择更长上下文的模型继续。')
     }
     const completion = await requestChatCompletion({
       tracking: request.reuseScope && {
-        ...request.reuseScope, stage: request.task, attempt: attempts,
+        ...request.reuseScope,
+        stage: request.task,
+        attempt: attempts,
         initialRequest: { user: request.user, maxTokens: request.maxTokens },
         validate: (content) => {
           const value = extractJsonValue(content)
@@ -1267,7 +1366,8 @@ async function requestStructured<T>(request: StructuredRequest<T>): Promise<Stru
         ok: false,
         kind: completion.kind,
         finishReason: completion.diagnostics.finishReason,
-        usageKnown: completion.diagnostics.actualInput != null && completion.diagnostics.actualOutput != null,
+        usageKnown:
+          completion.diagnostics.actualInput != null && completion.diagnostics.actualOutput != null,
         promptTokens: completion.diagnostics.usage?.promptTokens ?? 0,
         completionTokens: completion.diagnostics.usage?.completionTokens ?? 0,
         reasoningTokens: completion.diagnostics.reasoningTokens,
@@ -1282,7 +1382,11 @@ async function requestStructured<T>(request: StructuredRequest<T>): Promise<Stru
         jsonMode &&
         /response_format|json_object|response format/i.test(completion.message)
       ) {
-        try { localStorage.setItem(capability, String(Date.now() + 86400000)) } catch { /* storage unavailable */ }
+        try {
+          localStorage.setItem(capability, String(Date.now() + 86400000))
+        } catch {
+          /* storage unavailable */
+        }
         jsonMode = false
         continue
       }
@@ -1316,17 +1420,19 @@ async function requestStructured<T>(request: StructuredRequest<T>): Promise<Stru
     if (completion.diagnostics.cachedTokens !== null) {
       cachedTokens = (cachedTokens ?? 0) + completion.diagnostics.cachedTokens
     }
-    if (!completion.diagnostics.reused) onRequest?.({
-      stage,
-      ok: true,
-      finishReason: completion.finishReason,
-      usageKnown: completion.diagnostics.actualInput != null && completion.diagnostics.actualOutput != null,
-      promptTokens: completion.usage.promptTokens,
-      completionTokens: completion.usage.completionTokens,
-      reasoningTokens: completion.diagnostics.reasoningTokens,
-      cachedTokens: completion.diagnostics.cachedTokens,
-      thinkingLevel: completion.diagnostics.thinkingLevel,
-    })
+    if (!completion.diagnostics.reused)
+      onRequest?.({
+        stage,
+        ok: true,
+        finishReason: completion.finishReason,
+        usageKnown:
+          completion.diagnostics.actualInput != null && completion.diagnostics.actualOutput != null,
+        promptTokens: completion.usage.promptTokens,
+        completionTokens: completion.usage.completionTokens,
+        reasoningTokens: completion.diagnostics.reasoningTokens,
+        cachedTokens: completion.diagnostics.cachedTokens,
+        thinkingLevel: completion.diagnostics.thinkingLevel,
+      })
 
     // 达到输出上限不一定代表结果不可用：先尝试解析，完整有效就保留，
     // 避免丢弃已经付费生成的完整报告；只有残缺时才扩大预算重试。
@@ -1498,7 +1604,10 @@ export async function analyzeChunk(input: AnalyzeChunkInput): Promise<AnalyzeChu
     thinkingLevel: input.thinkingLevel,
     signal,
     normalize: normalizeChunkOutput,
-    accept: (value) => value.explicitlyEmpty === true || scopeMemoryClaims(value.claims, allowed).length > 0 || value.observations.length > 0,
+    accept: (value) =>
+      value.explicitlyEmpty === true ||
+      scopeMemoryClaims(value.claims, allowed).length > 0 ||
+      value.observations.length > 0,
     emptyReason: '本段既没有观察也没有结论',
     onRequest: input.onRequest,
   })
@@ -1517,7 +1626,9 @@ export async function analyzeChunk(input: AnalyzeChunkInput): Promise<AnalyzeChu
 
 function describeMemories(memories: AnalysisMemoryEntry[]): string[] {
   return memories.map((memory, index) => {
-    const observations = [...new Set(memory.observations)].map((item) => `- 观察：${item}`).join('\n')
+    const observations = [...new Set(memory.observations)]
+      .map((item) => `- 观察：${item}`)
+      .join('\n')
     const claims = memory.claims
       .map((claim) => {
         const evidence =
@@ -1528,7 +1639,7 @@ function describeMemories(memories: AnalysisMemoryEntry[]): string[] {
         return `- 结论[${claim.judgement}]：${claim.conclusion}${evidence}${note}`
       })
       .join('\n')
-    return `${memory.historical ? "历史资料" : "第"} ${index + 1} 段（消息 ${memory.from + 1}-${memory.to}，${formatTime(memory.fromAt)} ~ ${formatTime(memory.toAt)}）\n${observations}\n${claims}`.trim()
+    return `${memory.historical ? '历史资料' : '第'} ${index + 1} 段（消息 ${memory.from + 1}-${memory.to}，${formatTime(memory.fromAt)} ~ ${formatTime(memory.toAt)}）\n${observations}\n${claims}`.trim()
   })
 }
 
@@ -1616,10 +1727,14 @@ export async function generateReport(input: GenerateReportInput): Promise<Genera
   let system: string
   const incremental = (scope.historicalAnalyzedMessages ?? 0) > 0
   const historicalNote = incremental
-    ? ['本批只含尚未完成关系分析的消息，其中可能包括历史补录。与历史背景对照；区分新增证据中的变化、仍有支持的长期规律与本批无法确认的旧观察。']
+    ? [
+        '本批只含尚未完成关系分析的消息，其中可能包括历史补录。与历史背景对照；区分新增证据中的变化、仍有支持的长期规律与本批无法确认的旧观察。',
+      ]
     : []
   if (input.memories.some((entry) => entry.skipped)) throw new Error('请先补齐未完成的阅读片段。')
-  const budget = usableInputTokens(provider.model, provider.config.providerId) - 3000 -
+  const budget =
+    usableInputTokens(provider.model, provider.config.providerId) -
+    3000 -
     estimateTextTokens([input.memoryContext, input.imageContext].join('\n'))
   async function fit(memories: AnalysisMemoryEntry[], memoryBudget: number) {
     let round = 0
@@ -1639,7 +1754,8 @@ export async function generateReport(input: GenerateReportInput): Promise<Genera
             provider,
             task: 'merge',
             reuseScope: input.reuseScope && {
-              ...input.reuseScope, force: false,
+              ...input.reuseScope,
+              force: false,
               context: [input.reuseScope.context, await digest(group)],
             },
             system: MERGE_SYSTEM_PROMPT,
@@ -1664,14 +1780,19 @@ export async function generateReport(input: GenerateReportInput): Promise<Genera
             onRequest: input.onRequest,
           })
           mergeUsage(outcome)
-          const ids = new Map(group.flatMap((memory) => memory.claims.flatMap(
-            (claim) => claim.evidenceMessageIds.map((id) => [id, id] as const),
-          )))
+          const ids = new Map(
+            group.flatMap((memory) =>
+              memory.claims.flatMap((claim) =>
+                claim.evidenceMessageIds.map((id) => [id, id] as const),
+              ),
+            ),
+          )
           const scoped = scopeMemoryClaims(outcome.value.claims, ids)
           const retained = new Set(scoped.flatMap((claim) => claim.evidenceMessageIds))
           // If a merge loses an evidence link, carry its original claim forward.
-          const missing = group.flatMap((item) => item.claims).filter((claim) =>
-            claim.evidenceMessageIds.some((id) => !retained.has(id)))
+          const missing = group
+            .flatMap((item) => item.claims)
+            .filter((claim) => claim.evidenceMessageIds.some((id) => !retained.has(id)))
           merged.push({
             historical: group[0]?.historical,
             from: group[0]?.from ?? 0,
@@ -1686,7 +1807,8 @@ export async function generateReport(input: GenerateReportInput): Promise<Genera
           merged.push(...group)
         }
       }
-      if (merged.length === memories.length || memoriesTokens(merged) >= memoriesTokens(memories)) break
+      if (merged.length === memories.length || memoriesTokens(merged) >= memoriesTokens(memories))
+        break
       memories = merged
       round += 1
     }
@@ -1697,11 +1819,18 @@ export async function generateReport(input: GenerateReportInput): Promise<Genera
   }
   let historyCost = 0
   if (input.history?.length) {
-    const currentSize = input.memories.length ? memoriesTokens(input.memories) : estimateTextTokens(renderTranscript(messages))
-    const allowance = Math.max(input.memories.length ? Math.floor(budget / 2) : 0, budget - currentSize)
+    const currentSize = input.memories.length
+      ? memoriesTokens(input.memories)
+      : estimateTextTokens(renderTranscript(messages))
+    const allowance = Math.max(
+      input.memories.length ? Math.floor(budget / 2) : 0,
+      budget - currentSize,
+    )
     const historical = await fit(input.history, allowance)
-    historicalNote.push('以下历史资料仅供对照。历史消息 ID 不能当作本批证据或本批片段引用。请注意反向证据、时序与不确定性。',
-      ...describeMemories(historical))
+    historicalNote.push(
+      '以下历史资料仅供对照。历史消息 ID 不能当作本批证据或本批片段引用。请注意反向证据、时序与不确定性。',
+      ...describeMemories(historical),
+    )
     historyCost = estimateTextTokens(historicalNote.join('\n'))
   }
   let reportMemories: AnalysisMemoryEntry[] = []
@@ -1716,19 +1845,28 @@ export async function generateReport(input: GenerateReportInput): Promise<Genera
       ...memoryContextBlock(input.memoryContext),
       ...imageContextBlock(input.imageContext),
       ...historicalNote,
-      incremental ? '下面是本批待分析聊天记录，请综合历史背景生成报告并只输出 JSON：' :
-        '下面是按时间顺序整理的完整聊天记录，请生成完整报告并只输出 JSON：',
+      incremental
+        ? '下面是本批待分析聊天记录，请综合历史背景生成报告并只输出 JSON：'
+        : '下面是按时间顺序整理的完整聊天记录，请生成完整报告并只输出 JSON：',
       '',
       renderTranscript(messages),
     ].join('\n')
     system = systemWithFocus(SINGLE_SHOT_SYSTEM_PROMPT, input.focus)
   } else {
-    let memories = input.memories.filter((memory) => !memory.skipped).map((memory) => ({
-      ...memory,
-      claims: scopeMemoryClaims(memory.claims, new Map(
-        [...evidenceMap(messages.slice(memory.from, memory.to))].map(([id, message]) => [id, message.id]),
-      )),
-    }))
+    let memories = input.memories
+      .filter((memory) => !memory.skipped)
+      .map((memory) => ({
+        ...memory,
+        claims: scopeMemoryClaims(
+          memory.claims,
+          new Map(
+            [...evidenceMap(messages.slice(memory.from, memory.to))].map(([id, message]) => [
+              id,
+              message.id,
+            ]),
+          ),
+        ),
+      }))
     memories = await fit(memories, budget - historyCost)
     reportMemories = memories
 
@@ -1749,17 +1887,19 @@ export async function generateReport(input: GenerateReportInput): Promise<Genera
   }
 
   // 同时接受内部消息 ID 与微信原始消息 ID，两者都必须能在本次消息集合中找到。
-  const referenced = new Set(reportMemories.flatMap((memory) =>
-    memory.claims.flatMap((claim) => claim.evidenceMessageIds),
-  ))
-  const messageMap = evidenceMap(input.memories.length
-    ? messages.filter((message) => referenced.has(message.id))
-    : messages)
-  const context = new Map(reportMemories.flatMap((memory, index) =>
-    memory.observations.length || memory.claims.some((claim) => claim.evidenceMessageIds.length)
-      ? [[index + 1, memory] as const]
-      : [],
-  ))
+  const referenced = new Set(
+    reportMemories.flatMap((memory) => memory.claims.flatMap((claim) => claim.evidenceMessageIds)),
+  )
+  const messageMap = evidenceMap(
+    input.memories.length ? messages.filter((message) => referenced.has(message.id)) : messages,
+  )
+  const context = new Map(
+    reportMemories.flatMap((memory, index) =>
+      memory.observations.length || memory.claims.some((claim) => claim.evidenceMessageIds.length)
+        ? [[index + 1, memory] as const]
+        : [],
+    ),
+  )
 
   input.onPhase?.('report', 0, 1)
   const outcome = await requestStructured({
@@ -1767,7 +1907,8 @@ export async function generateReport(input: GenerateReportInput): Promise<Genera
     provider,
     task: 'report',
     reuseScope: input.reuseScope && {
-      ...input.reuseScope, context: [input.reuseScope.context, await digest([messages, input.memories, scope])],
+      ...input.reuseScope,
+      context: [input.reuseScope.context, await digest([messages, input.memories, scope])],
     },
     system,
     user,
@@ -1782,9 +1923,11 @@ export async function generateReport(input: GenerateReportInput): Promise<Genera
     thinkingLevel: input.thinkingLevel,
     signal,
     normalize: normalizeReportOutput,
-    accept: (value) => value.explicitlyLimited === true || [...value.sections.values()].some(
-      (claims) => resolveClaims(claims, messageMap, context).claims.length > 0,
-    ),
+    accept: (value) =>
+      value.explicitlyLimited === true ||
+      [...value.sections.values()].some(
+        (claims) => resolveClaims(claims, messageMap, context).claims.length > 0,
+      ),
     emptyReason: '报告没有任何分区结论',
     onRequest: input.onRequest,
   })
@@ -1821,18 +1964,25 @@ export async function generateReport(input: GenerateReportInput): Promise<Genera
 
   const stats = conversationStats(messages)
   const skipped = input.memories.filter((memory) => memory.skipped)
-  const analyzedMessages = stats.total - skipped.reduce((sum, memory) => sum + memory.to - memory.from, 0)
+  const analyzedMessages =
+    stats.total - skipped.reduce((sum, memory) => sum + memory.to - memory.from, 0)
   const restrictedSummary = supportedClaims === 0 || droppedClaims > 0 || downgradedClaims > 0
   const report: CloudReportContent = {
     version: 2,
     headline: (!restrictedSummary && draft.headline) || `${input.scope.contactName} · 关系分析`,
-    overview: supportedClaims === 0
-      ? '本次记录暂不足以确认关系结论。可查看各维度中保留的待核实观察和本次分析的局限。'
-      : (!restrictedSummary && draft.overview) || '以下是本轮保留的分区结论，部分维度仍无法确认。',
+    overview:
+      supportedClaims === 0
+        ? '本次记录暂不足以确认关系结论。可查看各维度中保留的待核实观察和本次分析的局限。'
+        : (!restrictedSummary && draft.overview) ||
+          '以下是本轮保留的分区结论，部分维度仍无法确认。',
     sections,
     limitations: [
       `本次选取 ${stats.total} 条消息（${formatTime(stats.firstAt)} ~ ${formatTime(stats.lastAt)}），其中 ${analyzedMessages} 条完成阅读处理。`,
-      ...(incremental ? [`另有 ${scope.historicalAnalyzedMessages} 条已确认分析过的历史消息，未重复提交原始记录；仅参考必要的历史背景。`] : []),
+      ...(incremental
+        ? [
+            `另有 ${scope.historicalAnalyzedMessages} 条已确认分析过的历史消息，未重复提交原始记录；仅参考必要的历史背景。`,
+          ]
+        : []),
       ...(skipped.length ? [`有 ${skipped.length} 个片段未能形成可用记忆，未参与报告综合。`] : []),
       ...(supportedClaims === 0 ? ['本次报告中的观察尚未得到充分证实。'] : []),
       ...(draft.droppedByLimit > 0
@@ -1924,10 +2074,7 @@ function describeReportForIntegration(report: IntegrationReportInput, index: num
     lines.push(`- ${section.title}：`)
     for (const claim of claims) {
       const evidence = claim.evidence
-        .map(
-          (item) =>
-            `[${item.messageId}] ${item.timeLabel} ${item.sender}：${item.text}`,
-        )
+        .map((item) => `[${item.messageId}] ${item.timeLabel} ${item.sender}：${item.text}`)
         .join('；')
       const note = claim.note ? `（${claim.note}）` : ''
       lines.push(
@@ -2014,8 +2161,20 @@ async function integrateOnce(
     provider,
     task: 'integration',
     reuseScope: input.reuseScope && {
-      ...input.reuseScope, context: [input.reuseScope.context, await digest(reports.map(({ id, content }) =>
-        [id, content.sourceHash, content.scope, content.sections, content.overview, content.limitations]))],
+      ...input.reuseScope,
+      context: [
+        input.reuseScope.context,
+        await digest(
+          reports.map(({ id, content }) => [
+            id,
+            content.sourceHash,
+            content.scope,
+            content.sections,
+            content.overview,
+            content.limitations,
+          ]),
+        ),
+      ],
     },
     system: systemWithFocus(INTEGRATION_SYSTEM_PROMPT, input.focus),
     user: [
@@ -2037,9 +2196,11 @@ async function integrateOnce(
     signal,
     normalize: normalizeReportOutput,
     accept: (value) =>
-      [...value.sections.values()].some((claims) => resolveClaims(claims, messageMap).claims.some(
-        (claim) => claim.judgement !== 'insufficient_evidence',
-      )),
+      [...value.sections.values()].some((claims) =>
+        resolveClaims(claims, messageMap).claims.some(
+          (claim) => claim.judgement !== 'insufficient_evidence',
+        ),
+      ),
     emptyReason: '整合报告没有任何分区结论',
     onRequest: input.onRequest,
   })
@@ -2079,15 +2240,26 @@ async function integrateOnce(
 
   const firstAt = reports.reduce<number | null>(
     (min, item) =>
-      item.content.scope.firstAt === null ? min : min === null ? item.content.scope.firstAt : Math.min(min, item.content.scope.firstAt),
+      item.content.scope.firstAt === null
+        ? min
+        : min === null
+          ? item.content.scope.firstAt
+          : Math.min(min, item.content.scope.firstAt),
     null,
   )
   const lastAt = reports.reduce<number | null>(
     (max, item) =>
-      item.content.scope.lastAt === null ? max : max === null ? item.content.scope.lastAt : Math.max(max, item.content.scope.lastAt),
+      item.content.scope.lastAt === null
+        ? max
+        : max === null
+          ? item.content.scope.lastAt
+          : Math.max(max, item.content.scope.lastAt),
     null,
   )
-  const analyzedMessages = reports.reduce((sum, item) => sum + item.content.scope.analyzedMessages, 0)
+  const analyzedMessages = reports.reduce(
+    (sum, item) => sum + item.content.scope.analyzedMessages,
+    0,
+  )
   const totalMessages = reports.reduce((sum, item) => sum + item.content.scope.totalMessages, 0)
 
   const report: CloudReportContent = {
@@ -2182,13 +2354,21 @@ export async function integrateReports(input: IntegrateReportsInput): Promise<Ge
   let carriedReasoningTokens = 0
   let carriedCachedTokens = 0
   let carriedRequests = 0
-  while (integrationTokens(current) > budget && current.length > 1 && round < MAX_INTEGRATION_ROUNDS) {
+  while (
+    integrationTokens(current) > budget &&
+    current.length > 1 &&
+    round < MAX_INTEGRATION_ROUNDS
+  ) {
     const groups = groupReportsByBudget(current, budget)
     const next: IntegrationReportInput[] = []
     for (let index = 0; index < groups.length; index += 1) {
       const group = groups[index] as IntegrationReportInput[]
       input.onPhase?.('merge', index, groups.length)
-      if (group.length === 1 && integrationTokens(group) <= budget && groups.some((items) => items.length > 1)) {
+      if (
+        group.length === 1 &&
+        integrationTokens(group) <= budget &&
+        groups.some((items) => items.length > 1)
+      ) {
         next.push(group[0]!)
         continue
       }
@@ -2209,7 +2389,8 @@ export async function integrateReports(input: IntegrateReportsInput): Promise<Ge
     current = next
     round += 1
   }
-  if (integrationTokens(current) > budget) throw new Error('整合资料仍超出容量，已保留分组结果，请使用更长上下文继续。')
+  if (integrationTokens(current) > budget)
+    throw new Error('整合资料仍超出容量，已保留分组结果，请使用更长上下文继续。')
   const result = await integrateOnce(input, current)
   // 把中间轮消耗并入最终报告的 usage，口径与 generateReport 的合并逻辑保持一致。
   const finalUsage = result.report.usage

@@ -12,11 +12,7 @@ import { Input } from '@/components/ui/Input'
 import { SectionHeading } from '@/components/ui/SectionHeading'
 import { Tabs, type TabItem } from '@/components/ui/Tabs'
 import { ImportMediaModeSelect, type ImportMediaMode } from '@/features/media/MediaOptions'
-import {
-  describeMediaCounts,
-  extractQqMedia,
-  registerMedia,
-} from '@/features/media/extract'
+import { describeMediaCounts, extractQqMedia, registerMedia } from '@/features/media/extract'
 import {
   detectQqClient,
   importQqPayload,
@@ -109,8 +105,10 @@ function formatTime(value: string | number | null | undefined): string {
 }
 
 function errorText(error: unknown, fallback: string): string {
-  if (error instanceof DOMException && error.name === 'TimeoutError') return '本机 QQ 请求超时，请稍后重新检测。'
-  if (error instanceof TypeError && error.message === 'Failed to fetch') return '无法访问本机助手，请检查 Bridge 连接和页面来源。'
+  if (error instanceof DOMException && error.name === 'TimeoutError')
+    return '本机 QQ 请求超时，请稍后重新检测。'
+  if (error instanceof TypeError && error.message === 'Failed to fetch')
+    return '无法访问本机助手，请检查 Bridge 连接和页面来源。'
   const raw = error instanceof Error && error.message ? error.message : fallback
   // 错误提示脱敏：不向界面暴露完整 QQ 号与本地数据目录。
   return raw
@@ -163,11 +161,15 @@ function maxCursor(messages: Array<Record<string, unknown>>): QqCursor | null {
     if (Number.isNaN(date.getTime())) continue
     const seconds = Math.floor(date.getTime() / 1000)
     const metadata = message.metadata
-    const rawId = metadata && typeof metadata === 'object'
-      ? textOf((metadata as Record<string, unknown>).qqMsgId)
-      : ''
+    const rawId =
+      metadata && typeof metadata === 'object'
+        ? textOf((metadata as Record<string, unknown>).qqMsgId)
+        : ''
     const msgId = /^\d+$/.test(rawId) ? rawId : '0'
-    if (seconds > afterTs || (seconds === afterTs && msgId.length >= afterId.length && msgId > afterId)) {
+    if (
+      seconds > afterTs ||
+      (seconds === afterTs && msgId.length >= afterId.length && msgId > afterId)
+    ) {
       afterTs = seconds
       afterId = msgId
     }
@@ -220,18 +222,23 @@ export function QqImportPanel({ token }: { token: string | null }) {
   const debug = useMemo(() => debugEnabled(), [])
 
   useEffect(() => {
-    setStatus(null)
-    setData(null)
-    setSelected([])
-    setPreview(null)
-    setResult(null)
-    setImportError(null)
-    setProgress(null)
-    setMediaProgress(null)
-    setMediaSummary(null)
-    if (!token) return
     const controller = new AbortController()
     const run = async () => {
+      await Promise.resolve()
+      if (controller.signal.aborted) return
+      setStatus(null)
+      setData(null)
+      setSelected([])
+      setPreview(null)
+      setResult(null)
+      setImportError(null)
+      setProgress(null)
+      setMediaProgress(null)
+      setMediaSummary(null)
+      if (!token) {
+        setSessionsLoading(false)
+        return
+      }
       setStatusError(null)
       setSessionsError(null)
       setSessionsLoading(true)
@@ -245,7 +252,9 @@ export function QqImportPanel({ token }: { token: string | null }) {
           return
         }
         try {
-          const sessions = await listQqSessions(token, controller.signal, { account: next.account.uin })
+          const sessions = await listQqSessions(token, controller.signal, {
+            account: next.account.uin,
+          })
           // 本机助手返回的头像仍是含完整 QQ 号的旧地址，渲染前统一换成不透明令牌地址。
           const signed = await signQqAvatarUrls(token, sessions.sessions)
           if (!controller.signal.aborted) setData({ ...sessions, sessions: signed })
@@ -285,11 +294,14 @@ export function QqImportPanel({ token }: { token: string | null }) {
   }, [allSessions, filter, query])
 
   const selectable = visibleSessions.filter((session) => session.messageCount > 0)
-  const allSelected = selectable.length > 0 && selectable.every((session) => selected.includes(session.id))
+  const allSelected =
+    selectable.length > 0 && selectable.every((session) => selected.includes(session.id))
 
   function toggle(sessionId: string) {
     setSelected((current) =>
-      current.includes(sessionId) ? current.filter((item) => item !== sessionId) : [...current, sessionId],
+      current.includes(sessionId)
+        ? current.filter((item) => item !== sessionId)
+        : [...current, sessionId],
     )
   }
 
@@ -443,9 +455,14 @@ export function QqImportPanel({ token }: { token: string | null }) {
 
       if (allTime && !analyze) saveCursors(account.uin, nextCursors)
       setResult({
-        reportLink: analysisTarget && !failed && !sessionFailed && payload.messages.length < 50_000
-          ? contactAnalysisLink(analysisTarget.contactId, {conversationId: analysisTarget.id, start: range.start, end: range.end})
-          : undefined,
+        reportLink:
+          analysisTarget && !failed && !sessionFailed && payload.messages.length < 50_000
+            ? contactAnalysisLink(analysisTarget.contactId, {
+                conversationId: analysisTarget.id,
+                start: range.start,
+                end: range.end,
+              })
+            : undefined,
         sessions: done - sessionFailed,
         saved,
         duplicates,
@@ -454,7 +471,11 @@ export function QqImportPanel({ token }: { token: string | null }) {
       })
 
       if (mediaMode === 'media') {
-        setMediaProgress({ done: 0, total: targets.length, current: targets[0]?.displayName ?? null })
+        setMediaProgress({
+          done: 0,
+          total: targets.length,
+          current: targets[0]?.displayName ?? null,
+        })
         try {
           const outcome = await extractQqMedia(token, {
             sessions: targets.map((session) => session.id),
@@ -496,9 +517,13 @@ export function QqImportPanel({ token }: { token: string | null }) {
         if (payload.messages.length >= 50_000) {
           setImportError('本次达到 QQ 读取上限。请缩小时间范围后分批读取，再进行分析。')
         } else {
-          void navigate(contactAnalysisLink(analysisTarget.contactId, {
-            conversationId: analysisTarget.id, start: range.start, end: range.end,
-          }))
+          void navigate(
+            contactAnalysisLink(analysisTarget.contactId, {
+              conversationId: analysisTarget.id,
+              start: range.start,
+              end: range.end,
+            }),
+          )
         }
       }
     } catch (error) {
@@ -513,7 +538,14 @@ export function QqImportPanel({ token }: { token: string | null }) {
       <PageHeader
         eyebrow="导入"
         title="导入 QQ 聊天记录"
-        actions={<Link to={`${routes.analysis}?mode=manage`} className={linkButtonClass('secondary', 'md')}>文件分析</Link>}
+        actions={
+          <Link
+            to={`${routes.analysis}?mode=manage`}
+            className={linkButtonClass('secondary', 'md')}
+          >
+            文件分析
+          </Link>
+        }
         description="连接本机 QQ，勾选好友或群聊，预览后导入。"
         accent="sage"
       />
@@ -541,13 +573,17 @@ export function QqImportPanel({ token }: { token: string | null }) {
             </p>
           ) : null}
           {token && !status && !statusError ? (
-            <p role="status" className="text-[13px] text-ink-muted">正在检查本机 QQ…</p>
+            <p role="status" className="text-[13px] text-ink-muted">
+              正在检查本机 QQ…
+            </p>
           ) : null}
           {status ? (
             <>
               <div className="flex flex-wrap items-center gap-2">
                 {data && account ? (
-                  <Badge tone="success" dot>QQ 已连接 · 会话可读</Badge>
+                  <Badge tone="success" dot>
+                    QQ 已连接 · 会话可读
+                  </Badge>
                 ) : status.client === 'verified' ? (
                   <Badge tone="neutral">已检测到 QQNT</Badge>
                 ) : status.client === 'not-running' ? (
@@ -555,7 +591,11 @@ export function QqImportPanel({ token }: { token: string | null }) {
                 ) : (
                   <Badge tone="warn">QQ 未验证</Badge>
                 )}
-                {account ? <Badge tone="success" dot>当前账号已识别</Badge> : null}
+                {account ? (
+                  <Badge tone="success" dot>
+                    当前账号已识别
+                  </Badge>
+                ) : null}
               </div>
               <p className="text-[12px] text-ink-muted">{clientLabels[status.client]}</p>
               {debug ? (
@@ -568,7 +608,7 @@ export function QqImportPanel({ token }: { token: string | null }) {
                   </div>
                   <div className="flex min-w-0 items-center gap-2 sm:col-span-2">
                     <dt className="shrink-0">检测阶段</dt>
-                    <dd>{data ? 'QQ_CONNECTED' : status.code ?? '未返回阶段'}</dd>
+                    <dd>{data ? 'QQ_CONNECTED' : (status.code ?? '未返回阶段')}</dd>
                   </div>
                 </dl>
               ) : null}
@@ -576,8 +616,14 @@ export function QqImportPanel({ token }: { token: string | null }) {
                 <div className="flex items-start gap-2 rounded-md border border-warn/30 bg-warn-soft/40 px-3 py-2 text-[12px] text-ink-soft">
                   <Icon name="alert" size={14} className="mt-0.5 text-warn" />
                   <span>
-                    {qqDiagnostic(status.login === 'not-logged-in' ? 'QQ_NOT_LOGGED_IN' :
-                      status.code ?? (status.databaseCandidate ? 'QQ_ACCOUNT_NOT_DETECTED' : 'QQ_DATA_DIRECTORY_NOT_FOUND'))}
+                    {qqDiagnostic(
+                      status.login === 'not-logged-in'
+                        ? 'QQ_NOT_LOGGED_IN'
+                        : (status.code ??
+                            (status.databaseCandidate
+                              ? 'QQ_ACCOUNT_NOT_DETECTED'
+                              : 'QQ_DATA_DIRECTORY_NOT_FOUND')),
+                    )}
                   </span>
                 </div>
               ) : null}
@@ -597,11 +643,15 @@ export function QqImportPanel({ token }: { token: string | null }) {
             {account && data ? (
               <Badge tone="success" dot>
                 已读取 {data.counts.sessionsWithMessages ?? 0} 个有消息会话
-                {data.counts.messages ? ` · 共 ${data.counts.messages.toLocaleString('zh-CN')} 条消息` : ''}
+                {data.counts.messages
+                  ? ` · 共 ${data.counts.messages.toLocaleString('zh-CN')} 条消息`
+                  : ''}
               </Badge>
             ) : null}
             {sessionsError ? (
-              <span role="alert" className="text-[12px] text-danger">{sessionsError}</span>
+              <span role="alert" className="text-[12px] text-danger">
+                {sessionsError}
+              </span>
             ) : null}
             {sessionsLoading && token ? (
               <span role="status" className="text-[12px] text-ink-muted">
@@ -614,7 +664,10 @@ export function QqImportPanel({ token }: { token: string | null }) {
 
       {/* 会话选择 */}
       <section aria-label="选择会话" className="flex flex-col gap-3">
-        <SectionHeading title="选择会话" description="仅显示好友与群聊，消息数来自本机 QQ 数据库。" />
+        <SectionHeading
+          title="选择会话"
+          description="仅显示好友与群聊，消息数来自本机 QQ 数据库。"
+        />
         <div className="surface-plain flex flex-col gap-3 rounded-lg p-4">
           <div className="flex flex-wrap items-end gap-3">
             <div className="min-w-56 flex-1">
@@ -759,10 +812,18 @@ export function QqImportPanel({ token }: { token: string | null }) {
               <caption className="sr-only">QQ 聊天记录预览</caption>
               <thead>
                 <tr className="border-b border-line text-[11px] tracking-wide text-ink-muted uppercase">
-                  <th scope="col" className="px-4 py-2.5 font-medium">时间</th>
-                  <th scope="col" className="px-4 py-2.5 font-medium">发送者</th>
-                  <th scope="col" className="px-4 py-2.5 font-medium">类型</th>
-                  <th scope="col" className="px-4 py-2.5 font-medium">内容</th>
+                  <th scope="col" className="px-4 py-2.5 font-medium">
+                    时间
+                  </th>
+                  <th scope="col" className="px-4 py-2.5 font-medium">
+                    发送者
+                  </th>
+                  <th scope="col" className="px-4 py-2.5 font-medium">
+                    类型
+                  </th>
+                  <th scope="col" className="px-4 py-2.5 font-medium">
+                    内容
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line/70">
@@ -812,7 +873,11 @@ export function QqImportPanel({ token }: { token: string | null }) {
                 : `导入选中的 ${selected.length} 个会话`}
             </Button>
             {selected.length === 1 ? (
-              <Button variant="secondary" onClick={() => void handleImport(true)} disabled={!token || !account || importing}>
+              <Button
+                variant="secondary"
+                onClick={() => void handleImport(true)}
+                disabled={!token || !account || importing}
+              >
                 全部导入并分析
               </Button>
             ) : null}
@@ -822,13 +887,31 @@ export function QqImportPanel({ token }: { token: string | null }) {
           </div>
 
           {progress ? (
-            <div role="status" className="grid grid-cols-2 gap-x-4 gap-y-1 text-[12px] text-ink-soft sm:grid-cols-4">
-              <span>总消息 <span className="tabular-nums text-ink">{progress.total}</span></span>
-              <span>已读取 <span className="tabular-nums text-ink">{progress.read}</span></span>
-              <span>已保存 <span className="tabular-nums text-ink">{progress.saved}</span></span>
-              <span>重复跳过 <span className="tabular-nums text-ink">{progress.duplicates}</span></span>
-              <span>失败 <span className="tabular-nums text-ink">{progress.failed}</span></span>
-              <span>会话进度 <span className="tabular-nums text-ink">{progress.done}/{progress.sessions}</span></span>
+            <div
+              role="status"
+              className="grid grid-cols-2 gap-x-4 gap-y-1 text-[12px] text-ink-soft sm:grid-cols-4"
+            >
+              <span>
+                总消息 <span className="tabular-nums text-ink">{progress.total}</span>
+              </span>
+              <span>
+                已读取 <span className="tabular-nums text-ink">{progress.read}</span>
+              </span>
+              <span>
+                已保存 <span className="tabular-nums text-ink">{progress.saved}</span>
+              </span>
+              <span>
+                重复跳过 <span className="tabular-nums text-ink">{progress.duplicates}</span>
+              </span>
+              <span>
+                失败 <span className="tabular-nums text-ink">{progress.failed}</span>
+              </span>
+              <span>
+                会话进度{' '}
+                <span className="tabular-nums text-ink">
+                  {progress.done}/{progress.sessions}
+                </span>
+              </span>
               <span className="col-span-2 truncate">当前会话：{progress.current ?? '—'}</span>
             </div>
           ) : null}
@@ -855,7 +938,10 @@ export function QqImportPanel({ token }: { token: string | null }) {
             </p>
           ) : null}
           {result ? (
-            <div role="status" className="flex flex-col gap-1 rounded-md border border-success/30 bg-success-soft/30 px-3 py-2 text-[13px] text-ink-soft">
+            <div
+              role="status"
+              className="flex flex-col gap-1 rounded-md border border-success/30 bg-success-soft/30 px-3 py-2 text-[13px] text-ink-soft"
+            >
               <span className="flex items-center gap-1.5 font-medium text-success">
                 <Icon name="check" size={14} />
                 读取完成
@@ -869,9 +955,11 @@ export function QqImportPanel({ token }: { token: string | null }) {
                 <Link to={routes.contacts} className="font-medium text-accent hover:underline">
                   查看联系人
                 </Link>
-                {result.reportLink && <Link to={result.reportLink} className="font-medium text-accent hover:underline">
-                  生成关系报告
-                </Link>}
+                {result.reportLink && (
+                  <Link to={result.reportLink} className="font-medium text-accent hover:underline">
+                    生成关系报告
+                  </Link>
+                )}
               </div>
             </div>
           ) : null}

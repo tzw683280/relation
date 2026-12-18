@@ -54,11 +54,7 @@ function toImportJob(row: CloudImportBatch): ImportJob {
     conversationId: row.conversationId,
     cloudTotal: row.cloudTotal,
     status:
-      row.status === 'pausing'
-        ? 'paused'
-        : row.status === 'stopping'
-          ? 'stopped'
-          : row.status,
+      row.status === 'pausing' ? 'paused' : row.status === 'stopping' ? 'stopped' : row.status,
     lastError: row.lastError,
     startedAt: Number.isNaN(startedAt) ? Date.now() : startedAt,
     updatedAt: Number.isNaN(updatedAt) ? Date.now() : updatedAt,

@@ -239,7 +239,9 @@ function ClaimCard({
           {claim.conclusion}
         </p>
       </div>
-      {claim.note ? <p className="text-[11px] leading-relaxed text-ink-muted">{claim.note}</p> : null}
+      {claim.note ? (
+        <p className="text-[11px] leading-relaxed text-ink-muted">{claim.note}</p>
+      ) : null}
       {preview.length > 0 ? (
         <div className="flex flex-col gap-2">
           {preview.map((item) => (
@@ -323,9 +325,7 @@ function TurningTimeline({
       {section.claims.map((claim, index) => (
         <li key={claim.id} className="relative flex gap-3 pb-4 last:pb-0">
           <span aria-hidden="true" className="relative flex w-2 shrink-0 justify-center">
-            {index < last ? (
-              <span className="absolute top-4 bottom-[-16px] w-px bg-line" />
-            ) : null}
+            {index < last ? <span className="absolute top-4 bottom-[-16px] w-px bg-line" /> : null}
             <span className="mt-1.5 size-2 rounded-full bg-accent" />
           </span>
           <div className="min-w-0 flex-1">
@@ -337,10 +337,19 @@ function TurningTimeline({
   )
 }
 
-function ReportComparison({ current, history }: { current: CloudReportContent; history: CloudReport[] }) {
+function ReportComparison({
+  current,
+  history,
+}: {
+  current: CloudReportContent
+  history: CloudReport[]
+}) {
   const [selection, setSelection] = useState('')
-  const options = history.flatMap((item) => isCloudReport(item.content) &&
-    item.content.model.generatedAt !== current.model.generatedAt ? [{ item, content: item.content }] : [])
+  const options = history.flatMap((item) =>
+    isCloudReport(item.content) && item.content.model.generatedAt !== current.model.generatedAt
+      ? [{ item, content: item.content }]
+      : [],
+  )
   const previous = options.find(({ item }) => item.id === selection) ?? options[0]
   if (!previous) return null
   const columns = [
@@ -350,22 +359,37 @@ function ReportComparison({ current, history }: { current: CloudReportContent; h
   return (
     <section className="space-y-3 px-4 py-5" aria-label="历史报告对比">
       <SectionHeading level={2} title="历史报告对比" />
-      <Select aria-label="选择用来对比的历史报告" value={previous.item.id} onChange={(event) => setSelection(event.target.value)}>
-        {options.map(({ item }) => <option key={item.id} value={item.id}>{item.title}</option>)}
+      <Select
+        aria-label="选择用来对比的历史报告"
+        value={previous.item.id}
+        onChange={(event) => setSelection(event.target.value)}
+      >
+        {options.map(({ item }) => (
+          <option key={item.id} value={item.id}>
+            {item.title}
+          </option>
+        ))}
       </Select>
       <div className="grid gap-3 sm:grid-cols-2">
-        {columns.map(({ label, content }) => <div key={label} className="rounded-md bg-surface-muted/65 p-3">
-          <h3 className="text-xs font-semibold text-accent">{label}</h3>
-          <p className="text-xs text-ink-muted">{content.scope.firstAt ? formatStamp(content.scope.firstAt) : '时间未知'} – {content.scope.lastAt ? formatStamp(content.scope.lastAt) : '时间未知'}</p>
-          <p className="mt-2 text-sm text-ink">{content.overview}</p>
-        </div>)}
+        {columns.map(({ label, content }) => (
+          <div key={label} className="rounded-md bg-surface-muted/65 p-3">
+            <h3 className="text-xs font-semibold text-accent">{label}</h3>
+            <p className="text-xs text-ink-muted">
+              {content.scope.firstAt ? formatStamp(content.scope.firstAt) : '时间未知'} –{' '}
+              {content.scope.lastAt ? formatStamp(content.scope.lastAt) : '时间未知'}
+            </p>
+            <p className="mt-2 text-sm text-ink">{content.overview}</p>
+          </div>
+        ))}
       </div>
     </section>
   )
 }
 
 export function CloudReportView({
-  content, ownerId, conversationId,
+  content,
+  ownerId,
+  conversationId,
   onViewEvidence,
   identity,
   focus,
@@ -383,20 +407,48 @@ export function CloudReportView({
   history?: CloudReport[]
 }) {
   // Saved snippets are not proof of ownership. Check IDs before rendering even inline previews.
-  const [checked, setChecked] = useState<{ content: unknown; owner: string; conversation?: string | null; valid: Set<string> }>()
+  const [checked, setChecked] = useState<{
+    content: unknown
+    owner: string
+    conversation?: string | null
+    valid: Set<string>
+  }>()
   useEffect(() => {
-    if (!ownerId || !isCloudReport(content) || (content.scope.contactId && content.scope.contactId !== ownerId)) return
-    const ids = content.sections.flatMap(section => section.claims.flatMap(claim =>
-      Array.isArray(claim.evidence) ? claim.evidence.map(e => e.messageId) : []))
+    if (
+      !ownerId ||
+      !isCloudReport(content) ||
+      (content.scope.contactId && content.scope.contactId !== ownerId)
+    )
+      return
+    const ids = content.sections.flatMap((section) =>
+      section.claims.flatMap((claim) =>
+        Array.isArray(claim.evidence) ? claim.evidence.map((e) => e.messageId) : [],
+      ),
+    )
     if (!ids.length) return
     let active = true
-    void fetchMessagesByIds(requireToken(), ids, ownerId, conversationId ?? content.scope.conversationId)
-      .then(({items}) => {
-        if (active) setChecked({ content, owner: ownerId, conversation: conversationId, valid: new Set(items.map(m => m.id)) })
-      }).catch(() => {
-        if (active) setChecked({ content, owner: ownerId, conversation: conversationId, valid: new Set() })
+    void fetchMessagesByIds(
+      requireToken(),
+      ids,
+      ownerId,
+      conversationId ?? content.scope.conversationId,
+    )
+      .then(({ items }) => {
+        if (active)
+          setChecked({
+            content,
+            owner: ownerId,
+            conversation: conversationId,
+            valid: new Set(items.map((m) => m.id)),
+          })
       })
-    return () => { active = false }
+      .catch(() => {
+        if (active)
+          setChecked({ content, owner: ownerId, conversation: conversationId, valid: new Set() })
+      })
+    return () => {
+      active = false
+    }
   }, [content, ownerId, conversationId])
   if (!isCloudReport(content)) {
     return (
@@ -406,32 +458,51 @@ export function CloudReportView({
     )
   }
 
-  if ((content.scope.contactId && ownerId !== content.scope.contactId) ||
-      (conversationId && content.scope.conversationId && conversationId !== content.scope.conversationId)) {
-    return <p className="text-sm text-warn">这份报告与当前联系人或会话不匹配，归属待核对。原报告已保留。</p>
+  if (
+    (content.scope.contactId && ownerId !== content.scope.contactId) ||
+    (conversationId &&
+      content.scope.conversationId &&
+      conversationId !== content.scope.conversationId)
+  ) {
+    return (
+      <p className="text-sm text-warn">
+        这份报告与当前联系人或会话不匹配，归属待核对。原报告已保留。
+      </p>
+    )
   }
-  const valid = checked && checked.owner === ownerId && checked.content === content &&
-    checked.conversation === conversationId ? checked.valid : undefined
+  const valid =
+    checked &&
+    checked.owner === ownerId &&
+    checked.content === content &&
+    checked.conversation === conversationId
+      ? checked.valid
+      : undefined
   let hidden = 0
-  const report = !ownerId ? content : { ...content, sections: content.sections.map(section => ({
-    ...section, claims: section.claims.map(claim => {
-      const refs = Array.isArray(claim.evidence) ? claim.evidence : []
-      const evidence = refs.filter(ref => valid?.has(ref.messageId))
-      hidden += refs.length - evidence.length
-      return { ...claim, evidence }
-    }),
-  })) }
+  const report = !ownerId
+    ? content
+    : {
+        ...content,
+        sections: content.sections.map((section) => ({
+          ...section,
+          claims: section.claims.map((claim) => {
+            const refs = Array.isArray(claim.evidence) ? claim.evidence : []
+            const evidence = refs.filter((ref) => valid?.has(ref.messageId))
+            hidden += refs.length - evidence.length
+            return { ...claim, evidence }
+          }),
+        })),
+      }
   const claims = report.sections.flatMap((section) => section.claims)
   const sectionByKey = new Map(report.sections.map((section) => [section.key, section]))
   // 保留待核实的观察，自动生成的空分区占位仍合并展示。
   const visibleSections = report.sections.filter((section) => hasSupportedClaim(section))
-  const insufficientSections = report.sections.filter(
-    (section) => !hasSupportedClaim(section),
-  )
-  const uncertainSections = insufficientSections.map((section) => ({
-    ...section,
-    claims: section.claims.filter((claim) => claim.id !== `${section.key}-insufficient`),
-  })).filter((section) => section.claims.length > 0)
+  const insufficientSections = report.sections.filter((section) => !hasSupportedClaim(section))
+  const uncertainSections = insufficientSections
+    .map((section) => ({
+      ...section,
+      claims: section.claims.filter((claim) => claim.id !== `${section.key}-insufficient`),
+    }))
+    .filter((section) => section.claims.length > 0)
   const groupedKeys = new Set(REPORT_GROUPS.flatMap((group) => group.keys))
   // 历史报告可能带有已不再使用的分区键：单独归入「其他分析维度」，保证不丢字段。
   const extraSections = visibleSections.filter((section) => !groupedKeys.has(section.key))
@@ -448,8 +519,7 @@ export function CloudReportView({
   const isGroup = identity?.isGroup ?? report.scope.isGroup
 
   const normalizedFocus = focus ? normalizeFocusInput(focus) : null
-  const focusInput =
-    normalizedFocus && !isFocusEmpty(normalizedFocus) ? normalizedFocus : null
+  const focusInput = normalizedFocus && !isFocusEmpty(normalizedFocus) ? normalizedFocus : null
   const focusPresets = focusInput
     ? FOCUS_PRESETS.filter((preset) => focusInput.presets.includes(preset.key))
     : []
@@ -498,8 +568,13 @@ export function CloudReportView({
 
   return (
     <div className="flex flex-col gap-5">
-      {hidden > 0 && <p className="text-xs text-ink-muted">{valid
-        ? `${hidden} 处原文引用暂无法确认归属，已隐藏并保留原报告待核对。` : '正在核对聊天证据来源…'}</p>}
+      {hidden > 0 && (
+        <p className="text-xs text-ink-muted">
+          {valid
+            ? `${hidden} 处原文引用暂无法确认归属，已隐藏并保留原报告待核对。`
+            : '正在核对聊天证据来源…'}
+        </p>
+      )}
       {/* 身份区：这是谁、什么时候生成、覆盖哪段时间 */}
       <header className="flex flex-col gap-4 border-b border-line px-1 pb-4">
         <div className="flex flex-wrap items-center gap-4">
@@ -530,9 +605,8 @@ export function CloudReportView({
                 报告生成于 {formatStamp(report.model.generatedAt)}
               </span>
               <span>
-                分析时间范围{' '}
-                {report.scope.firstAt ? formatStamp(report.scope.firstAt) : '时间未知'} ~{' '}
-                {report.scope.lastAt ? formatStamp(report.scope.lastAt) : '时间未知'}
+                分析时间范围 {report.scope.firstAt ? formatStamp(report.scope.firstAt) : '时间未知'}{' '}
+                ~ {report.scope.lastAt ? formatStamp(report.scope.lastAt) : '时间未知'}
               </span>
               <span>
                 {report.model.providerName} · {report.model.model}
@@ -564,11 +638,7 @@ export function CloudReportView({
 
       {/* 1 核心关系结论 */}
       <Card className="flex flex-col gap-4 p-4 sm:p-5">
-        <SectionHeading
-          level={2}
-          title="报告概览"
-          description={CONCLUSION_GROUP.description}
-        />
+        <SectionHeading level={2} title="报告概览" description={CONCLUSION_GROUP.description} />
         <p className="text-[17px] leading-snug font-semibold text-ink text-pretty">
           {report.headline}
         </p>
@@ -587,153 +657,148 @@ export function CloudReportView({
           <StatTile label="证据不足" value={insufficientCount} hint="现有记录无法判断" />
         </div>
         {conclusionSections.map((section) => (
-          <SectionClaims
-            key={section.key}
-            section={section}
-            onViewEvidence={onViewEvidence}
-          />
+          <SectionClaims key={section.key} section={section} onViewEvidence={onViewEvidence} />
         ))}
       </Card>
 
       <details className="report-group">
         <summary>深度分析</summary>
         <div className="report-group-body">
-      {/* 5 双方表达与沟通模式 */}
-      {expressionSections.length > 0 ? (
-        <Card className="flex flex-col gap-4 p-4 sm:p-5">
-          <SectionHeading
-            level={2}
-            eyebrow={EXPRESSION_GROUP.eyebrow}
-            title={EXPRESSION_GROUP.title}
-            description={EXPRESSION_GROUP.description}
-          />
-          {expressionSections.map((section) => (
-            <SectionClaims
-              key={section.key}
-              section={section}
-              onViewEvidence={onViewEvidence}
-            />
-          ))}
-        </Card>
-      ) : null}
+          {/* 5 双方表达与沟通模式 */}
+          {expressionSections.length > 0 ? (
+            <Card className="flex flex-col gap-4 p-4 sm:p-5">
+              <SectionHeading
+                level={2}
+                eyebrow={EXPRESSION_GROUP.eyebrow}
+                title={EXPRESSION_GROUP.title}
+                description={EXPRESSION_GROUP.description}
+              />
+              {expressionSections.map((section) => (
+                <SectionClaims
+                  key={section.key}
+                  section={section}
+                  onViewEvidence={onViewEvidence}
+                />
+              ))}
+            </Card>
+          ) : null}
 
-      {/* 6 双方需求错位分析 */}
-      {needsSections.length > 0 ? (
-        <Card className="flex flex-col gap-4 p-4 sm:p-5">
-          <SectionHeading
-            level={2}
-            eyebrow={NEEDS_GROUP.eyebrow}
-            title={NEEDS_GROUP.title}
-            description={NEEDS_GROUP.description}
-          />
-          {needsSections.map((section) => (
-            <SectionClaims
-              key={section.key}
-              section={section}
-              onViewEvidence={onViewEvidence}
-            />
-          ))}
-        </Card>
-      ) : null}
+          {/* 6 双方需求错位分析 */}
+          {needsSections.length > 0 ? (
+            <Card className="flex flex-col gap-4 p-4 sm:p-5">
+              <SectionHeading
+                level={2}
+                eyebrow={NEEDS_GROUP.eyebrow}
+                title={NEEDS_GROUP.title}
+                description={NEEDS_GROUP.description}
+              />
+              {needsSections.map((section) => (
+                <SectionClaims
+                  key={section.key}
+                  section={section}
+                  onViewEvidence={onViewEvidence}
+                />
+              ))}
+            </Card>
+          ) : null}
 
-      {/* 7 重点分析结果 */}
-      <Card className="flex flex-col gap-4 p-4 sm:p-5">
-        <SectionHeading
-          level={2}
-          eyebrow="重点"
-          title="重点分析结果"
-          description="重点分析与默认框架在同一份报告里完成；这里只重新汇总与重点直接相关的维度结论。"
-        />
-        {focusInput ? (
-          <>
-            <div className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface-muted/40 p-3">
-              <span className="text-[11px] font-medium text-ink-soft">你本次提出的重点</span>
-              {focusInput.text ? (
-                <p className="text-[13px] leading-relaxed whitespace-pre-wrap text-ink">
-                  {focusInput.text}
+          {/* 7 重点分析结果 */}
+          <Card className="flex flex-col gap-4 p-4 sm:p-5">
+            <SectionHeading
+              level={2}
+              eyebrow="重点"
+              title="重点分析结果"
+              description="重点分析与默认框架在同一份报告里完成；这里只重新汇总与重点直接相关的维度结论。"
+            />
+            {focusInput ? (
+              <>
+                <div className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface-muted/40 p-3">
+                  <span className="text-[11px] font-medium text-ink-soft">你本次提出的重点</span>
+                  {focusInput.text ? (
+                    <p className="text-[13px] leading-relaxed whitespace-pre-wrap text-ink">
+                      {focusInput.text}
+                    </p>
+                  ) : null}
+                  {focusPresets.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {focusPresets.map((preset) => (
+                        <Badge key={preset.key} tone="neutral">
+                          {preset.label}
+                        </Badge>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+                {focusSections.length > 0 ? (
+                  focusSections.map((section) => (
+                    <div key={section.key} className="flex flex-col gap-3">
+                      <SectionHeading level={3} title={sectionTitleOf(section)} />
+                      <ClaimList
+                        claims={section.claims}
+                        onViewEvidence={onViewEvidence}
+                        showEvidencePreview={false}
+                      />
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-[12px] leading-relaxed text-ink-muted">
+                    本次重点没有匹配到固定维度，模型已把它并入整体分析；请结合上面各分区结论阅读。
+                  </p>
+                )}
+              </>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <p className="text-[12px] leading-relaxed text-ink-muted">
+                  本次没有填写重点分析，报告按默认关系分析框架生成。
                 </p>
-              ) : null}
-              {focusPresets.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5">
-                  {focusPresets.map((preset) => (
-                    <Badge key={preset.key} tone="neutral">
-                      {preset.label}
+                  {visibleSections.map((section) => (
+                    <Badge key={section.key} tone="neutral">
+                      {sectionTitleOf(section)}
                     </Badge>
                   ))}
                 </div>
-              ) : null}
-            </div>
-            {focusSections.length > 0 ? (
-              focusSections.map((section) => (
-                <div key={section.key} className="flex flex-col gap-3">
-                  <SectionHeading level={3} title={sectionTitleOf(section)} />
-                  <ClaimList
-                    claims={section.claims}
-                    onViewEvidence={onViewEvidence}
-                    showEvidencePreview={false}
-                  />
-                </div>
-              ))
-            ) : (
-              <p className="text-[12px] leading-relaxed text-ink-muted">
-                本次重点没有匹配到固定维度，模型已把它并入整体分析；请结合上面各分区结论阅读。
-              </p>
+              </div>
             )}
-          </>
-        ) : (
-          <div className="flex flex-col gap-2">
-            <p className="text-[12px] leading-relaxed text-ink-muted">
-              本次没有填写重点分析，报告按默认关系分析框架生成。
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {visibleSections.map((section) => (
-                <Badge key={section.key} tone="neutral">
-                  {sectionTitleOf(section)}
-                </Badge>
+          </Card>
+
+          {/* 后续相处与沟通建议 */}
+          {adviceSections.length > 0 ? (
+            <Card className="flex flex-col gap-4 p-4 sm:p-5">
+              <SectionHeading
+                level={2}
+                eyebrow={ADVICE_GROUP.eyebrow}
+                title={ADVICE_GROUP.title}
+                description={ADVICE_GROUP.description}
+              />
+              {adviceSections.map((section) => (
+                <SectionClaims
+                  key={section.key}
+                  section={section}
+                  onViewEvidence={onViewEvidence}
+                />
               ))}
-            </div>
-          </div>
-        )}
-      </Card>
+            </Card>
+          ) : null}
 
-      {/* 后续相处与沟通建议 */}
-      {adviceSections.length > 0 ? (
-        <Card className="flex flex-col gap-4 p-4 sm:p-5">
-          <SectionHeading
-            level={2}
-            eyebrow={ADVICE_GROUP.eyebrow}
-            title={ADVICE_GROUP.title}
-            description={ADVICE_GROUP.description}
-          />
-          {adviceSections.map((section) => (
-            <SectionClaims
-              key={section.key}
-              section={section}
-              onViewEvidence={onViewEvidence}
-            />
-          ))}
-        </Card>
-      ) : null}
-
-      {/* 历史分区键：不丢弃任何已保存的维度 */}
-      {extraSections.length > 0 ? (
-        <Card className="flex flex-col gap-4 p-4 sm:p-5">
-          <SectionHeading
-            level={2}
-            eyebrow="其他"
-            title="其他分析维度"
-            description="这份报告保存了当前框架之外的分区，原样保留。"
-          />
-          {extraSections.map((section) => (
-            <SectionClaims
-              key={section.key}
-              section={section}
-              onViewEvidence={onViewEvidence}
-            />
-          ))}
-        </Card>
-      ) : null}
-
+          {/* 历史分区键：不丢弃任何已保存的维度 */}
+          {extraSections.length > 0 ? (
+            <Card className="flex flex-col gap-4 p-4 sm:p-5">
+              <SectionHeading
+                level={2}
+                eyebrow="其他"
+                title="其他分析维度"
+                description="这份报告保存了当前框架之外的分区，原样保留。"
+              />
+              {extraSections.map((section) => (
+                <SectionClaims
+                  key={section.key}
+                  section={section}
+                  onViewEvidence={onViewEvidence}
+                />
+              ))}
+            </Card>
+          ) : null}
         </div>
       </details>
 
@@ -741,148 +806,147 @@ export function CloudReportView({
         <summary>证据与变化</summary>
         <div className="report-group-body">
           {history?.length ? <ReportComparison current={report} history={history} /> : null}
-      {/* 2 关系变化趋势 */}
-      {trendSections.length > 0 ? (
-        <Card className="flex flex-col gap-4 p-4 sm:p-5">
-          <SectionHeading
-            level={2}
-            eyebrow={TREND_GROUP.eyebrow}
-            title={TREND_GROUP.title}
-            description={TREND_GROUP.description}
-          />
-          {trendSections.map((section) => (
-            <SectionClaims
-              key={section.key}
-              section={section}
-              onViewEvidence={onViewEvidence}
+          {/* 2 关系变化趋势 */}
+          {trendSections.length > 0 ? (
+            <Card className="flex flex-col gap-4 p-4 sm:p-5">
+              <SectionHeading
+                level={2}
+                eyebrow={TREND_GROUP.eyebrow}
+                title={TREND_GROUP.title}
+                description={TREND_GROUP.description}
+              />
+              {trendSections.map((section) => (
+                <SectionClaims
+                  key={section.key}
+                  section={section}
+                  onViewEvidence={onViewEvidence}
+                />
+              ))}
+            </Card>
+          ) : null}
+
+          {/* 3 多维关系雷达图 */}
+          <Card className="flex flex-col gap-4 p-4 sm:p-5">
+            <SectionHeading
+              level={2}
+              eyebrow="维度"
+              title="多维关系雷达图"
+              description="每个维度显示本报告在该维度上的证据支撑度，不是关系好坏评分。"
             />
-          ))}
-        </Card>
-      ) : null}
-
-      {/* 3 多维关系雷达图 */}
-      <Card className="flex flex-col gap-4 p-4 sm:p-5">
-        <SectionHeading
-          level={2}
-          eyebrow="维度"
-          title="多维关系雷达图"
-          description="每个维度显示本报告在该维度上的证据支撑度，不是关系好坏评分。"
-        />
-        {radarHasValue ? (
-          <DimensionRadar
-            className="mx-auto"
-            axes={[...RADAR_AXES]}
-            series={radarSeries}
-            ariaLabel={`${name} 的多维关系雷达图：各维度证据支撑度`}
-          />
-        ) : (
-          <p className="rounded-md border border-dashed border-line bg-surface-muted/60 px-3 py-2 text-[12px] text-ink-muted">
-            各维度都没有可支撑的结论，暂不绘制雷达图。
-          </p>
-        )}
-        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          {RADAR_AXES.map((axis) => {
-            const section = sectionByKey.get(axis.key as CloudSectionKey)
-            const value = radarValues[axis.key]
-            const supported = section?.claims.filter(
-              (claim) => claim.judgement !== 'insufficient_evidence',
-            )
-            const evidenceCount =
-              section?.claims.reduce((sum, claim) => sum + claim.evidence.length, 0) ?? 0
-            return (
-              <div
-                key={axis.key}
-                className="flex flex-col gap-1 rounded-md border border-line bg-surface-muted/40 px-3 py-2"
-              >
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-[12px] font-medium text-ink">{axis.label}</span>
-                  <span className="text-[13px] font-semibold tabular-nums text-ink">
-                    {value === null ? '证据不足' : `${value}%`}
-                  </span>
-                </div>
-                <p className="text-[11px] text-ink-muted">
-                  结论 {supported?.length ?? 0} 条 · 证据 {evidenceCount} 条
-                </p>
-              </div>
-            )
-          })}
-        </div>
-        <p className="text-[11px] leading-relaxed text-ink-muted">
-          支撑度 = 该维度有证据支撑的结论数（事实按 1、推测按 0.6 计）÷ 单维度结论上限{' '}
-          {MAX_CLAIMS_PER_SECTION}，最高 100%；没有可支撑结论的维度显示「证据不足」，不补 0。
-        </p>
-      </Card>
-
-      {/* 4 关系转折点时间线 */}
-      {turningSections.length > 0 ? (
-        <Card className="flex flex-col gap-4 p-4 sm:p-5">
-          <SectionHeading
-            level={2}
-            eyebrow={TURNING_GROUP.eyebrow}
-            title={TURNING_GROUP.title}
-            description={TURNING_GROUP.description}
-          />
-          {turningSections.map((section) => (
-            <TurningTimeline
-              key={section.key}
-              section={section}
-              onViewEvidence={onViewEvidence}
-            />
-          ))}
-        </Card>
-      ) : null}
-
-      {/* 8 原始聊天证据 */}
-      <Card className="flex flex-col gap-4 p-4 sm:p-5">
-        <SectionHeading
-          level={2}
-          eyebrow="证据"
-          title="原始聊天证据"
-          description={`共 ${evidenceTotal} 条原文，按结论分组；每组都能回到原始聊天记录核对。`}
-        />
-        {evidenceGroups.length === 0 ? (
-          <p className="text-[12px] text-ink-muted">这份报告没有可回查的聊天原文。</p>
-        ) : (
-          evidenceGroups.map(({ section, claims: groupClaims }) => (
-            <div key={section.key} className="flex flex-col gap-3">
-              <SectionHeading level={3} title={sectionTitleOf(section)} />
-              <ul className="flex flex-col gap-3">
-                {groupClaims.map((claim) => (
-                  <li key={claim.id} className="flex flex-col gap-2">
-                    <div className="flex flex-wrap items-start gap-2">
-                      <Badge tone={judgementTones[claim.judgement]}>
-                        {judgementLabels[claim.judgement]}
-                      </Badge>
-                      <p className="min-w-0 flex-1 text-[12px] leading-relaxed text-ink-soft text-pretty">
-                        {claim.conclusion}
-                      </p>
+            {radarHasValue ? (
+              <DimensionRadar
+                className="mx-auto"
+                axes={[...RADAR_AXES]}
+                series={radarSeries}
+                ariaLabel={`${name} 的多维关系雷达图：各维度证据支撑度`}
+              />
+            ) : (
+              <p className="rounded-md border border-dashed border-line bg-surface-muted/60 px-3 py-2 text-[12px] text-ink-muted">
+                各维度都没有可支撑的结论，暂不绘制雷达图。
+              </p>
+            )}
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              {RADAR_AXES.map((axis) => {
+                const section = sectionByKey.get(axis.key as CloudSectionKey)
+                const value = radarValues[axis.key]
+                const supported = section?.claims.filter(
+                  (claim) => claim.judgement !== 'insufficient_evidence',
+                )
+                const evidenceCount =
+                  section?.claims.reduce((sum, claim) => sum + claim.evidence.length, 0) ?? 0
+                return (
+                  <div
+                    key={axis.key}
+                    className="flex flex-col gap-1 rounded-md border border-line bg-surface-muted/40 px-3 py-2"
+                  >
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="text-[12px] font-medium text-ink">{axis.label}</span>
+                      <span className="text-[13px] font-semibold tabular-nums text-ink">
+                        {value === null ? '证据不足' : `${value}%`}
+                      </span>
                     </div>
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {claim.evidence.map((item) => (
-                        <EvidenceCard key={`${claim.id}-${item.messageId}`} item={item} />
-                      ))}
-                    </div>
-                    {onViewEvidence ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="self-start"
-                        leadingIcon="search"
-                        onClick={() =>
-                          onViewEvidence(claim.evidence.map((item) => item.messageId))
-                        }
-                      >
-                        在原始聊天记录中核对（权限校验）
-                      </Button>
-                    ) : null}
-                  </li>
-                ))}
-              </ul>
+                    <p className="text-[11px] text-ink-muted">
+                      结论 {supported?.length ?? 0} 条 · 证据 {evidenceCount} 条
+                    </p>
+                  </div>
+                )
+              })}
             </div>
-          ))
-        )}
-      </Card>
+            <p className="text-[11px] leading-relaxed text-ink-muted">
+              支撑度 = 该维度有证据支撑的结论数（事实按 1、推测按 0.6 计）÷ 单维度结论上限{' '}
+              {MAX_CLAIMS_PER_SECTION}，最高 100%；没有可支撑结论的维度显示「证据不足」，不补 0。
+            </p>
+          </Card>
 
+          {/* 4 关系转折点时间线 */}
+          {turningSections.length > 0 ? (
+            <Card className="flex flex-col gap-4 p-4 sm:p-5">
+              <SectionHeading
+                level={2}
+                eyebrow={TURNING_GROUP.eyebrow}
+                title={TURNING_GROUP.title}
+                description={TURNING_GROUP.description}
+              />
+              {turningSections.map((section) => (
+                <TurningTimeline
+                  key={section.key}
+                  section={section}
+                  onViewEvidence={onViewEvidence}
+                />
+              ))}
+            </Card>
+          ) : null}
+
+          {/* 8 原始聊天证据 */}
+          <Card className="flex flex-col gap-4 p-4 sm:p-5">
+            <SectionHeading
+              level={2}
+              eyebrow="证据"
+              title="原始聊天证据"
+              description={`共 ${evidenceTotal} 条原文，按结论分组；每组都能回到原始聊天记录核对。`}
+            />
+            {evidenceGroups.length === 0 ? (
+              <p className="text-[12px] text-ink-muted">这份报告没有可回查的聊天原文。</p>
+            ) : (
+              evidenceGroups.map(({ section, claims: groupClaims }) => (
+                <div key={section.key} className="flex flex-col gap-3">
+                  <SectionHeading level={3} title={sectionTitleOf(section)} />
+                  <ul className="flex flex-col gap-3">
+                    {groupClaims.map((claim) => (
+                      <li key={claim.id} className="flex flex-col gap-2">
+                        <div className="flex flex-wrap items-start gap-2">
+                          <Badge tone={judgementTones[claim.judgement]}>
+                            {judgementLabels[claim.judgement]}
+                          </Badge>
+                          <p className="min-w-0 flex-1 text-[12px] leading-relaxed text-ink-soft text-pretty">
+                            {claim.conclusion}
+                          </p>
+                        </div>
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          {claim.evidence.map((item) => (
+                            <EvidenceCard key={`${claim.id}-${item.messageId}`} item={item} />
+                          ))}
+                        </div>
+                        {onViewEvidence ? (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="self-start"
+                            leadingIcon="search"
+                            onClick={() =>
+                              onViewEvidence(claim.evidence.map((item) => item.messageId))
+                            }
+                          >
+                            在原始聊天记录中核对（权限校验）
+                          </Button>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))
+            )}
+          </Card>
         </div>
       </details>
 
@@ -898,7 +962,9 @@ export function CloudReportView({
           {uncertainSections.map((section) => (
             <div key={section.key} className="mt-3 space-y-2">
               <p className="font-medium">{sectionTitleOf(section)}</p>
-              {section.claims.map((claim, index) => <ClaimCard key={`${claim.id}-${index}`} claim={claim} />)}
+              {section.claims.map((claim, index) => (
+                <ClaimCard key={`${claim.id}-${index}`} claim={claim} />
+              ))}
             </div>
           ))}
         </details>
@@ -924,7 +990,8 @@ export function CloudReportView({
             {report.usage.sessionTotal ? '本任务' : '报告记录'} {report.usage.requests} 次请求
             {report.usage.missingUsage ? `，${report.usage.missingUsage} 次用量不明` : ''}
             {report.usage.requests > (report.usage.missingUsage ?? 0)
-              ? `，已知输入 ${report.usage.promptTokens} / 输出 ${report.usage.completionTokens} tokens` : ''}
+              ? `，已知输入 ${report.usage.promptTokens} / 输出 ${report.usage.completionTokens} tokens`
+              : ''}
             {typeof report.usage.reasoningTokens === 'number'
               ? `，其中思考 ${report.usage.reasoningTokens}`
               : ''}

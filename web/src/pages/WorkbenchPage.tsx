@@ -95,7 +95,9 @@ export function WorkbenchPage() {
   const contactById = new Map((contacts ?? []).map((contact) => [contact.id, contact]))
   const latestChange = recentReports.flatMap((report) => {
     if (!report.contactId || !contactById.has(report.contactId)) return []
-    const node = buildPortrait([report]).nodes.find((item) => item.id === 'stages' || item.id === 'events')
+    const node = buildPortrait([report]).nodes.find(
+      (item) => item.id === 'stages' || item.id === 'events',
+    )
     return node?.evidence.length ? [{ node, report }] : []
   })[0]
 
@@ -140,30 +142,56 @@ export function WorkbenchPage() {
         </div>
       ) : (
         <div className="flex flex-col gap-8">
-          <section aria-label="工作台概览" className="grid gap-5 rounded-lg border border-line bg-surface px-5 py-5 ">
+          <section
+            aria-label="工作台概览"
+            className="grid gap-5 rounded-lg border border-line bg-surface px-5 py-5 "
+          >
             <dl className="grid grid-cols-3 divide-x divide-line [&>div:not(:first-child)]:pl-5">
               {[
                 ['联系人', contacts.length, `单聊 ${directCount} · 群聊 ${groupCount}`],
                 ['已保存消息', totalMessages.toLocaleString('zh-CN'), '本机记录'],
                 ['关系报告', reportTotal ?? '—', '历史分析'],
-              ].map(([label, value, hint]) => <div key={label} className="min-w-0">
-                <dt className="text-xs text-ink-muted">{label}</dt>
-                <dd className="my-1 text-2xl font-semibold text-ink tabular-nums">{value}</dd>
-                <dd className="text-xs text-ink-muted">{hint}</dd>
-              </div>)}
+              ].map(([label, value, hint]) => (
+                <div key={label} className="min-w-0">
+                  <dt className="text-xs text-ink-muted">{label}</dt>
+                  <dd className="my-1 text-2xl font-semibold text-ink tabular-nums">{value}</dd>
+                  <dd className="text-xs text-ink-muted">{hint}</dd>
+                </div>
+              ))}
             </dl>
           </section>
 
-          {latestChange ? <section aria-label="最近关系变化" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface-muted/50 px-5 py-4">
-            <div className="min-w-0 flex-1">
-              <h2 className="text-xs font-semibold text-accent">最近报告中的变化</h2>
-              <p className="line-clamp-2 text-sm text-ink">{latestChange.node.observation}</p>
-              <p className="text-xs text-ink-muted">{latestChange.report.contactId ? contactById.get(latestChange.report.contactId)?.displayName : null} · {formatDate(latestChange.report.createdAt)}</p>
+          {latestChange ? (
+            <section
+              aria-label="最近关系变化"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface-muted/50 px-5 py-4"
+            >
+              <div className="min-w-0 flex-1">
+                <h2 className="text-xs font-semibold text-accent">最近报告中的变化</h2>
+                <p className="line-clamp-2 text-sm text-ink">{latestChange.node.observation}</p>
+                <p className="text-xs text-ink-muted">
+                  {latestChange.report.contactId
+                    ? contactById.get(latestChange.report.contactId)?.displayName
+                    : null}{' '}
+                  · {formatDate(latestChange.report.createdAt)}
+                </p>
+              </div>
+              {latestChange.report.contactId ? (
+                <Link
+                  to={`${routes.contactDetail(latestChange.report.contactId)}?tab=reports&report=${latestChange.report.id}`}
+                  className={linkButtonClass('secondary', 'sm')}
+                >
+                  查看来源报告
+                </Link>
+              ) : null}
+            </section>
+          ) : (
+            <div className="border-l-2 border-accent-line pl-4 text-sm text-ink-muted">
+              {recentReports.length
+                ? '最近报告中暂未记录明确的阶段变化。'
+                : '生成首份报告后，这里将展示有依据的关系变化。'}
             </div>
-            {latestChange.report.contactId ? <Link to={`${routes.contactDetail(latestChange.report.contactId)}?tab=reports&report=${latestChange.report.id}`} className={linkButtonClass('secondary', 'sm')}>查看来源报告</Link> : null}
-          </section> : <div className="border-l-2 border-accent-line pl-4 text-sm text-ink-muted">
-            {recentReports.length ? '最近报告中暂未记录明确的阶段变化。' : '生成首份报告后，这里将展示有依据的关系变化。'}
-          </div>}
+          )}
 
           <div className="grid gap-8 lg:grid-cols-2">
             <section aria-label="最近联系人" className="flex flex-col gap-3">
@@ -253,7 +281,9 @@ export function WorkbenchPage() {
                   {recentReports.map((report) => {
                     const content = report.content as { headline?: unknown } | null
                     const headline =
-                      content && typeof content.headline === 'string' ? content.headline : report.title
+                      content && typeof content.headline === 'string'
+                        ? content.headline
+                        : report.title
                     const contact = report.contactId ? contactById.get(report.contactId) : undefined
                     const body = (
                       <>
@@ -272,7 +302,9 @@ export function WorkbenchPage() {
                           </span>
                         )}
                         <div className="flex min-w-0 flex-1 flex-col">
-                          <span className="truncate text-[13px] font-medium text-ink">{headline}</span>
+                          <span className="truncate text-[13px] font-medium text-ink">
+                            {headline}
+                          </span>
                           <span className="truncate text-[11px] text-ink-muted">
                             {contact ? `${contact.displayName} · ` : ''}
                             {report.modelProvider ?? '模型'}
@@ -294,7 +326,12 @@ export function WorkbenchPage() {
                             {body}
                           </Link>
                         ) : (
-                          <Link to={`${routes.analysis}?report=${report.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-surface-muted">{body}</Link>
+                          <Link
+                            to={`${routes.analysis}?report=${report.id}`}
+                            className="flex items-center gap-3 px-4 py-3 hover:bg-surface-muted"
+                          >
+                            {body}
+                          </Link>
                         )}
                       </li>
                     )

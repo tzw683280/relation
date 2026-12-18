@@ -63,7 +63,8 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     const serverMessage = payload?.error?.message?.trim()
     const fallbackCode = STATUS_TO_CODE[response.status] ?? errorCodes.unknown
     throw new AppError({
-      code: response.status === 401 || response.status === 403 ? errorCodes.authRequired : fallbackCode,
+      code:
+        response.status === 401 || response.status === 403 ? errorCodes.authRequired : fallbackCode,
       message: serverMessage || undefined,
       context: { status: response.status },
       retryable: response.status >= 500,

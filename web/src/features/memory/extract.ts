@@ -99,8 +99,7 @@ export function normalizeExtraction(
     const row = item as Record<string, unknown>
     const scope = scopeFrom(row.scope)
     const category = categoryFrom(row.category)
-    const content =
-      typeof row.content === 'string' ? row.content.replace(/\s+/g, ' ').trim() : ''
+    const content = typeof row.content === 'string' ? row.content.replace(/\s+/g, ' ').trim() : ''
     if (!scope || !category || content.length < 4) continue
     const clipped = content.slice(0, MAX_CONTENT_CHARS)
     const key = `${scope}|${category}|${clipped}`
@@ -110,11 +109,15 @@ export function normalizeExtraction(
           (value): value is number => typeof value === 'number' && Number.isInteger(value),
         )
       : []
-    const refs = [...new Set(indexes)].flatMap(index => messages[index - 1] ?? [])
-    if (!refs.length || (scope === 'self' && !refs.some(m => m.senderIsSelf)) ||
-        (scope === 'contact' && !refs.some(m => !m.senderIsSelf))) continue
+    const refs = [...new Set(indexes)].flatMap((index) => messages[index - 1] ?? [])
+    if (
+      !refs.length ||
+      (scope === 'self' && !refs.some((m) => m.senderIsSelf)) ||
+      (scope === 'contact' && !refs.some((m) => !m.senderIsSelf))
+    )
+      continue
     seen.add(key)
-    const dates = new Set(refs.map(m => new Date(m.sentAt).toDateString()))
+    const dates = new Set(refs.map((m) => new Date(m.sentAt).toDateString()))
     const confidence = confidenceFrom(row.confidence)
     result.push({
       scope,
@@ -122,8 +125,9 @@ export function normalizeExtraction(
       content: clipped,
       detail: typeof row.detail === 'string' ? row.detail.slice(0, 800) : null,
       status: refs.length === 1 ? 'pending' : statusFrom(row.status),
-      confidence: refs.length === 1 ? 'low' : confidence === 'high' && dates.size < 2 ? 'medium' : confidence,
-      evidenceMessageIds: refs.map(m => m.id),
+      confidence:
+        refs.length === 1 ? 'low' : confidence === 'high' && dates.size < 2 ? 'medium' : confidence,
+      evidenceMessageIds: refs.map((m) => m.id),
     })
   }
   return result
@@ -138,7 +142,9 @@ function buildTranscript(messages: PendingMemoryMessage[]): string {
     if (used + text.length > MAX_CHARS && lines.length > 0) return
     used += text.length
     const alias = message.senderIsSelf ? '我' : message.sender || '对方'
-    lines.push(`#${index + 1} ${new Date(message.sentAt).toLocaleDateString('zh-CN')} ${alias}：${text}`)
+    lines.push(
+      `#${index + 1} ${new Date(message.sentAt).toLocaleDateString('zh-CN')} ${alias}：${text}`,
+    )
   })
   return lines.join('\n')
 }
@@ -192,12 +198,18 @@ export async function extractMemoryCandidates(
   }
   const transcript = buildTranscript(input.messages)
   if (!transcript.trim()) return []
-  const platformLabel = input.platform === 'qq' ? 'QQ' : input.platform === 'wechat' ? '微信' : '其他'
+  const platformLabel =
+    input.platform === 'qq' ? 'QQ' : input.platform === 'wechat' ? '微信' : '其他'
   const completion = await requestChatCompletion({
-    tracking: input.scope && { ...input.scope, stage: 'long-memory', background: true, validate: (text) => {
-      parseCandidates(text)
-      return true
-    } },
+    tracking: input.scope && {
+      ...input.scope,
+      stage: 'long-memory',
+      background: true,
+      validate: (text) => {
+        parseCandidates(text)
+        return true
+      },
+    },
     config: input.provider.config,
     body: {
       model: input.provider.model,
@@ -260,13 +272,20 @@ export async function autoUpdateMemories(
   if (input.messageIds?.length === 0) return { skipped: true, extracted: 0, pendingMessages: 0 }
   // Keep adjacent exchanges together across the whole analysis period at the same input budget.
   const ids = input.messageIds && [...new Set(input.messageIds)]
-  const windows = ids && ids.length > MAX_MESSAGES
-    ? Array.from({ length: MAX_MESSAGES / 4 }, (_, i) => {
-        const start = Math.round(i * (ids.length - 4) / (MAX_MESSAGES / 4 - 1))
-        return ids.slice(start, start + 4)
-      }).flat()
-    : ids
-  const pending = await fetchPendingMessages(input.token, input.contactId, MAX_MESSAGES, input.signal, windows)
+  const windows =
+    ids && ids.length > MAX_MESSAGES
+      ? Array.from({ length: MAX_MESSAGES / 4 }, (_, i) => {
+          const start = Math.round((i * (ids.length - 4)) / (MAX_MESSAGES / 4 - 1))
+          return ids.slice(start, start + 4)
+        }).flat()
+      : ids
+  const pending = await fetchPendingMessages(
+    input.token,
+    input.contactId,
+    MAX_MESSAGES,
+    input.signal,
+    windows,
+  )
   if (pending.items.length < MIN_MESSAGES) {
     return {
       skipped: true,
@@ -276,13 +295,14 @@ export async function autoUpdateMemories(
     }
   }
   let chars = 0
-  const messages = pending.items.slice(0, MAX_MESSAGES).filter(message => {
+  const messages = pending.items.slice(0, MAX_MESSAGES).filter((message) => {
     const size = message.text.replace(/\s+/g, ' ').trim().slice(0, 500).length
     if (!size || chars + size > MAX_CHARS) return false
     chars += size
     return true
   })
-  if (!messages.length) return { skipped: true, extracted: 0, pendingMessages: pending.items.length }
+  if (!messages.length)
+    return { skipped: true, extracted: 0, pendingMessages: pending.items.length }
   const candidates = await extractMemoryCandidates({
     scope: { token: input.token, contactId: input.contactId, context: [input.platform, messages] },
     provider: input.provider,

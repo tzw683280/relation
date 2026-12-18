@@ -11,7 +11,7 @@
 import { createServer } from 'node:http'
 import { spawn } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -25,7 +25,7 @@ const HOST = '127.0.0.1'
 const RUNTIME_PYTHON = path.join(HERE, '..', 'runtime', 'python', 'python.exe')
 const PYTHON = process.env.RELATION_ENGINE_PYTHON || (existsSync(RUNTIME_PYTHON) ? RUNTIME_PYTHON : path.join(HERE, '.venv', 'Scripts', 'python.exe'))
 const QQ_PYTHON = process.env.RELATION_QQ_PYTHON || PYTHON
-const ENGINE_VERSION = '0.3.0'
+const { version: ENGINE_VERSION } = JSON.parse(readFileSync(path.join(HERE, 'package.json'), 'utf8'))
 const ENGINE_NAME = (process.env.RELATION_ENGINE_NAME || 'Windows 本地助手').slice(0, 80)
 
 /** 云端 API 地址：开发默认本机 3000；生产可由安装器写入，或使用站点同源地址。 */

@@ -5,8 +5,7 @@ import type { ProviderConfig } from '@/features/provider-settings/storage'
 
 /** OpenAI 兼容的多模态分段；只有视觉模型请求会使用图片分段。 */
 export type ChatContentPart =
-  | { type: 'text'; text: string }
-  | { type: 'image_url'; image_url: { url: string } }
+  { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }
 
 export interface ChatRequestBody {
   model: string

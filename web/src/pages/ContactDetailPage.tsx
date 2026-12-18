@@ -34,7 +34,11 @@ import { PageHeader } from '@/components/common/PageHeader'
 import { EvidenceDialog } from '@/features/evidence/EvidenceDialog'
 import { usePlatformStore } from '@/store/usePlatformStore'
 
-const ContactPortrait = lazy(() => import('@/features/portrait/ContactPortrait').then(({ ContactPortrait }) => ({ default: ContactPortrait })))
+const ContactPortrait = lazy(() =>
+  import('@/features/portrait/ContactPortrait').then(({ ContactPortrait }) => ({
+    default: ContactPortrait,
+  })),
+)
 
 type DetailTab = 'overview' | 'media' | 'archive' | 'timeline' | 'todos' | 'reports'
 
@@ -67,7 +71,10 @@ function formatTime(iso: string | null): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
-function statusOf(contact: CloudContactOverview): { label: string; tone: 'success' | 'accent' | 'warn' | 'neutral' } {
+function statusOf(contact: CloudContactOverview): {
+  label: string
+  tone: 'success' | 'accent' | 'warn' | 'neutral'
+} {
   if (contact.reportCount > 0) return { label: '已分析', tone: 'success' }
   if (contact.messageCount === 0) return { label: '已导入', tone: 'neutral' }
   if (contact.messageCount < 10) return { label: '数据不足', tone: 'warn' }
@@ -86,14 +93,17 @@ function ContactDetail({ contactId }: { contactId?: string }) {
   const toast = useToast()
   const [tab, setTab] = useState<DetailTab>(() => {
     const initial = params.get('tab')
-    return initial === 'todos' || initial === 'reports' || initial === 'archive' ? initial : 'overview'
+    return initial === 'todos' || initial === 'reports' || initial === 'archive'
+      ? initial
+      : 'overview'
   })
   const [contact, setContact] = useState<CloudContactOverview | null>(null)
   const [messages, setMessages] = useState<CloudMessage[]>([])
   const [reports, setReports] = useState<CloudReport[]>([])
   const [mediaStats, setMediaStats] = useState<MediaStats | null>(null)
   const [selectedReport, setViewingReport] = useState<CloudReport | null>(null)
-  const viewingReport = selectedReport ?? reports.find((report) => report.id === params.get('report')) ?? null
+  const viewingReport =
+    selectedReport ?? reports.find((report) => report.id === params.get('report')) ?? null
   const [reportDialogOpen, setReportDialogOpen] = useState(() => params.get('analyze') === '1')
   const [evidenceIds, setEvidenceIds] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
@@ -151,9 +161,15 @@ function ContactDetail({ contactId }: { contactId?: string }) {
     if (!conversationId || tab !== 'timeline' || contact?.needsReview) return
     let active = true
     void listCloudMessages(requireToken(), { conversationId, limit: 200 })
-      .then(page => { if (active) setMessages(page.items) })
-      .catch(() => { if (active) setError('读取聊天记录失败') })
-    return () => { active = false }
+      .then((page) => {
+        if (active) setMessages(page.items)
+      })
+      .catch(() => {
+        if (active) setError('读取聊天记录失败')
+      })
+    return () => {
+      active = false
+    }
   }, [conversationId, tab, contact?.needsReview])
   const status = contact ? statusOf(contact) : null
 
@@ -218,7 +234,10 @@ function ContactDetail({ contactId }: { contactId?: string }) {
       setReports((items) => items.filter((item) => item.id !== reportToDelete.id))
       if (viewingReport?.id === reportToDelete.id) setViewingReport(null)
       setReportToDelete(null)
-      toast.show({ title: '报告已删除', description: '仅删除这一份报告，联系人与聊天记录不受影响。' })
+      toast.show({
+        title: '报告已删除',
+        description: '仅删除这一份报告，联系人与聊天记录不受影响。',
+      })
     } catch (cause) {
       setDeleteReportError(cause instanceof Error ? cause.message : '删除报告失败')
     } finally {
@@ -229,7 +248,11 @@ function ContactDetail({ contactId }: { contactId?: string }) {
   if (!authenticated) {
     return (
       <div className="flex flex-col gap-5">
-        <PageHeader eyebrow="联系人" title="无法读取联系人" description="数据保存在本机 Relation 服务中。" />
+        <PageHeader
+          eyebrow="联系人"
+          title="无法读取联系人"
+          description="数据保存在本机 Relation 服务中。"
+        />
         <EmptyState
           icon="lock"
           title="本机服务未连接"
@@ -274,7 +297,8 @@ function ContactDetail({ contactId }: { contactId?: string }) {
 
   const isGroup = contact.kind === 'group'
   const preservePlatform = () => {
-    if (contact.source === 'wechat' || contact.source === 'qq') usePlatformStore.getState().setPlatform(contact.source)
+    if (contact.source === 'wechat' || contact.source === 'qq')
+      usePlatformStore.getState().setPlatform(contact.source)
   }
 
   return (
@@ -305,9 +329,15 @@ function ContactDetail({ contactId }: { contactId?: string }) {
                   {contact.displayName}
                 </h1>
                 <Badge tone="outline">
-                  {contact.source === 'qq' ? 'QQ' : contact.source === 'wechat' ? '微信' : contact.source}
+                  {contact.source === 'qq'
+                    ? 'QQ'
+                    : contact.source === 'wechat'
+                      ? '微信'
+                      : contact.source}
                 </Badge>
-                <Badge tone={isGroup ? 'sage' : 'mist'}>{contact.needsReview ? '会话归属待核对' : isGroup ? '群聊' : '单聊'}</Badge>
+                <Badge tone={isGroup ? 'sage' : 'mist'}>
+                  {contact.needsReview ? '会话归属待核对' : isGroup ? '群聊' : '单聊'}
+                </Badge>
                 {status ? (
                   <Badge tone={status.tone} dot>
                     {status.label}
@@ -320,7 +350,11 @@ function ContactDetail({ contactId }: { contactId?: string }) {
 
           <div className="flex flex-wrap gap-2">
             {contact.messageCount === 0 ? (
-              <Link to={routes.import} onClick={preservePlatform} className={linkButtonClass('secondary', 'md')}>
+              <Link
+                to={routes.import}
+                onClick={preservePlatform}
+                className={linkButtonClass('secondary', 'md')}
+              >
                 先导入聊天记录
               </Link>
             ) : (
@@ -328,20 +362,43 @@ function ContactDetail({ contactId }: { contactId?: string }) {
                 variant="primary"
                 size="md"
                 leadingIcon="analysis"
-                disabled={contact.needsReview} onClick={() => setReportDialogOpen(true)}
+                disabled={contact.needsReview}
+                onClick={() => setReportDialogOpen(true)}
               >
                 生成关系报告
               </Button>
             )}
             <details className="relative z-30">
-              <summary className="cursor-pointer list-none rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink-soft hover:bg-surface-muted">更多操作</summary>
+              <summary className="cursor-pointer list-none rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink-soft hover:bg-surface-muted">
+                更多操作
+              </summary>
               <div className="absolute right-0 mt-1 flex min-w-32 flex-col rounded-md border border-line bg-surface p-1.5 shadow-raised">
-                <Button variant="ghost" size="sm" leadingIcon="download" onClick={() => setExportOpen(true)}>导出对话</Button>
-                <Link className={linkButtonClass('ghost', 'sm')} onClick={preservePlatform} to={`${routes.advisor}?contactId=${encodeURIComponent(contact.id)}`}>沟通顾问</Link>
-                <Button variant="ghost" size="sm" leadingIcon="trash" onClick={() => {
-                  setDeleteContactError(null)
-                  setDeleteContactOpen(true)
-                }}>删除联系人</Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  leadingIcon="download"
+                  onClick={() => setExportOpen(true)}
+                >
+                  导出对话
+                </Button>
+                <Link
+                  className={linkButtonClass('ghost', 'sm')}
+                  onClick={preservePlatform}
+                  to={`${routes.advisor}?contactId=${encodeURIComponent(contact.id)}`}
+                >
+                  沟通顾问
+                </Link>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  leadingIcon="trash"
+                  onClick={() => {
+                    setDeleteContactError(null)
+                    setDeleteContactOpen(true)
+                  }}
+                >
+                  删除联系人
+                </Button>
               </div>
             </details>
           </div>
@@ -358,8 +415,20 @@ function ContactDetail({ contactId }: { contactId?: string }) {
 
       {tab === 'overview' ? (
         <div {...tabPanelProps('contact-detail', 'overview')} className="flex flex-col gap-5">
-          <Suspense fallback={<p role="status" className="text-sm text-ink-muted">正在加载人物画像…</p>}>
-            <ContactPortrait contact={contact} reports={reports} token={currentToken() ?? ''} onEvidence={setEvidenceIds} onReport={setViewingReport} />
+          <Suspense
+            fallback={
+              <p role="status" className="text-sm text-ink-muted">
+                正在加载人物画像…
+              </p>
+            }
+          >
+            <ContactPortrait
+              contact={contact}
+              reports={reports}
+              token={currentToken() ?? ''}
+              onEvidence={setEvidenceIds}
+              onReport={setViewingReport}
+            />
           </Suspense>
           {reports[0] ? (
             <section className="flex flex-wrap items-start justify-between gap-3 border-b border-line py-2 pb-5">
@@ -368,7 +437,9 @@ function ContactDetail({ contactId }: { contactId?: string }) {
                 <p className="truncate text-sm text-ink-soft">{reports[0].title}</p>
                 <p className="text-xs text-ink-muted">{formatTime(reports[0].createdAt)}</p>
               </div>
-              <Button size="sm" variant="secondary" onClick={() => setTab('reports')}>历史报告</Button>
+              <Button size="sm" variant="secondary" onClick={() => setTab('reports')}>
+                历史报告
+              </Button>
             </section>
           ) : null}
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -386,7 +457,9 @@ function ContactDetail({ contactId }: { contactId?: string }) {
             />
           </div>
 
-          {mediaStats && mediaStats.byStatus.missing + mediaStats.byStatus.encrypted + mediaStats.byStatus.failed > 0 ? (
+          {mediaStats &&
+          mediaStats.byStatus.missing + mediaStats.byStatus.encrypted + mediaStats.byStatus.failed >
+            0 ? (
             <p className="text-[11px] leading-relaxed text-warn">
               媒体未全部可用：缺失 {mediaStats.byStatus.missing} · 加密未解码{' '}
               {mediaStats.byStatus.encrypted} · 失败 {mediaStats.byStatus.failed}。
@@ -395,21 +468,18 @@ function ContactDetail({ contactId }: { contactId?: string }) {
           ) : null}
 
           {messageCountStatusHint(contact)}
-
-
         </div>
       ) : null}
 
-      {tab === 'todos' && <div {...tabPanelProps('contact-detail', 'todos')} className="flex flex-col gap-4">
-        <TodosWorkbench key={contact.id} contactId={contact.id} />
-      </div>}
+      {tab === 'todos' && (
+        <div {...tabPanelProps('contact-detail', 'todos')} className="flex flex-col gap-4">
+          <TodosWorkbench key={contact.id} contactId={contact.id} />
+        </div>
+      )}
 
       {tab === 'media' ? (
         <div {...tabPanelProps('contact-detail', 'media')} className="flex flex-col gap-4">
-          <ContactMediaPanel
-            token={currentToken() ?? ''}
-            contactId={contact.id}
-          />
+          <ContactMediaPanel token={currentToken() ?? ''} contactId={contact.id} />
         </div>
       ) : null}
 
@@ -430,7 +500,9 @@ function ContactDetail({ contactId }: { contactId?: string }) {
                   <li key={message.id} className="flex flex-col gap-1 px-4 py-2.5">
                     <div className="flex items-center gap-2 text-[11px] text-ink-muted">
                       <span className="tabular-nums">{formatTime(message.sentAt)}</span>
-                      <span>{message.senderIsSelf ? '我' : (message.senderName ?? '未知发送者')}</span>
+                      <span>
+                        {message.senderIsSelf ? '我' : (message.senderName ?? '未知发送者')}
+                      </span>
                       <Badge tone={message.kind === 'text' ? 'neutral' : 'outline'}>
                         {KIND_LABEL[message.kind] ?? message.kind}
                       </Badge>
@@ -493,7 +565,12 @@ function ContactDetail({ contactId }: { contactId?: string }) {
               title="还没有分析报告"
               description="读取该联系人已导入的全部聊天记录并自动生成报告。"
               action={
-                <Button size="sm" variant="secondary" disabled={contact.needsReview} onClick={() => setReportDialogOpen(true)}>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={contact.needsReview}
+                  onClick={() => setReportDialogOpen(true)}
+                >
                   生成关系报告
                 </Button>
               }
@@ -518,7 +595,8 @@ function ContactDetail({ contactId }: { contactId?: string }) {
       >
         {viewingReport ? (
           <CloudReportView
-            ownerId={contact.id} conversationId={viewingReport.conversationId}
+            ownerId={contact.id}
+            conversationId={viewingReport.conversationId}
             content={viewingReport.content}
             onViewEvidence={setEvidenceIds}
             history={reports.filter((item) => item.id !== viewingReport.id)}
@@ -537,7 +615,13 @@ function ContactDetail({ contactId }: { contactId?: string }) {
         ) : null}
       </Dialog>
 
-      <EvidenceDialog open={evidenceIds.length > 0} ids={evidenceIds} contact={contact} conversationId={viewingReport?.conversationId} onClose={() => setEvidenceIds([])} />
+      <EvidenceDialog
+        open={evidenceIds.length > 0}
+        ids={evidenceIds}
+        contact={contact}
+        conversationId={viewingReport?.conversationId}
+        onClose={() => setEvidenceIds([])}
+      />
 
       <Dialog
         open={exportOpen}
@@ -549,7 +633,12 @@ function ContactDetail({ contactId }: { contactId?: string }) {
         size="sm"
         footer={
           <>
-            <Button variant="ghost" size="sm" onClick={() => setExportOpen(false)} disabled={exporting}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setExportOpen(false)}
+              disabled={exporting}
+            >
               取消
             </Button>
             <Button
@@ -635,7 +724,8 @@ function ContactDetail({ contactId }: { contactId?: string }) {
       >
         <div className="flex flex-col gap-3">
           <div className="rounded-md border border-danger/25 bg-danger-soft/50 px-3 py-2 text-[11px] leading-relaxed text-ink-soft">
-            将删除「{contact.displayName}」的会话与聊天记录、关系报告、分析进度、关系档案、表达风格、顾问记录、反馈与待办。
+            将删除「{contact.displayName}
+            」的会话与聊天记录、关系报告、分析进度、关系档案、表达风格、顾问记录、反馈与待办。
             删除后无法恢复，建议先导出加密备份；不会影响其他联系人、其他平台数据或本机 API Key。
           </div>
           {deleteContactError ? (
@@ -681,7 +771,8 @@ function ContactDetail({ contactId }: { contactId?: string }) {
       >
         <div className="flex flex-col gap-3">
           <div className="rounded-md border border-danger/25 bg-danger-soft/50 px-3 py-2 text-[11px] leading-relaxed text-ink-soft">
-            报告「{reportToDelete?.title ?? ''}」删除后无法恢复；引用它的归档阶段会清除报告关联与派生内容，聊天记录仍保留。
+            报告「{reportToDelete?.title ?? ''}
+            」删除后无法恢复；引用它的归档阶段会清除报告关联与派生内容，聊天记录仍保留。
           </div>
           {deleteReportError ? (
             <p role="alert" className="flex items-center gap-1 text-xs text-danger">
@@ -695,11 +786,15 @@ function ContactDetail({ contactId }: { contactId?: string }) {
       <ContactReportDialog
         open={reportDialogOpen && !contact.needsReview}
         contact={contact}
-        initialRange={params.get('analyze') === '1' ? {
-          conversationId: params.get('conversation') ?? undefined,
-          start: params.get('start') ?? undefined,
-          end: params.get('end') ?? undefined,
-        } : undefined}
+        initialRange={
+          params.get('analyze') === '1'
+            ? {
+                conversationId: params.get('conversation') ?? undefined,
+                start: params.get('start') ?? undefined,
+                end: params.get('end') ?? undefined,
+              }
+            : undefined
+        }
         onClose={() => {
           setReportDialogOpen(false)
           if (params.has('analyze')) {

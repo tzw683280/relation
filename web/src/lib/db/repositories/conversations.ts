@@ -2,10 +2,7 @@ import { AppError, errorCodes } from '@/lib/errors'
 import { logger } from '@/lib/logging/logger'
 import { openDatabase } from '@/lib/db'
 import type { ConversationRow, Platform } from '@/lib/db/schema'
-import {
-  conversationPayloadSchema,
-  type ConversationPayload,
-} from '@/lib/db/repositories/payloads'
+import { conversationPayloadSchema, type ConversationPayload } from '@/lib/db/repositories/payloads'
 import {
   conversationAad,
   decryptWithSchema,
@@ -55,9 +52,7 @@ async function decryptRow(row: ConversationRow): Promise<ConversationView> {
   }
 }
 
-export async function createConversation(
-  input: NewConversationInput,
-): Promise<ConversationView> {
+export async function createConversation(input: NewConversationInput): Promise<ConversationView> {
   const session = requireSession()
   const contact = await getContactRow(input.contactId)
   const parsed = conversationPayloadSchema.safeParse({

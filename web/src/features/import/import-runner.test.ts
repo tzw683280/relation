@@ -91,21 +91,28 @@ function installFetch(messages: ReturnType<typeof makeMessages>, options: FetchO
       return Promise.resolve(envelope({ item: { id: 'contact-1' } }))
     }
     if (url.includes('/api/v1/conversations')) {
-      return Promise.resolve(envelope({ item: { id: 'conv-1', contactId: 'contact-1',
-        externalId: options.differentConversation ? 'other@chatroom' : 'wxid_a',
-        kind: options.differentConversation ? 'group' : 'direct' } }))
+      return Promise.resolve(
+        envelope({
+          item: {
+            id: 'conv-1',
+            contactId: 'contact-1',
+            externalId: options.differentConversation ? 'other@chatroom' : 'wxid_a',
+            kind: options.differentConversation ? 'group' : 'direct',
+          },
+        }),
+      )
     }
     if (url.includes('/api/v1/messages/batch')) {
-      const body = JSON.parse(
-        typeof init?.body === 'string' ? init.body : '{}',
-      ) as { messages: unknown[] }
+      const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as {
+        messages: unknown[]
+      }
       batchSizes.push(body.messages.length)
-      return Promise.resolve(envelope({ count: body.messages.length, received: body.messages.length }))
+      return Promise.resolve(
+        envelope({ count: body.messages.length, received: body.messages.length }),
+      )
     }
     if (url.includes('/api/v1/messages')) {
-      return Promise.resolve(
-        envelope({ items: [], total: options.cloudTotal ?? messages.length }),
-      )
+      return Promise.resolve(envelope({ items: [], total: options.cloudTotal ?? messages.length }))
     }
     throw new Error(`unexpected url ${url}`)
   })

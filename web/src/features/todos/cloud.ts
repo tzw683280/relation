@@ -28,13 +28,18 @@ export async function loadTodoCounts(
   return apiRequest<TodoCounts>(`/api/v1/todos/counts${query ? `?${query}` : ''}`, { token })
 }
 
-async function allPages<T extends {id:string}>(token: string, path: string, search: URLSearchParams) {
+async function allPages<T extends { id: string }>(
+  token: string,
+  path: string,
+  search: URLSearchParams,
+) {
   const rows: T[] = []
   search.set('limit', '500')
   for (;;) {
     search.set('offset', String(rows.length))
-    const {items} = await apiRequest<{items:T[]}>(`${path}?${search}`, { token })
-    if (rows.length && items.length && items[0]?.id === rows[0]?.id) throw new Error('分页数据异常，请重新启动本机服务后刷新。')
+    const { items } = await apiRequest<{ items: T[] }>(`${path}?${search}`, { token })
+    if (rows.length && items.length && items[0]?.id === rows[0]?.id)
+      throw new Error('分页数据异常，请重新启动本机服务后刷新。')
     rows.push(...items)
     if (items.length < 500) return rows
   }
@@ -179,7 +184,11 @@ export async function saveScanCandidates(
   )
 }
 
-export async function listScanBatches(token: string, limit = 30, contactId?: string): Promise<ScanBatch[]> {
+export async function listScanBatches(
+  token: string,
+  limit = 30,
+  contactId?: string,
+): Promise<ScanBatch[]> {
   const data = await apiRequest<{ items: ScanBatch[] }>(
     `/api/v1/todos/scans?limit=${limit}${contactId ? '&contactId=' + encodeURIComponent(contactId) : ''}`,
     { token },

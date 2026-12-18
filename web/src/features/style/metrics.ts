@@ -143,14 +143,13 @@ function extractPhrases(messages: AnalysisSourceMessage[]): StylePhrase[] {
   const kept: Array<[string, number]> = []
   for (const [text, count] of candidates) {
     const coveredByLonger = kept.some(
-      ([longer, longerCount]) => longer.length > text.length && longer.includes(text) && longerCount >= count * 0.8,
+      ([longer, longerCount]) =>
+        longer.length > text.length && longer.includes(text) && longerCount >= count * 0.8,
     )
     if (!coveredByLonger) kept.push([text, count])
     if (kept.length >= 6) break
   }
-  return kept
-    .sort((a, b) => b[1] - a[1])
-    .map(([text, count]) => ({ text, count }))
+  return kept.sort((a, b) => b[1] - a[1]).map(([text, count]) => ({ text, count }))
 }
 
 function pickExamples(messages: AnalysisSourceMessage[]): SignalEvidence[] {
@@ -181,7 +180,9 @@ export function computeStyleMetrics(messages: AnalysisSourceMessage[]): StyleMet
   const firstAt = timestamps.length > 0 ? Math.min(...timestamps) : null
   const lastAt = timestamps.length > 0 ? Math.max(...timestamps) : null
   const days =
-    firstAt !== null && lastAt !== null ? Math.max(1, Math.floor((lastAt - firstAt) / DAY_MS) + 1) : 0
+    firstAt !== null && lastAt !== null
+      ? Math.max(1, Math.floor((lastAt - firstAt) / DAY_MS) + 1)
+      : 0
 
   const emotionCount = own.filter((message) => emotionPattern.test(message.text)).length
   const questionCount = own.filter((message) => questionPattern.test(message.text)).length

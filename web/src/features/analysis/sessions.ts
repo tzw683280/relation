@@ -16,14 +16,7 @@ import type { AnalysisFocusInput } from '@/features/analysis/focus'
 
 /** synthesizing / saving 会持久化；刷新后仍停留在这些状态即表示上次请求被中断。 */
 export type SessionStatus =
-  | 'ready'
-  | 'reading'
-  | 'synthesizing'
-  | 'saving'
-  | 'paused'
-  | 'stopped'
-  | 'failed'
-  | 'completed'
+  'ready' | 'reading' | 'synthesizing' | 'saving' | 'paused' | 'stopped' | 'failed' | 'completed'
 
 export interface AnalysisLastError {
   stage: string

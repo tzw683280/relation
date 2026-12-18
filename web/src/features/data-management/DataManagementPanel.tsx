@@ -15,12 +15,7 @@ import {
   inspectLegacyBusinessData,
   type LegacyCleanupStatus,
 } from '@/lib/db/legacy-cleanup'
-import {
-  createBackup,
-  inspectBackup,
-  restoreBackup,
-  type BackupPreview,
-} from '@/lib/db/backup'
+import { createBackup, inspectBackup, restoreBackup, type BackupPreview } from '@/lib/db/backup'
 import { useVaultStore } from '@/store/useVaultStore'
 import { useProviderSettings } from '@/features/provider-settings/store'
 import { Badge } from '@/components/ui/Badge'
@@ -354,7 +349,8 @@ export function DataManagementPanel() {
             </Badge>
           </div>
           <p className="text-[10px] leading-relaxed text-ink-muted">
-            以下数量与检查只针对本机 IndexedDB 中的旧版本地数据，不包含当前本机业务数据库（PGlite）。
+            以下数量与检查只针对本机 IndexedDB
+            中的旧版本地数据，不包含当前本机业务数据库（PGlite）。
           </p>
 
           <div className="grid grid-cols-2 gap-2">
@@ -364,7 +360,10 @@ export function DataManagementPanel() {
               { label: '消息', value: counts?.messages },
               { label: '联系人子密钥', value: counts?.contactKeys },
             ].map((item) => (
-              <div key={item.label} className="rounded-md border border-line bg-surface-muted/40 px-3 py-2">
+              <div
+                key={item.label}
+                className="rounded-md border border-line bg-surface-muted/40 px-3 py-2"
+              >
                 <p className="text-[10px] text-ink-muted">{item.label}</p>
                 <p className="text-lg font-semibold text-ink tabular-nums">
                   {unlocked ? (item.value ?? '—') : '—'}
@@ -477,7 +476,12 @@ export function DataManagementPanel() {
           ) : null}
 
           <div className="mt-auto flex flex-wrap gap-2 pt-1">
-            <Button size="sm" variant="secondary" onClick={() => void refreshCounts()} disabled={!unlocked}>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => void refreshCounts()}
+              disabled={!unlocked}
+            >
               刷新统计
             </Button>
             <Button
@@ -490,7 +494,9 @@ export function DataManagementPanel() {
             </Button>
           </div>
           {!unlocked ? (
-            <p className="text-[10px] text-ink-muted">本地存储尚未就绪，暂时无法读取数量与执行检查。</p>
+            <p className="text-[10px] text-ink-muted">
+              本地存储尚未就绪，暂时无法读取数量与执行检查。
+            </p>
           ) : null}
         </section>
 
@@ -512,7 +518,12 @@ export function DataManagementPanel() {
             </p>
           </div>
           <div className="mt-auto flex flex-wrap gap-2 pt-1">
-            <Button size="sm" leadingIcon="download" onClick={() => setExportOpen(true)} disabled={!unlocked}>
+            <Button
+              size="sm"
+              leadingIcon="download"
+              onClick={() => setExportOpen(true)}
+              disabled={!unlocked}
+            >
               导出备份
             </Button>
             <Button
@@ -559,8 +570,8 @@ export function DataManagementPanel() {
           ) : null}
           <div className="rounded-md border border-line bg-surface-muted/40 px-3 py-2">
             <p className="text-[11px] leading-relaxed text-ink-soft">
-              仅清理旧版业务数据：先检测并展示记录数量，完成迁移后才允许清理；设备密钥、迁移标记与 RABK
-              备份结构会保留。
+              仅清理旧版业务数据：先检测并展示记录数量，完成迁移后才允许清理；设备密钥、迁移标记与
+              RABK 备份结构会保留。
             </p>
             <Button
               size="sm"
@@ -680,9 +691,7 @@ export function DataManagementPanel() {
               }}
               className="block w-full rounded-md border border-line-strong bg-surface px-3 py-2 text-xs text-ink-muted file:mr-3 file:rounded-md file:border-0 file:bg-surface-muted file:px-2.5 file:py-1.5 file:text-xs file:font-medium file:text-ink-soft"
             />
-            {restoreFile ? (
-              <p className="text-[10px] text-ink-muted">{restoreFile.name}</p>
-            ) : null}
+            {restoreFile ? <p className="text-[10px] text-ink-muted">{restoreFile.name}</p> : null}
           </div>
 
           <Input
@@ -706,7 +715,8 @@ export function DataManagementPanel() {
                 </span>
               </div>
               <p className="text-[11px] leading-relaxed text-ink-soft">
-                联系人：{restorePreview.contacts.map((contact) => contact.displayName).join('、') || '无'}
+                联系人：
+                {restorePreview.contacts.map((contact) => contact.displayName).join('、') || '无'}
               </p>
               <p className="text-[10px] break-words text-ink-muted">
                 {countLabel(restorePreview.entityCounts)}
@@ -714,7 +724,9 @@ export function DataManagementPanel() {
               <Select
                 label="恢复方式"
                 value={restoreMode}
-                onChange={(event) => setRestoreMode(event.target.value === 'replace' ? 'replace' : 'merge')}
+                onChange={(event) =>
+                  setRestoreMode(event.target.value === 'replace' ? 'replace' : 'merge')
+                }
                 disabled={restoring}
               >
                 <option value="merge">合并：按记录 ID 覆盖已有同名记录</option>
@@ -779,11 +791,7 @@ export function DataManagementPanel() {
         size="md"
         footer={
           <>
-            <Button
-              variant="ghost"
-              onClick={() => setLegacyOpen(false)}
-              disabled={legacyClearing}
-            >
+            <Button variant="ghost" onClick={() => setLegacyOpen(false)} disabled={legacyClearing}>
               取消
             </Button>
             <Button
@@ -824,8 +832,8 @@ export function DataManagementPanel() {
                   >
                     {Object.entries(legacyStatus.stores).map(([store, count]) => (
                       <li key={store}>
-                        <span className="text-ink-soft">{LEGACY_STORE_LABELS[store] ?? store}</span> ·{' '}
-                        {count} 条
+                        <span className="text-ink-soft">{LEGACY_STORE_LABELS[store] ?? store}</span>{' '}
+                        · {count} 条
                       </li>
                     ))}
                   </ul>

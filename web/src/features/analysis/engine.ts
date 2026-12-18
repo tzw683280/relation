@@ -24,10 +24,7 @@ import {
   type AnalysisLastError,
   type AnalysisSession,
 } from '@/features/analysis/sessions'
-import type {
-  CompletionDiagnostics,
-  ResolvedAnalysisProvider,
-} from '@/features/analysis/provider'
+import type { CompletionDiagnostics, ResolvedAnalysisProvider } from '@/features/analysis/provider'
 import type { ThinkingLevel } from '@/features/analysis/model-params'
 import type { CloudMessage } from '@/features/import/cloud'
 import { sha256Hex } from '@/lib/vault/crypto'
@@ -66,26 +63,49 @@ export interface EngineResult {
 const PAGE_SIZE = 500
 
 function sourceHash(messages: AnalysisSourceMessage[]): Promise<string> {
-  return sha256Hex(new TextEncoder().encode(JSON.stringify(messages.map((message) => [
-    message.id, message.externalId, message.timestamp, message.timeLabel, message.sender,
-    message.senderIsSelf, message.text, message.kind ?? null, message.typeName ?? null,
-  ]))))
+  return sha256Hex(
+    new TextEncoder().encode(
+      JSON.stringify(
+        messages.map((message) => [
+          message.id,
+          message.externalId,
+          message.timestamp,
+          message.timeLabel,
+          message.sender,
+          message.senderIsSelf,
+          message.text,
+          message.kind ?? null,
+          message.typeName ?? null,
+        ]),
+      ),
+    ),
+  )
 }
 
 function changedSource(stage: 'read' | 'report' | 'save'): AnalysisFailure {
   return new AnalysisFailure({
     stage,
     kind: 'source_changed',
-    detail: '原始记录已变化、缺失或与已保存的阅读进度不一致。请保留现有报告，重新选择当前记录创建分析任务。',
+    detail:
+      '原始记录已变化、缺失或与已保存的阅读进度不一致。请保留现有报告，重新选择当前记录创建分析任务。',
   })
 }
 
 async function readingProfile(input: RunSessionInput) {
   const { provider, session } = input
-  const hash = await analysisProfile([provider.config.providerId, provider.model, input.thinkingLevel,
-    session.focus, subjectOf(session), input.memoryContext, input.imageContext])
+  const hash = await analysisProfile([
+    provider.config.providerId,
+    provider.model,
+    input.thinkingLevel,
+    session.focus,
+    subjectOf(session),
+    input.memoryContext,
+    input.imageContext,
+  ])
   if (session.memory.some((part) => part.compatibilityHash && part.compatibilityHash !== hash)) {
-    throw new Error('任务的阅读背景、图片或设置已变化，请恢复原背景或另建任务，已保存进度仍然保留。')
+    throw new Error(
+      '任务的阅读背景、图片或设置已变化，请恢复原背景或另建任务，已保存进度仍然保留。',
+    )
   }
   return hash
 }
@@ -96,14 +116,25 @@ async function verifyMemorySource(
   stage: 'read' | 'report',
 ) {
   let previousEnd = 0
-  if (session.cursor > messages.length || new Set(messages.map((message) => message.id)).size !== messages.length) {
+  if (
+    session.cursor > messages.length ||
+    new Set(messages.map((message) => message.id)).size !== messages.length
+  ) {
     throw changedSource(stage)
   }
   for (const memory of session.memory ?? []) {
-    if (memory.from !== previousEnd || memory.to <= memory.from || memory.to > session.cursor ||
+    if (
+      memory.from !== previousEnd ||
+      memory.to <= memory.from ||
+      memory.to > session.cursor ||
       messages[memory.from]?.timestamp !== memory.fromAt ||
-      messages[memory.to - 1]?.timestamp !== memory.toAt) throw changedSource(stage)
-    if (memory.sourceHash && await sourceHash(messages.slice(memory.from, memory.to)) !== memory.sourceHash) {
+      messages[memory.to - 1]?.timestamp !== memory.toAt
+    )
+      throw changedSource(stage)
+    if (
+      memory.sourceHash &&
+      (await sourceHash(messages.slice(memory.from, memory.to))) !== memory.sourceHash
+    ) {
       throw changedSource(stage)
     }
     previousEnd = memory.to
@@ -152,8 +183,11 @@ export async function loadSessionMessages(
         : ((await getSession(token, session.id)).messages ?? [])
     return sortByTime(stored)
   }
-  const contactInput = session.contactInput ?? (session.fingerprint.startsWith('contact:v2:')
-    ? (await getSession(token, session.id)).contactInput : undefined)
+  const contactInput =
+    session.contactInput ??
+    (session.fingerprint.startsWith('contact:v2:')
+      ? (await getSession(token, session.id)).contactInput
+      : undefined)
   if (contactInput) {
     const items = new Map<string, CloudMessage>()
     for (let index = 0; index < contactInput.messageIds.length; index += 200) {
@@ -161,9 +195,15 @@ export async function loadSessionMessages(
       const query = new URLSearchParams({ ids: ids.join(',') })
       if (session.contactId) query.set('contactId', session.contactId)
       if (session.conversationId) query.set('conversationId', session.conversationId)
-      const data = await apiRequest<{ items: CloudMessage[] }>(`/api/v1/messages?${query}`, { token, signal })
+      const data = await apiRequest<{ items: CloudMessage[] }>(`/api/v1/messages?${query}`, {
+        token,
+        signal,
+      })
       for (const item of data.items) {
-        if (item.contactId !== session.contactId || (session.conversationId && item.conversationId !== session.conversationId)) {
+        if (
+          item.contactId !== session.contactId ||
+          (session.conversationId && item.conversationId !== session.conversationId)
+        ) {
           throw changedSource('read')
         }
         items.set(item.id, item)
@@ -186,15 +226,24 @@ export async function loadSessionMessages(
 
 function reuseScope(token: string, session: AnalysisSession): Scope {
   return {
-    token, contactId: session.contactId, sessionId: session.id,
-    context: [session.source, session.conversationId, session.fileChecksum, session.projectId, session.focus,
-      !session.contactId && !session.fileChecksum ? session.id : null],
+    token,
+    contactId: session.contactId,
+    sessionId: session.id,
+    context: [
+      session.source,
+      session.conversationId,
+      session.fileChecksum,
+      session.projectId,
+      session.focus,
+      !session.contactId && !session.fileChecksum ? session.id : null,
+    ],
   }
 }
 
 function minimumFor(session: AnalysisSession): number {
   return session.contactInput?.mode === 'incremental' && session.contactInput.historicalAnalyzed > 0
-    ? 1 : MIN_ANALYSIS_MESSAGES
+    ? 1
+    : MIN_ANALYSIS_MESSAGES
 }
 
 /**
@@ -403,8 +452,10 @@ export async function readSession(input: RunSessionInput): Promise<ReadSessionRe
       messageTotal: messages.length,
       // 记录本批真正发送给模型的消息，供关系档案精确判断覆盖范围。
       analyzedMessageIds: chunk.map((message) => message.id),
-      dependsOn: session.source === 'contact' && memory.at(-2)?.observations.length
-        ? messages[memory.at(-2)!.from]?.id : undefined,
+      dependsOn:
+        session.source === 'contact' && memory.at(-2)?.observations.length
+          ? messages[memory.at(-2)!.from]?.id
+          : undefined,
       lastError: null,
     })
     onSession?.(session)
@@ -478,7 +529,10 @@ export async function writeSessionReport(input: RunSessionInput): Promise<Engine
     }
     generated = await generateReport({
       history: await historyForReport(token, input.session),
-      reuseScope: { ...reuseScope(token, session), force: input.session.contactInput?.mode === 'full' },
+      reuseScope: {
+        ...reuseScope(token, session),
+        force: input.session.contactInput?.mode === 'full',
+      },
       provider,
       messages,
       memories: session.memory ?? [],
@@ -495,8 +549,10 @@ export async function writeSessionReport(input: RunSessionInput): Promise<Engine
         isGroup: session.isGroup,
         totalMessages: stats.total,
         analyzedMessages: messages.length,
-        historicalAnalyzedMessages: input.session.contactInput?.mode === 'incremental'
-          ? input.session.contactInput.historicalAnalyzed : undefined,
+        historicalAnalyzedMessages:
+          input.session.contactInput?.mode === 'incremental'
+            ? input.session.contactInput.historicalAnalyzed
+            : undefined,
         firstAt: stats.firstAt,
         lastAt: stats.lastAt,
       },
@@ -510,7 +566,12 @@ export async function writeSessionReport(input: RunSessionInput): Promise<Engine
     try {
       session = await updateSession(token, session.id, {
         status: cancelled ? 'paused' : 'failed',
-        ...(incomplete >= 0 ? { cursor: session.memory[incomplete]!.from, memory: session.memory.slice(0, incomplete) } : {}),
+        ...(incomplete >= 0
+          ? {
+              cursor: session.memory[incomplete]!.from,
+              memory: session.memory.slice(0, incomplete),
+            }
+          : {}),
         lastError: toLastError(error),
         requests,
       })
@@ -532,9 +593,14 @@ export async function writeSessionReport(input: RunSessionInput): Promise<Engine
   })
 }
 
-function coveredMessageIds(messages: AnalysisSourceMessage[], memory: AnalysisMemoryEntry[]): string[] {
+function coveredMessageIds(
+  messages: AnalysisSourceMessage[],
+  memory: AnalysisMemoryEntry[],
+): string[] {
   if (!memory.length) return messages.map((message) => message.id)
-  return memory.flatMap((entry) => entry.skipped ? [] : messages.slice(entry.from, entry.to).map((message) => message.id))
+  return memory.flatMap((entry) =>
+    entry.skipped ? [] : messages.slice(entry.from, entry.to).map((message) => message.id),
+  )
 }
 
 /**
@@ -555,15 +621,22 @@ async function persistGeneratedReport(args: {
   const { token, session, report, requests, analyzedMessageIds, onPhase, onSession } = args
   // Roll up the durable provider receipts, never the bounded diagnostics or token estimates.
   // Metering outages cannot block the report draft or its eventual save.
-  type Row = Record<'requests' | 'missing_usage' | 'input' | 'output' | 'reasoning' | 'cached', string | null>
-  const meter = await apiRequest<{items: Row[]}>(
-    '/api/v1/analysis/sessions/calls/usage?sessionId=' + session.id, { token },
+  type Row = Record<
+    'requests' | 'missing_usage' | 'input' | 'output' | 'reasoning' | 'cached',
+    string | null
+  >
+  const meter = await apiRequest<{ items: Row[] }>(
+    '/api/v1/analysis/sessions/calls/usage?sessionId=' + session.id,
+    { token },
   ).catch(() => null)
   if (meter?.items?.length) {
     const sum = (field: keyof Row) => meter.items.reduce((n, row) => n + Number(row[field]), 0)
     report.usage = {
-      sessionTotal: true, requests: sum('requests'), missingUsage: sum('missing_usage'),
-      promptTokens: sum('input'), completionTokens: sum('output'),
+      sessionTotal: true,
+      requests: sum('requests'),
+      missingUsage: sum('missing_usage'),
+      promptTokens: sum('input'),
+      completionTokens: sum('output'),
       reasoningTokens: meter.items.some((r) => r.reasoning != null) ? sum('reasoning') : undefined,
       cachedTokens: meter.items.some((r) => r.cached != null) ? sum('cached') : undefined,
     }
@@ -585,12 +658,13 @@ async function persistGeneratedReport(args: {
   }
 
   const batchLabel =
-    session.batchIndex !== null &&
-    session.batchIndex !== undefined &&
-    (session.batchTotal ?? 1) > 1
+    session.batchIndex !== null && session.batchIndex !== undefined && (session.batchTotal ?? 1) > 1
       ? `第 ${session.batchIndex + 1} 批 · `
       : ''
-  const title = `${batchLabel}${session.contactName ?? session.title} · ${report.headline}`.slice(0, 300)
+  const title = `${batchLabel}${session.contactName ?? session.title} · ${report.headline}`.slice(
+    0,
+    300,
+  )
   try {
     const saved = await apiRequest<{ item: { id: string } }>('/api/v1/reports', {
       method: 'POST',
@@ -670,7 +744,7 @@ export async function saveSessionReport(input: {
   let analyzedMessageIds: string[] | undefined
   if (draft.sourceHash) {
     const messages = await loadSessionMessages(input.token, session, input.signal)
-    if (await sourceHash(messages) !== draft.sourceHash) throw changedSource('save')
+    if ((await sourceHash(messages)) !== draft.sourceHash) throw changedSource('save')
     analyzedMessageIds = coveredMessageIds(messages, session.memory ?? [])
   }
   return persistGeneratedReport({
@@ -707,10 +781,9 @@ export async function loadSavedReport(
   reportId: string,
 ): Promise<{ id: string; title: string; content: unknown; contactId?: string | null } | null> {
   try {
-    const data = await apiRequest<{ item: { id: string; title: string; content: unknown; contactId?: string | null } }>(
-      `/api/v1/reports/${encodeURIComponent(reportId)}`,
-      { token },
-    )
+    const data = await apiRequest<{
+      item: { id: string; title: string; content: unknown; contactId?: string | null }
+    }>(`/api/v1/reports/${encodeURIComponent(reportId)}`, { token })
     return data.item
   } catch {
     return null

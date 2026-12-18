@@ -82,12 +82,18 @@ describe('当前账号的模型可用性检测', () => {
   })
 
   it('401 鉴权失败标记为当前账号无权限', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => response({}, 401)))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => response({}, 401)),
+    )
     expect((await checkModelAccess(config, 'deepseek-flash')).status).toBe('no_permission')
   })
 
   it('429 标记为额度不足或受限', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => response({}, 429)))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => response({}, 429)),
+    )
     expect((await checkModelAccess(config, 'deepseek-flash')).status).toBe('quota')
   })
 

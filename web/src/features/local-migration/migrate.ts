@@ -3,15 +3,8 @@ import { requireToken } from '@/features/auth/store'
 import { openDatabase } from '@/lib/db'
 import { recordLegacyMigrationCompletion } from '@/lib/db/legacy-cleanup'
 import { listContacts } from '@/lib/db/repositories/contacts'
-import {
-  conversationAad,
-  decryptWithSchema,
-  messageAad,
-} from '@/lib/db/repositories/encryption'
-import {
-  conversationPayloadSchema,
-  messagePayloadSchema,
-} from '@/lib/db/repositories/payloads'
+import { conversationAad, decryptWithSchema, messageAad } from '@/lib/db/repositories/encryption'
+import { conversationPayloadSchema, messagePayloadSchema } from '@/lib/db/repositories/payloads'
 import { loadContactKey } from '@/lib/vault/keys'
 import { decryptJson, recordAad } from '@/lib/vault/crypto'
 import { ensureVault } from '@/lib/vault/vault'
@@ -178,7 +171,10 @@ export async function runLocalMigration(
 
   // 2) 会话（按联系人读取，确保解密密钥正确）
   const localToCloudConversation = new Map<string, string>()
-  const localConversationMeta = new Map<string, { isGroup: boolean; contactId: string; title: string }>()
+  const localConversationMeta = new Map<
+    string,
+    { isGroup: boolean; contactId: string; title: string }
+  >()
   const pendingConversations: Array<{
     localId: string
     contactId: string

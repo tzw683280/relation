@@ -1,0 +1,29 @@
+name: installer-validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: installer-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  inno-setup-compile:
+    name: Windows installer script validation
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Relation product versions
+        shell: pwsh
+        run: ./installer/Test-ReleaseVersion.ps1
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Parse PowerShell and compile installer fixture
+        shell: pwsh
+        run: ./installer/Test-InstallerScripts.ps1

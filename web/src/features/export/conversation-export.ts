@@ -3,8 +3,12 @@ import { fetchMediaBlob, listMedia } from '@/features/media/api'
 import { buildZip } from './zip'
 
 const formats = {
-  txt: ['txt', 'text/plain'], markdown: ['md', 'text/markdown'], html: ['html', 'text/html'],
-  json: ['json', 'application/json'], jsonl: ['jsonl', 'application/x-ndjson'], csv: ['csv', 'text/csv'],
+  txt: ['txt', 'text/plain'],
+  markdown: ['md', 'text/markdown'],
+  html: ['html', 'text/html'],
+  json: ['json', 'application/json'],
+  jsonl: ['jsonl', 'application/x-ndjson'],
+  csv: ['csv', 'text/csv'],
   zip: ['zip', 'application/zip'],
 } as const
 export type ExportFormat = keyof typeof formats
@@ -35,12 +39,23 @@ interface ExportPage {
 }
 
 const kindLabels: Record<string, string> = {
-  text: '文本', image: '图片', voice: '语音', video: '视频', file: '文件', sticker: '表情',
-  system: '系统消息', app: '应用消息', other: '其他消息',
+  text: '文本',
+  image: '图片',
+  voice: '语音',
+  video: '视频',
+  file: '文件',
+  sticker: '表情',
+  system: '系统消息',
+  app: '应用消息',
+  other: '其他消息',
 }
 
 function escapeHtml(value: string): string {
-  return value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char)
+  return value.replace(
+    /[&<>"']/g,
+    (char) =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char] ?? char,
+  )
 }
 
 function markdown(value: string): string {
@@ -58,35 +73,60 @@ function boundedString(value: unknown): string | null {
 }
 
 function object(value: unknown): Record<string, unknown> | null {
-  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
 }
 
 function exportRow(message: ExportMessage, contact: ExportPage['contact']) {
   const metadata = object(message.metadata) ?? {}
   const kind = message.kind
-  const media = Array.isArray(metadata.media) ? metadata.media.slice(0, 100).flatMap((value: unknown) => {
-    const entry = object(value)
-    if (!entry || typeof entry.kind !== 'string' || !['image', 'voice', 'video', 'file', 'sticker'].includes(entry.kind)) return []
-    const name = boundedString(entry.name)
-    const id = boundedString(entry.sourceId)
-    const sha256 = id && /^[a-f0-9]{64}$/.test(id) ? id : null
-    return [{ kind: entry.kind, name: name && !/[\\/:]/.test(name) && [...name].every((char) => char.charCodeAt(0) >= 32) ? name : null,
-      sourceId: id && /^[A-Za-z0-9_-]+$/.test(id) ? id : null,
-      sha256,
-      mime: boundedString(entry.mime),
-      status: boundedString(entry.status) }]
-  }) : []
-  const account = contact.source === 'qq' ? /^qq:([1-9]\d{4,19}):/.exec(contact.externalId ?? '')?.[1] : null
+  const media = Array.isArray(metadata.media)
+    ? metadata.media.slice(0, 100).flatMap((value: unknown) => {
+        const entry = object(value)
+        if (
+          !entry ||
+          typeof entry.kind !== 'string' ||
+          !['image', 'voice', 'video', 'file', 'sticker'].includes(entry.kind)
+        )
+          return []
+        const name = boundedString(entry.name)
+        const id = boundedString(entry.sourceId)
+        const sha256 = id && /^[a-f0-9]{64}$/.test(id) ? id : null
+        return [
+          {
+            kind: entry.kind,
+            name:
+              name && !/[\\/:]/.test(name) && [...name].every((char) => char.charCodeAt(0) >= 32)
+                ? name
+                : null,
+            sourceId: id && /^[A-Za-z0-9_-]+$/.test(id) ? id : null,
+            sha256,
+            mime: boundedString(entry.mime),
+            status: boundedString(entry.status),
+          },
+        ]
+      })
+    : []
+  const account =
+    contact.source === 'qq' ? /^qq:([1-9]\d{4,19}):/.exec(contact.externalId ?? '')?.[1] : null
   return {
-    platform: contact.source, accountId: account ?? null,
-    conversationId: message.conversationExternalId, conversation: message.conversationTitle,
+    platform: contact.source,
+    accountId: account ?? null,
+    conversationId: message.conversationExternalId,
+    conversation: message.conversationTitle,
     messageId: boundedString(metadata.sourceMessageId) ?? message.externalId,
-    senderId: message.senderId, sender: message.senderIsSelf ? '我' : message.senderName ?? '未知发送者',
-    senderIsSelf: message.senderIsSelf, time: message.sentAt, type: kind,
+    senderId: message.senderId,
+    sender: message.senderIsSelf ? '我' : (message.senderName ?? '未知发送者'),
+    senderIsSelf: message.senderIsSelf,
+    time: message.sentAt,
+    type: kind,
     content: message.content,
     media,
     replyTo: boundedString(metadata.sourceReplyId),
-    originalType: boundedString(metadata.originalType) ?? (Number.isSafeInteger(metadata.localType) ? metadata.localType as number : null),
+    originalType:
+      boundedString(metadata.originalType) ??
+      (Number.isSafeInteger(metadata.localType) ? (metadata.localType as number) : null),
   }
 }
 
@@ -98,18 +138,29 @@ function presentation(row: Row) {
   const references = [
     ...(row.messageId ? [`消息 ID ${row.messageId}`] : []),
     ...(row.replyTo ? [`引用 ${row.replyTo}`] : []),
-    ...row.media.map((media) => `${kindLabels[media.kind] ?? media.kind} ${media.name ?? media.sourceId ?? '（无文件引用）'}`),
+    ...row.media.map(
+      (media) =>
+        `${kindLabels[media.kind] ?? media.kind} ${media.name ?? media.sourceId ?? '（无文件引用）'}`,
+    ),
   ].join(' · ')
   return { type, content, references }
 }
 
-function renderRow(format: ExportFormat, row: Row, first: boolean, images?: Map<string, string>): string {
+function renderRow(
+  format: ExportFormat,
+  row: Row,
+  first: boolean,
+  images?: Map<string, string>,
+): string {
   if (format === 'json') return `${first ? '' : ','}\n${JSON.stringify(row)}`
   if (format === 'jsonl') return `${JSON.stringify(row)}\n`
   const { type, content, references } = presentation(row)
   if (format === 'html') {
     const figures = row.media
-      .filter((media) => media.sha256 && images?.has(media.sha256) && ['image', 'sticker'].includes(media.kind))
+      .filter(
+        (media) =>
+          media.sha256 && images?.has(media.sha256) && ['image', 'sticker'].includes(media.kind),
+      )
       .map((media) => {
         const label = kindLabels[media.kind] ?? media.kind
         return `<figure><img src="${images?.get(media.sha256 as string)}" alt="${escapeHtml(label)}" loading="lazy"><figcaption>${escapeHtml(label)}${media.name ? ` · ${escapeHtml(media.name)}` : ''}</figcaption></figure>`
@@ -119,17 +170,29 @@ function renderRow(format: ExportFormat, row: Row, first: boolean, images?: Map<
   }
   if (format === 'markdown') {
     const context = [row.sender, row.time, type, row.conversation].map(markdown).join(' · ')
-    const quoted = content.split(/\r?\n/).map((line) => `> ${markdown(line)}`).join('\n')
+    const quoted = content
+      .split(/\r?\n/)
+      .map((line) => `> ${markdown(line)}`)
+      .join('\n')
     return `**${context}**\n\n${quoted}\n\n${references ? `${markdown(references)}\n\n` : ''}`
   }
-  if (format === 'csv') return [row.time, row.sender, type, content, row.conversation, references].map(csvCell).join(',') + '\r\n'
+  if (format === 'csv')
+    return (
+      [row.time, row.sender, type, content, row.conversation, references].map(csvCell).join(',') +
+      '\r\n'
+    )
   return `${row.time} ${row.sender} · ${type} · ${row.conversation}\n${content}${references ? `\n${references}` : ''}\n\n`
 }
 
-function renderHeader(format: ExportFormat, contact: ExportPage['contact'], options: ExportOptions): string {
+function renderHeader(
+  format: ExportFormat,
+  contact: ExportPage['contact'],
+  options: ExportOptions,
+): string {
   const range = { start: options.start ?? null, end: options.end ?? null }
   const title = `${contact.name}（${options.contact.kind === 'group' ? '群聊' : '单聊'}）`
-  if (format === 'json') return `{"contact":${JSON.stringify({ name: contact.name, kind: options.contact.kind, platform: contact.source })},"range":${JSON.stringify(range)},"messages":[`
+  if (format === 'json')
+    return `{"contact":${JSON.stringify({ name: contact.name, kind: options.contact.kind, platform: contact.source })},"range":${JSON.stringify(range)},"messages":[`
   if (format === 'jsonl') return ''
   if (format === 'csv') return '\uFEFF时间,发送者,类型,内容,会话,来源标识\r\n'
   if (format === 'markdown') return `# ${markdown(title)}\n\n`
@@ -174,7 +237,10 @@ interface InlineBudget {
 function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
+    reader.onload = () => {
+      if (typeof reader.result === 'string') resolve(reader.result)
+      else reject(new Error('无法读取图片数据'))
+    }
     reader.onerror = () => reject(reader.error ?? new Error('读取媒体失败'))
     reader.readAsDataURL(blob)
   })
@@ -216,27 +282,37 @@ function downloadBlob(blob: Blob, fileName: string): void {
 }
 
 const MEDIA_EXT: Record<string, string> = {
-  'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif',
-  'image/webp': 'webp', 'image/bmp': 'bmp',
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'image/bmp': 'bmp',
 }
 
-export async function exportConversation(options: ExportOptions): Promise<{ count: number; fileName: string; method: 'picker' | 'download' }> {
+export async function exportConversation(
+  options: ExportOptions,
+): Promise<{ count: number; fileName: string; method: 'picker' | 'download' }> {
   const { format, contact, token } = options
   if (format === 'zip') return exportConversationZip(options)
   const [extension, mime] = formats[format]
   const safeName = [...contact.displayName]
-    .map((char) => char.charCodeAt(0) < 32 || /[\\/:*?"<>|]/.test(char) ? '_' : char)
-    .slice(0, 60).join('')
+    .map((char) => (char.charCodeAt(0) < 32 || /[\\/:*?"<>|]/.test(char) ? '_' : char))
+    .slice(0, 60)
+    .join('')
   const fileName = `${safeName || 'chat'}-${new Date().toISOString().slice(0, 10)}.${extension}`
   const pickerWindow = window as SaveFilePickerWindow
   // Invoke the picker inside the click's user activation, before any API request.
   let handle
   try {
     handle = await pickerWindow.showSaveFilePicker?.({
-      suggestedName: fileName, types: [{ description: '聊天记录文件', accept: { [mime]: [`.${extension}`] } }],
+      suggestedName: fileName,
+      types: [{ description: '聊天记录文件', accept: { [mime]: [`.${extension}`] } }],
     })
   } catch (error) {
-    if (!(error instanceof DOMException && ['SecurityError', 'NotSupportedError'].includes(error.name))) throw error
+    if (!(
+      error instanceof DOMException && ['SecurityError', 'NotSupportedError'].includes(error.name)
+    ))
+      throw error
   }
   const writable = await handle?.createWritable()
   const fallback: string[] = []
@@ -248,7 +324,8 @@ export async function exportConversation(options: ExportOptions): Promise<{ coun
       return
     }
     bytes += encoder.encode(chunk).byteLength
-    if (bytes > 16 * 1024 * 1024) throw new Error('当前浏览器不支持流式保存，下载上限为 16 MiB。请缩小时间范围。')
+    if (bytes > 16 * 1024 * 1024)
+      throw new Error('当前浏览器不支持流式保存，下载上限为 16 MiB。请缩小时间范围。')
     fallback.push(chunk)
   }
 
@@ -273,7 +350,8 @@ export async function exportConversation(options: ExportOptions): Promise<{ coun
       const chunk = rows.map((row) => renderRow(format, row, count++ === 0, images)).join('')
       await write(chunk)
       if (!page.next) break
-      if (search.get('afterId') === page.next.afterId) throw new Error('导出分页没有前进，已停止保存')
+      if (search.get('afterId') === page.next.afterId)
+        throw new Error('导出分页没有前进，已停止保存')
       for (const [key, value] of Object.entries(page.next)) search.set(key, value)
     }
     if (format === 'json') await write(`\n],"count":${count}}\n`)
@@ -343,7 +421,10 @@ export async function exportConversationZip(
     `\n],"count":${rows.length}}\n`
 
   const entries = [
-    { name: 'chat.txt', data: encoder.encode(renderHeader('txt', pageContact, options) + textBody) },
+    {
+      name: 'chat.txt',
+      data: encoder.encode(renderHeader('txt', pageContact, options) + textBody),
+    },
     { name: 'chat.json', data: encoder.encode(jsonBody) },
   ]
   const shas = [

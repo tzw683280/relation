@@ -7,7 +7,15 @@ import { usePlatformStore } from '@/store/usePlatformStore'
 import { AppError } from '@/lib/errors'
 import { requireToken, useAuthStore } from '@/features/auth/store'
 import { AssistantPairingCard } from '@/features/local-assistant/PairingCard'
-import { importJobId, isJobActive, requestImportPause, requestImportStop, useImportJobStore, type ImportJob, type ImportJobStatus } from '@/features/import/import-jobs'
+import {
+  importJobId,
+  isJobActive,
+  requestImportPause,
+  requestImportStop,
+  useImportJobStore,
+  type ImportJob,
+  type ImportJobStatus,
+} from '@/features/import/import-jobs'
 import { runImportJob } from '@/features/import/import-runner'
 import { TaskControlBar } from '@/features/tasks/TaskControlBar'
 import type { NormalizedMessage } from '@/features/import/types'
@@ -98,11 +106,13 @@ function errorText(error: unknown): string {
 
 export function ImportPage() {
   const platform = usePlatformStore((state) => state.platform)
-  const token = useAuthStore((state) => state.status === 'authenticated' ? state.token : null)
+  const token = useAuthStore((state) => (state.status === 'authenticated' ? state.token : null))
   return (
     <>
       <PlatformSwitcher />
-      <div hidden={platform !== 'wechat'}><WechatImportPage /></div>
+      <div hidden={platform !== 'wechat'}>
+        <WechatImportPage />
+      </div>
       {platform === 'qq' ? (
         <div className="flex flex-col gap-5">
           <QqImportPanel token={token} />
@@ -153,8 +163,7 @@ function WechatImportPage() {
 
   const runningJob =
     jobs.find(
-      (job) =>
-        job.status === 'running' || job.status === 'pausing' || job.status === 'stopping',
+      (job) => job.status === 'running' || job.status === 'pausing' || job.status === 'stopping',
     ) ?? null
 
   const [sessionQuery, setSessionQuery] = useState('')
@@ -239,7 +248,9 @@ function WechatImportPage() {
         displayName: data.displayName || session.displayName,
         avatarUrl: session.avatarUrl ?? null,
         isGroup: session.isGroup,
-        items: data.items.map((item) => toNormalizedMessage(item, data.displayName || session.displayName)),
+        items: data.items.map((item) =>
+          toNormalizedMessage(item, data.displayName || session.displayName),
+        ),
         total: data.total,
       })
     } catch (error) {
@@ -309,9 +320,8 @@ function WechatImportPage() {
       const accessToken = requireToken()
       const targets = selected
         .map((id) => sessions.find((item) => item.username === id))
-        .filter(
-          (item): item is WechatSession =>
-            Boolean(item && (item.kind === 'friend' || item.kind === 'group')),
+        .filter((item): item is WechatSession =>
+          Boolean(item && (item.kind === 'friend' || item.kind === 'group')),
         )
       const skipped = selected.length - targets.length
       if (targets.length === 0) {
@@ -335,7 +345,8 @@ function WechatImportPage() {
       }
       const summary = `${jobSummary(jobIds)}${skipped > 0 ? `；${skipped} 个非好友/非群聊会话已排除` : ''}`
       const allCompleted = jobIds.every(
-        (id) => useImportJobStore.getState().jobs.find((item) => item.id === id)?.status === 'completed',
+        (id) =>
+          useImportJobStore.getState().jobs.find((item) => item.id === id)?.status === 'completed',
       )
       // 只有全部会话数量核对通过才显示成功，否则如实报告差异。
       if (allCompleted) setImportMessage(summary)
@@ -388,11 +399,15 @@ function WechatImportPage() {
       }
       if (analyze && allCompleted && jobIds.length === 1) {
         const done = useImportJobStore.getState().jobs.find((job) => job.id === jobIds[0])
-        if (done?.contactId) void navigate(contactAnalysisLink(done.contactId, {
-          conversationId: done.conversationId,
-          start: range.start !== undefined ? new Date(range.start * 1000).toISOString() : undefined,
-          end: range.end !== undefined ? new Date(range.end * 1000).toISOString() : undefined,
-        }))
+        if (done?.contactId)
+          void navigate(
+            contactAnalysisLink(done.contactId, {
+              conversationId: done.conversationId,
+              start:
+                range.start !== undefined ? new Date(range.start * 1000).toISOString() : undefined,
+              end: range.end !== undefined ? new Date(range.end * 1000).toISOString() : undefined,
+            }),
+          )
       }
     } catch (error) {
       setImportError(errorText(error))
@@ -453,14 +468,21 @@ function WechatImportPage() {
         description="连接本机微信，勾选好友或群聊，预览后导入。"
         accent="sage"
         actions={
-          <><Link to={`${routes.analysis}?mode=manage`} className={linkButtonClass('secondary', 'md')}>文件分析</Link>
-          <button
-            type="button"
-            onClick={() => openHelp('usage')}
-            className={linkButtonClass('secondary', 'md')}
-          >
-            导入说明
-          </button></>
+          <>
+            <Link
+              to={`${routes.analysis}?mode=manage`}
+              className={linkButtonClass('secondary', 'md')}
+            >
+              文件分析
+            </Link>
+            <button
+              type="button"
+              onClick={() => openHelp('usage')}
+              className={linkButtonClass('secondary', 'md')}
+            >
+              导入说明
+            </button>
+          </>
         }
       />
 
@@ -498,7 +520,9 @@ function WechatImportPage() {
                 <dt className="text-ink-muted">微信</dt>
                 <dd>
                   {installed ? (
-                    <Badge tone="success" dot>已安装</Badge>
+                    <Badge tone="success" dot>
+                      已安装
+                    </Badge>
                   ) : installed === false ? (
                     <Badge tone="danger">未安装</Badge>
                   ) : (
@@ -510,7 +534,9 @@ function WechatImportPage() {
                 <dt className="text-ink-muted">连接状态</dt>
                 <dd>
                   {wechatStatus === 'connected' ? (
-                    <Badge tone="success" dot>已连接</Badge>
+                    <Badge tone="success" dot>
+                      已连接
+                    </Badge>
                   ) : wechatStatus === 'checking' ? (
                     <span className="text-ink-muted">连接中…</span>
                   ) : running === false ? (
@@ -638,13 +664,18 @@ function WechatImportPage() {
                         size="md"
                         isGroup={session.isGroup}
                       />
-                      <label htmlFor={`session-${session.username}`} className="flex min-w-0 flex-1 flex-col">
+                      <label
+                        htmlFor={`session-${session.username}`}
+                        className="flex min-w-0 flex-1 flex-col"
+                      >
                         <span className="flex items-center gap-2 text-[13px] font-medium text-ink">
                           <span className="truncate">{session.displayName}</span>
                           {session.isGroup ? <Badge tone="outline">群聊</Badge> : null}
                           {!session.hasMessages ? <Badge tone="neutral">无消息</Badge> : null}
                         </span>
-                        <span className="truncate text-[11px] text-ink-muted">{session.summary}</span>
+                        <span className="truncate text-[11px] text-ink-muted">
+                          {session.summary}
+                        </span>
                       </label>
                       <Button
                         variant="ghost"
@@ -711,10 +742,18 @@ function WechatImportPage() {
               <caption className="sr-only">聊天记录预览</caption>
               <thead>
                 <tr className="border-b border-line text-[11px] tracking-wide text-ink-muted uppercase">
-                  <th scope="col" className="px-4 py-2.5 font-medium">时间</th>
-                  <th scope="col" className="px-4 py-2.5 font-medium">发送者</th>
-                  <th scope="col" className="px-4 py-2.5 font-medium">类型</th>
-                  <th scope="col" className="px-4 py-2.5 font-medium">内容</th>
+                  <th scope="col" className="px-4 py-2.5 font-medium">
+                    时间
+                  </th>
+                  <th scope="col" className="px-4 py-2.5 font-medium">
+                    发送者
+                  </th>
+                  <th scope="col" className="px-4 py-2.5 font-medium">
+                    类型
+                  </th>
+                  <th scope="col" className="px-4 py-2.5 font-medium">
+                    内容
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line/70">
@@ -736,7 +775,8 @@ function WechatImportPage() {
                         <span className="line-clamp-3 whitespace-pre-wrap">{message.content}</span>
                       ) : (
                         <span className="text-ink-muted">
-                          [{kindLabels[message.kind]}] {mediaMode === 'media' ? '媒体将在导入后提取' : '仅文本模式，不提取媒体'}
+                          [{kindLabels[message.kind]}]{' '}
+                          {mediaMode === 'media' ? '媒体将在导入后提取' : '仅文本模式，不提取媒体'}
                         </span>
                       )}
                     </td>
@@ -758,11 +798,22 @@ function WechatImportPage() {
             disabled={Boolean(runningJob)}
           />
           <div className="flex flex-wrap items-center gap-2">
-            <Button onClick={() => void handleImport()} disabled={!authenticated || selected.length === 0 || Boolean(runningJob)} leadingIcon="upload">
+            <Button
+              onClick={() => void handleImport()}
+              disabled={!authenticated || selected.length === 0 || Boolean(runningJob)}
+              leadingIcon="upload"
+            >
               导入选中的 {selected.length} 个会话
             </Button>
-            {selected.length === 1 ? <Button variant="secondary" onClick={() => void handleImport(true)}
-              disabled={!authenticated || Boolean(runningJob)}>全部导入并分析</Button> : null}
+            {selected.length === 1 ? (
+              <Button
+                variant="secondary"
+                onClick={() => void handleImport(true)}
+                disabled={!authenticated || Boolean(runningJob)}
+              >
+                全部导入并分析
+              </Button>
+            ) : null}
           </div>
           {mediaProgress ? (
             <p role="status" className="flex items-center gap-1.5 text-[12px] text-ink-soft">
@@ -797,7 +848,8 @@ function WechatImportPage() {
             </p>
           ) : null}
           <p className="text-[11px] leading-relaxed text-ink-muted">
-            聊天记录保存到当前 Relation 数据空间；只有你主动发起 AI 分析时，内容才会发送给你选择的模型供应商。
+            聊天记录保存到当前 Relation 数据空间；只有你主动发起 AI
+            分析时，内容才会发送给你选择的模型供应商。
           </p>
         </div>
       </section>
@@ -834,14 +886,8 @@ function WechatImportPage() {
                       <Badge tone={jobStatusTones[job.status]} dot>
                         {jobStatusLabels[job.status]}
                       </Badge>
-                      <Badge
-                        tone={job.syncedAt ? 'success' : job.syncError ? 'warn' : 'outline'}
-                      >
-                        {job.syncedAt
-                          ? '已保存'
-                          : job.syncError
-                            ? '仅本机 · 待重试'
-                            : '待同步'}
+                      <Badge tone={job.syncedAt ? 'success' : job.syncError ? 'warn' : 'outline'}>
+                        {job.syncedAt ? '已保存' : job.syncError ? '仅本机 · 待重试' : '待同步'}
                       </Badge>
                     </div>
                     <div className="h-1.5 overflow-hidden rounded-full bg-line">
@@ -851,12 +897,25 @@ function WechatImportPage() {
                       />
                     </div>
                     <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[12px] text-ink-soft sm:grid-cols-3">
-                      <span>总数 <span className="tabular-nums text-ink">{job.total}</span></span>
-                      <span>已读取 <span className="tabular-nums text-ink">{job.read}</span></span>
-                      <span>已保存 <span className="tabular-nums text-ink">{job.saved}</span></span>
-                      <span>重复跳过 <span className="tabular-nums text-ink">{job.duplicates}</span></span>
-                      <span>失败 <span className="tabular-nums text-ink">{job.failed}</span></span>
-                      <span>云端已保存 <span className="tabular-nums text-ink">{job.cloudTotal ?? '—'}</span></span>
+                      <span>
+                        总数 <span className="tabular-nums text-ink">{job.total}</span>
+                      </span>
+                      <span>
+                        已读取 <span className="tabular-nums text-ink">{job.read}</span>
+                      </span>
+                      <span>
+                        已保存 <span className="tabular-nums text-ink">{job.saved}</span>
+                      </span>
+                      <span>
+                        重复跳过 <span className="tabular-nums text-ink">{job.duplicates}</span>
+                      </span>
+                      <span>
+                        失败 <span className="tabular-nums text-ink">{job.failed}</span>
+                      </span>
+                      <span>
+                        云端已保存{' '}
+                        <span className="tabular-nums text-ink">{job.cloudTotal ?? '—'}</span>
+                      </span>
                     </div>
                     {job.lastError ? (
                       <p className="text-[12px] text-danger">{job.lastError}</p>
@@ -866,13 +925,8 @@ function WechatImportPage() {
                       onPause={() => handlePause(job)}
                       onStop={() => handleStop(job)}
                       onResume={() => void handleResume(job)}
-                      resumeLabel={
-                        job.status === 'failed' ? '重试失败的批次' : '继续导入'
-                      }
-                      disabled={
-                        !authenticated ||
-                        (runningJob !== null && runningJob.id !== job.id)
-                      }
+                      resumeLabel={job.status === 'failed' ? '重试失败的批次' : '继续导入'}
+                      disabled={!authenticated || (runningJob !== null && runningJob.id !== job.id)}
                     />
                   </li>
                 )

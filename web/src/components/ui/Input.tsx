@@ -164,7 +164,11 @@ export function Select({
   const autoId = useId()
   const selectId = id ?? autoId
   const popup = useRef<HTMLDivElement>(null)
-  const [menu, setMenu] = useState<{ field: HTMLSelectElement; rect: DOMRect; active: number } | null>(null)
+  const [menu, setMenu] = useState<{
+    field: HTMLSelectElement
+    rect: DOMRect
+    active: number
+  } | null>(null)
   const field = menu?.field
   const options = field ? Array.from(field.options) : []
   const open = (target: HTMLSelectElement) => {
@@ -173,7 +177,14 @@ export function Select({
     setMenu({ field: target, rect: target.getBoundingClientRect(), active: target.selectedIndex })
   }
   const choose = (index: number) => {
-    if (!field || field.disabled || !options[index] || options[index].matches(':disabled')) return
+    const field = document.getElementById(selectId)
+    if (
+      !(field instanceof HTMLSelectElement) ||
+      field.disabled ||
+      !options[index] ||
+      options[index].matches(':disabled')
+    )
+      return
     setMenu(null)
     field.focus()
     if (index === field.selectedIndex) return
@@ -195,10 +206,11 @@ export function Select({
     }
   }, [field])
   useEffect(() => {
-    popup.current?.querySelector('[data-active="true"]')?.scrollIntoView?.({block:'nearest'})
+    popup.current?.querySelector('[data-active="true"]')?.scrollIntoView?.({ block: 'nearest' })
   }, [menu])
   const rect = menu?.rect
-  const above = rect && window.innerHeight - rect.bottom < 260 && rect.top > window.innerHeight - rect.bottom
+  const above =
+    rect && window.innerHeight - rect.bottom < 260 && rect.top > window.innerHeight - rect.bottom
   const width = rect && Math.min(window.innerWidth - 20, Math.max(216, rect.width))
   const describedBy = hint || error ? `${selectId}-desc` : undefined
 
@@ -226,56 +238,115 @@ export function Select({
           aria-expanded={!!menu}
           aria-controls={menu ? autoId + '-menu' : undefined}
           aria-activedescendant={menu ? autoId + '-option-' + menu.active : undefined}
-          onMouseDown={event => {
+          onMouseDown={(event) => {
             if (event.button !== 0) return
             event.preventDefault()
             if (menu) setMenu(null)
             else open(event.currentTarget)
           }}
           onBlur={() => setMenu(null)}
-          onKeyDown={event => {
+          onKeyDown={(event) => {
             const key = event.key
-            if (key === 'Tab') { setMenu(null); return }
-            if (!['ArrowDown','ArrowUp','Enter',' ','Escape','Home','End','F4'].includes(key)) {
+            if (key === 'Tab') {
+              setMenu(null)
+              return
+            }
+            if (
+              !['ArrowDown', 'ArrowUp', 'Enter', ' ', 'Escape', 'Home', 'End', 'F4'].includes(key)
+            ) {
               if (menu) setMenu(null)
               return
             }
             if (key === 'Escape' && !menu) return
             event.preventDefault()
             event.stopPropagation()
-            if (key === 'Escape') { setMenu(null); return }
-            if (!menu) { open(event.currentTarget); return }
-            if (key === 'Enter' || key === ' ' || key === 'F4') { choose(menu.active); return }
+            if (key === 'Escape') {
+              setMenu(null)
+              return
+            }
+            if (!menu) {
+              open(event.currentTarget)
+              return
+            }
+            if (key === 'Enter' || key === ' ' || key === 'F4') {
+              choose(menu.active)
+              return
+            }
             const step = key === 'ArrowDown' || key === 'Home' ? 1 : -1
             let index = key === 'Home' ? -1 : key === 'End' ? options.length : menu.active
-            do { index += step } while (options[index]?.matches(':disabled'))
+            do {
+              index += step
+            } while (options[index]?.matches(':disabled'))
             if (options[index]) setMenu({ ...menu, active: index })
           }}
         >
           {children}
         </select>
-        {menu && rect && width && !rest.disabled ? createPortal(
-          <div ref={popup} role="listbox" id={autoId + '-menu'} aria-label={label ?? rest['aria-label'] ?? '选择选项'}
-            onMouseDown={e => e.preventDefault()}
-            style={{width, left: Math.max(10, Math.min(rect.left, window.innerWidth - width - 10)),
-              top: above ? undefined : rect.bottom + 5, bottom: above ? window.innerHeight - rect.top + 5 : undefined,
-              maxHeight: Math.min(320, (above ? rect.top : window.innerHeight - rect.bottom) - 12)}}
-            className="fixed z-[120] overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface p-1.5 text-sm text-ink shadow-[0_10px_36px_rgba(60,46,24,0.12)]">
-            {options.map((opt,i) => {
-              const disabled = opt.matches(':disabled')
-              const group = opt.closest('optgroup')
-              return <div key={i}>
-                {group && group.firstElementChild === opt && <div className="px-3 pt-3 pb-1 text-xs text-ink-muted">{group.label}</div>}
-                <div id={autoId + '-option-' + i} role="option" aria-selected={opt.selected} aria-disabled={disabled}
-                  data-active={menu.active === i} onClick={event => {event.stopPropagation(); choose(i)}}
-                  className={cn('flex items-center justify-between gap-2 rounded-md px-3 py-2.5 break-words transition-colors',
-                    disabled ? 'cursor-not-allowed text-ink-muted opacity-60' : 'cursor-pointer hover:bg-surface-muted',
-                    opt.selected && 'bg-accent-soft font-medium text-accent', menu.active === i && 'ring-1 ring-accent-line ring-inset')}>
-                  <span className="min-w-0 break-all">{opt.label}</span>{opt.selected && <span aria-hidden>✓</span>}
-                </div>
-              </div>
-            })}
-          </div>, document.body) : null}
+        {menu && rect && width && !rest.disabled
+          ? createPortal(
+              <div
+                ref={popup}
+                role="listbox"
+                tabIndex={-1}
+                id={autoId + '-menu'}
+                aria-label={label ?? rest['aria-label'] ?? '选择选项'}
+                onMouseDown={(e) => e.preventDefault()}
+                style={{
+                  width,
+                  left: Math.max(10, Math.min(rect.left, window.innerWidth - width - 10)),
+                  top: above ? undefined : rect.bottom + 5,
+                  bottom: above ? window.innerHeight - rect.top + 5 : undefined,
+                  maxHeight: Math.min(
+                    320,
+                    (above ? rect.top : window.innerHeight - rect.bottom) - 12,
+                  ),
+                }}
+                className="fixed z-[120] overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface p-1.5 text-sm text-ink shadow-[0_10px_36px_rgba(60,46,24,0.12)]"
+              >
+                {options.map((opt, i) => {
+                  const disabled = opt.matches(':disabled')
+                  const group = opt.closest('optgroup')
+                  return (
+                    <div key={i}>
+                      {group && group.firstElementChild === opt && (
+                        <div className="px-3 pt-3 pb-1 text-xs text-ink-muted">{group.label}</div>
+                      )}
+                      <div
+                        id={autoId + '-option-' + i}
+                        role="option"
+                        tabIndex={-1}
+                        aria-selected={opt.selected}
+                        aria-disabled={disabled}
+                        data-active={menu.active === i}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter' || event.key === ' ') {
+                            event.preventDefault()
+                            choose(i)
+                          }
+                        }}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          choose(i)
+                        }}
+                        className={cn(
+                          'flex items-center justify-between gap-2 rounded-md px-3 py-2.5 break-words transition-colors',
+                          disabled
+                            ? 'cursor-not-allowed text-ink-muted opacity-60'
+                            : 'cursor-pointer hover:bg-surface-muted',
+                          opt.selected && 'bg-accent-soft font-medium text-accent',
+                          menu.active === i && 'ring-1 ring-accent-line ring-inset',
+                        )}
+                      >
+                        <span className="min-w-0 break-all">{opt.label}</span>
+                        {opt.selected && <span aria-hidden>✓</span>}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>,
+              document.body,
+            )
+          : null}
         <Icon
           name="chevronRight"
           size={16}

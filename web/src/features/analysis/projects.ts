@@ -23,10 +23,11 @@ export async function createProject(
   token: string,
   input: { title: string; fileChecksum?: string | null; contactId?: string | null },
 ): Promise<{ item: AnalysisProject; created: boolean }> {
-  return apiRequest<{ item: AnalysisProject; created: boolean }>(
-    '/api/v1/analysis/projects',
-    { method: 'POST', token, body: input },
-  )
+  return apiRequest<{ item: AnalysisProject; created: boolean }>('/api/v1/analysis/projects', {
+    method: 'POST',
+    token,
+    body: input,
+  })
 }
 
 export async function deleteProject(token: string, id: string): Promise<void> {

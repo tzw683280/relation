@@ -20,12 +20,7 @@ import {
  */
 
 export type RadarDimensionKey =
-  | 'initiative'
-  | 'frequency'
-  | 'emotion'
-  | 'care'
-  | 'conflict'
-  | 'needs'
+  'initiative' | 'frequency' | 'emotion' | 'care' | 'conflict' | 'needs'
 
 export type MetricDirection = 'up' | 'down' | 'stable' | 'unknown'
 export type MetricConfidence = 'high' | 'medium' | 'low' | 'none'
@@ -78,7 +73,8 @@ export const RADAR_DIMENSION_DEFINITIONS: ReadonlyArray<DimensionDefinition> = [
     key: 'needs',
     label: '需求表达',
     shortLabel: '需求',
-    definition: '明确表达陪伴、理解、支持、见面等需求的广度。只统计说出口的需求，不推测未表达的部分。',
+    definition:
+      '明确表达陪伴、理解、支持、见面等需求的广度。只统计说出口的需求，不推测未表达的部分。',
     basis: '含需求信号的消息数 ÷ 文本消息数',
   },
 ]
@@ -119,7 +115,7 @@ function confidenceOf(textMessages: number): MetricConfidence {
 
 function latestCompletedStage(stages: ArchiveStageRecord[]): ArchiveStageRecord | null {
   const completed = stages.filter((stage) => stage.status === 'completed')
-  return completed.length > 0 ? completed[completed.length - 1] ?? null : null
+  return completed.length > 0 ? (completed[completed.length - 1] ?? null) : null
 }
 
 function parseTime(value: string | null): number | null {
@@ -185,14 +181,11 @@ export function computeDimensionMetrics(messages: AnalysisSourceMessage[]): Dime
   }
   const otherInitiated = episodes.filter((episode) => !episode.first.senderIsSelf)
   const initiativeValue =
-    episodes.length >= 3 && text.length >= 12
-      ? share(otherInitiated.length, episodes.length)
-      : null
+    episodes.length >= 3 && text.length >= 12 ? share(otherInitiated.length, episodes.length) : null
 
   // 2. 互动频率与连续性：有消息天数 / 观察天数。
   const activeDays = new Set(timestamps.map(dayKey)).size
-  const frequencyValue =
-    spanDays >= 2 && text.length >= 10 ? share(activeDays, spanDays) : null
+  const frequencyValue = spanDays >= 2 && text.length >= 10 ? share(activeDays, spanDays) : null
   const busiestDayCounts = new Map<string, number>()
   const busiestDayMessages = new Map<string, AnalysisSourceMessage[]>()
   for (const message of timed) {
@@ -270,7 +263,7 @@ export function computeDimensionMetrics(messages: AnalysisSourceMessage[]): Dime
           confidence,
           explanation: `${spanDays} 天中有 ${activeDays} 天出现消息。`,
           detail: `${activeDays}/${spanDays} 天有消息`,
-          evidence: (busiestDay ? busiestDayMessages.get(busiestDay) ?? [] : [])
+          evidence: (busiestDay ? (busiestDayMessages.get(busiestDay) ?? []) : [])
             .slice(0, 2)
             .map(toSignalEvidence),
           sample,
@@ -479,9 +472,7 @@ export function buildRadarComparison(
       from: baselineFrom,
       to: baselineTo,
       textMessages: baselineMessages.filter(isTextMessage).length,
-      label: derived
-        ? `初始基线（按最早消息推算）`
-        : `初始基线（报告范围）`,
+      label: derived ? `初始基线（按最早消息推算）` : `初始基线（报告范围）`,
       derived,
     },
     currentWindow: {

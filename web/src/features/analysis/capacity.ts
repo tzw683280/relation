@@ -188,9 +188,7 @@ export function planReading(
   for (let index = 0; index < messages.length; index += 1) {
     const message = messages[index] as AnalysisSourceMessage
     const cost =
-      estimateTextTokens(message.text) +
-      estimateTextTokens(message.sender) +
-      PER_MESSAGE_OVERHEAD
+      estimateTextTokens(message.text) + estimateTextTokens(message.sender) + PER_MESSAGE_OVERHEAD
     const count = index - from
     if (count > 0 && (used + cost > budgetTokens || count >= maxMessages)) {
       ranges.push({ from, to: index, tokens: used })

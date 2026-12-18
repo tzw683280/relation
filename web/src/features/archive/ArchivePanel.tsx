@@ -3,11 +3,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import type { CloudContactOverview } from '@/features/import/cloud'
-import type {
-  AnalysisSourceMessage,
-  CloudReportContent,
+import type { AnalysisSourceMessage, CloudReportContent } from '@/features/analysis/cloud-analysis'
+import {
+  judgementLabels,
+  toSourceMessage,
+  integrateReports,
 } from '@/features/analysis/cloud-analysis'
-import { judgementLabels, toSourceMessage, integrateReports } from '@/features/analysis/cloud-analysis'
 import { fetchAllContactMessages } from '@/features/analysis/engine'
 import { ModelSelect, ThinkingLevelSelect } from '@/features/analysis/AnalysisUi'
 import { resolveSelection, useModelOptions } from '@/features/analysis/models'
@@ -139,7 +140,12 @@ function parseBaselineLine(line: string): { judgement: string; text: string } {
   const match = line.match(/^(事实|推测|证据不足)[：:]\s*(.*)$/)
   if (!match) return { judgement: 'inference', text: line }
   return {
-    judgement: match[1] === '事实' ? 'fact' : match[1] === '证据不足' ? 'insufficient_evidence' : 'inference',
+    judgement:
+      match[1] === '事实'
+        ? 'fact'
+        : match[1] === '证据不足'
+          ? 'insufficient_evidence'
+          : 'inference',
     text: match[2] ?? '',
   }
 }
@@ -188,11 +194,12 @@ function buildMismatchView(
   for (const stage of [...stages].sort((a, b) => b.stageIndex - a.stageIndex)) {
     if (stage.status !== 'completed') continue
     const report = stage.reportId ? reports.find((item) => item.id === stage.reportId) : undefined
-    const content = report && isReportContent(report.content)
-      ? report.content
-      : isReportContent(stage.reportContent)
-        ? stage.reportContent
-        : null
+    const content =
+      report && isReportContent(report.content)
+        ? report.content
+        : isReportContent(stage.reportContent)
+          ? stage.reportContent
+          : null
     if (!content) continue
     for (const section of content.sections) {
       if (section.key === 'needs' || section.key === 'investment') {
@@ -447,9 +454,7 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
   )
   const relationHistory = useMemo(
     () =>
-      archive?.baseline
-        ? collectRelationHistory(messages, archive.baseline, completedStages)
-        : [],
+      archive?.baseline ? collectRelationHistory(messages, archive.baseline, completedStages) : [],
     [archive, messages, completedStages],
   )
   const relationBaselinePoint = relationHistory[0] ?? null
@@ -537,10 +542,7 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
     () => Array.from(new Set(timelineEvents.map((event) => event.type))),
     [timelineEvents],
   )
-  const radarStatusByKey = useMemo(
-    () => new Map(radar.map((row) => [row.key, row])),
-    [radar],
-  )
+  const radarStatusByKey = useMemo(() => new Map(radar.map((row) => [row.key, row])), [radar])
 
   function openEvidence(ids: string[]) {
     if (ids.length === 0) {
@@ -740,7 +742,9 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
       }).catch(() => undefined)
       toast.show({
         title: `已处理 ${batch.length} 条消息：${changeLevelLabels[result.level]}`,
-        description: reportContent ? '已生成阶段报告，历史报告保持不变。' : '本次变化较小，只记录轻量结果。',
+        description: reportContent
+          ? '已生成阶段报告，历史报告保持不变。'
+          : '本次变化较小，只记录轻量结果。',
         tone: 'success',
       })
       setConsent(false)
@@ -898,10 +902,12 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
   /** 人工关联孤儿报告前再次确认；服务端还会独立校验全部证据。 */
   async function handleLinkOrphan(report: ArchiveOrphanReport, stage: ArchiveStageRecord) {
     const evidenceIds = evidenceIdsOfReport(report.content)
-    const confirmed = await confirmAction('确认关联阶段报告',
+    const confirmed = await confirmAction(
+      '确认关联阶段报告',
       `将把「${report.title}」关联到阶段 ${stage.stageIndex}。\n` +
         `关联依据：报告中的 ${evidenceIds.length} 条证据消息全部属于该阶段。\n` +
-        '报告内容不会被修改，关联后仍会保留原始记录。', '确认关联',
+        '报告内容不会被修改，关联后仍会保留原始记录。',
+      '确认关联',
     )
     if (!confirmed) return
     setLinkingReportId(report.id)
@@ -943,7 +949,11 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
               </p>
             </div>
           </div>
-          {error ? <p role="alert" className="text-[12px] text-danger">{error}</p> : null}
+          {error ? (
+            <p role="alert" className="text-[12px] text-danger">
+              {error}
+            </p>
+          ) : null}
         </Card>
       </div>
     )
@@ -952,7 +962,7 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
   const baseline = archive.baseline
   const latestStage = completedStages.at(-1) ?? null
   const baselineReport = archive.baselineReportId
-    ? reports.find((report) => report.id === archive.baselineReportId) ?? null
+    ? (reports.find((report) => report.id === archive.baselineReportId) ?? null)
     : null
   const pendingTasks: Array<{ key: string; label: string; action: () => void }> = []
   if (unfinishedStages.length > 0) {
@@ -981,7 +991,9 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
       key: 'pending',
       label: `${split.pending.length.toLocaleString('zh-CN')} 条新消息等待分析`,
       action: () => {
-        document.getElementById('archive-analyze')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        document
+          .getElementById('archive-analyze')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       },
     })
   }
@@ -992,7 +1004,9 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
 
       {error ? (
         <Card tone="muted" className="border-danger/30 px-4 py-3">
-          <p role="alert" className="text-[12px] text-danger">{error}</p>
+          <p role="alert" className="text-[12px] text-danger">
+            {error}
+          </p>
         </Card>
       ) : null}
 
@@ -1002,8 +1016,8 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
             {unfinishedStages.length} 个分析批次尚未完成
           </Badge>
           <span className="text-[11px] text-ink-muted">
-            阶段 {unfinishedStages.map((stage) => stage.stageIndex).join('、')} 会保留在原批次中独立恢复；
-            已持久化的结果会直接复用，不重复调用模型。
+            阶段 {unfinishedStages.map((stage) => stage.stageIndex).join('、')}{' '}
+            会保留在原批次中独立恢复； 已持久化的结果会直接复用，不重复调用模型。
           </span>
           <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setTab('stages')}>
             去处理
@@ -1020,7 +1034,10 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
       />
 
       {tab === 'overview' ? (
-        <div {...tabPanelProps('archive-detail', 'overview')} className="flex flex-col gap-4 animate-fade-in">
+        <div
+          {...tabPanelProps('archive-detail', 'overview')}
+          className="flex flex-col gap-4 animate-fade-in"
+        >
           {archive.currentState ? (
             <Card className="flex flex-col gap-2 p-5">
               <div className="flex flex-wrap items-center gap-2">
@@ -1068,11 +1085,14 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                       {formatTime(latestStage.rangeEnd)}
                     </p>
                     <p className="mt-1 text-[10px] text-ink-muted">
-                      {latestStage.messageCount} 条消息 · {changeLevelLabels[latestStage.changeLevel]}
+                      {latestStage.messageCount} 条消息 ·{' '}
+                      {changeLevelLabels[latestStage.changeLevel]}
                     </p>
                   </>
                 ) : (
-                  <p className="mt-1 text-[11px] text-ink-muted">还没有增量阶段，当前只有初始基线。</p>
+                  <p className="mt-1 text-[11px] text-ink-muted">
+                    还没有增量阶段，当前只有初始基线。
+                  </p>
                 )}
               </div>
             </div>
@@ -1081,7 +1101,12 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                 <Button
                   size="sm"
                   variant="secondary"
-                  onClick={() => openReportContent(baselineReport.content as CloudReportContent, baselineReport.title)}
+                  onClick={() =>
+                    openReportContent(
+                      baselineReport.content as CloudReportContent,
+                      baselineReport.title,
+                    )
+                  }
                 >
                   查看初始分析报告
                 </Button>
@@ -1115,7 +1140,8 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
             {split.uncertainMessages.length > 0 ? (
               <div className="flex flex-col gap-1.5 rounded-md border border-warn/25 bg-warn-soft px-3 py-2">
                 <p className="text-[11px] leading-relaxed text-warn">
-                  有 {split.uncertainMessages.length.toLocaleString('zh-CN')} 条历史消息来自缺少精确消息清单的旧报告，无法确认是否真正分析过。
+                  有 {split.uncertainMessages.length.toLocaleString('zh-CN')}{' '}
+                  条历史消息来自缺少精确消息清单的旧报告，无法确认是否真正分析过。
                   默认不会重复分析，也不会计入已分析。
                 </p>
                 <label className="flex items-start gap-2 text-[11px] text-ink-soft">
@@ -1133,7 +1159,8 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
 
             {reservedMessageIds.size > 0 ? (
               <p className="rounded-md border border-line bg-surface-muted px-3 py-2 text-[11px] leading-relaxed text-ink-muted">
-                有 {reservedMessageIds.size.toLocaleString('zh-CN')} 条消息属于尚未完成的批次，已保留给对应批次独立恢复，
+                有 {reservedMessageIds.size.toLocaleString('zh-CN')}{' '}
+                条消息属于尚未完成的批次，已保留给对应批次独立恢复，
                 不会在本批次重复分析或重复计费。
               </p>
             ) : null}
@@ -1144,7 +1171,12 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
               </p>
             ) : (
               <>
-                <ModelSelect options={options} selection={selection} onChange={setSelection} disabled={running} />
+                <ModelSelect
+                  options={options}
+                  selection={selection}
+                  onChange={setSelection}
+                  disabled={running}
+                />
                 <ThinkingLevelSelect
                   providerId={selection?.providerId}
                   model={selection?.model}
@@ -1160,7 +1192,8 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                     onChange={(event) => setConsent(event.target.checked)}
                     disabled={running}
                   />
-                  我同意把本次 {analysisBatch.length} 条聊天记录发送给所选模型，用于判断关系变化；仅在出现局部或显著变化时生成阶段报告。
+                  我同意把本次 {analysisBatch.length}{' '}
+                  条聊天记录发送给所选模型，用于判断关系变化；仅在出现局部或显著变化时生成阶段报告。
                 </label>
                 <Button
                   size="md"
@@ -1171,7 +1204,9 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                   {running ? '正在分析新增消息…' : '分析新增消息'}
                 </Button>
                 {analysisBatch.length < 3 ? (
-                  <p className="text-[11px] text-ink-muted">本次可分析消息少于 3 条，暂时无法做出可靠判断。</p>
+                  <p className="text-[11px] text-ink-muted">
+                    本次可分析消息少于 3 条，暂时无法做出可靠判断。
+                  </p>
                 ) : null}
               </>
             )}
@@ -1188,7 +1223,12 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
               {latestStage?.changeSummary?.summary ??
                 '还没有阶段变化结果。完成首次分析或增量分析后，这里会显示最近一次有证据支持的变化。'}
             </p>
-            <Button size="sm" variant="ghost" className="self-start" onClick={() => setTab('timeline')}>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="self-start"
+              onClick={() => setTab('timeline')}
+            >
               在时间线中回看
             </Button>
           </Card>
@@ -1240,7 +1280,10 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
             ) : (
               <ul className="flex flex-col divide-y divide-line/70">
                 {pendingTasks.map((task) => (
-                  <li key={task.key} className="flex flex-wrap items-center gap-2 py-2 first:pt-0 last:pb-0">
+                  <li
+                    key={task.key}
+                    className="flex flex-wrap items-center gap-2 py-2 first:pt-0 last:pb-0"
+                  >
                     <span className="min-w-0 flex-1 text-[12px] text-ink-soft">{task.label}</span>
                     <Button size="sm" variant="ghost" onClick={task.action}>
                       去处理
@@ -1254,7 +1297,10 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
       ) : null}
 
       {tab === 'radar' ? (
-        <div {...tabPanelProps('archive-detail', 'radar')} className="flex flex-col gap-3 animate-fade-in">
+        <div
+          {...tabPanelProps('archive-detail', 'radar')}
+          className="flex flex-col gap-3 animate-fade-in"
+        >
           <Card className="flex flex-col gap-4 p-5">
             <SectionHeading
               level={3}
@@ -1264,7 +1310,11 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
             {activeRelationPoint && relationBaselinePoint ? (
               <>
                 <div className="flex flex-col gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="选择要查看的阶段">
+                  <div
+                    className="flex flex-wrap items-center gap-1.5"
+                    role="group"
+                    aria-label="选择要查看的阶段"
+                  >
                     {relationHistory.map((point) => {
                       const active = point.id === activeRelationPoint.id
                       return (
@@ -1312,13 +1362,15 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
 
                 {relationBaselinePoint.window.derived ? (
                   <p className="text-[10px] leading-relaxed text-ink-muted">
-                    初始报告没有保存精确消息范围，基线按最早约 30% 的消息推算，仅用于观察方向，不代表原始报告的统计口径。
+                    初始报告没有保存精确消息范围，基线按最早约 30%
+                    的消息推算，仅用于观察方向，不代表原始报告的统计口径。
                   </p>
                 ) : null}
                 {!activeRelationPoint.comparable ? (
                   <p className="rounded-md border border-warn/40 bg-warn-soft/60 px-3 py-2 text-[10px] leading-relaxed text-warn">
                     该快照的指标版本（v{activeRelationPoint.metricVersion}）与当前口径（v
-                    {relationBaselinePoint.metricVersion}）不同，因此不与基线叠加，也不计算变化方向。
+                    {relationBaselinePoint.metricVersion}
+                    ）不同，因此不与基线叠加，也不计算变化方向。
                   </p>
                 ) : null}
 
@@ -1326,7 +1378,8 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                   {activeRelationPoint.metrics.map((metric) => {
                     const statusRow = radarStatusByKey.get(metric.key)
                     const baseValue =
-                      relationBaselinePoint.metrics.find((item) => item.key === metric.key)?.value ?? null
+                      relationBaselinePoint.metrics.find((item) => item.key === metric.key)
+                        ?.value ?? null
                     return (
                       <button
                         key={metric.key}
@@ -1354,8 +1407,8 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                         </p>
                         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[10px] text-ink-muted">
                           <span>
-                            {metricConfidenceLabels[metric.confidence]} · 证据 {metric.evidence.length} 条 ·
-                            样本 {metric.sample.textMessages} 条
+                            {metricConfidenceLabels[metric.confidence]} · 证据{' '}
+                            {metric.evidence.length} 条 · 样本 {metric.sample.textMessages} 条
                           </span>
                           <span className="text-accent">详情与证据</span>
                         </div>
@@ -1403,9 +1456,13 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                             </td>
                             {relationAxes.map((axis) => {
                               const value =
-                                point.metrics.find((metric) => metric.key === axis.key)?.value ?? null
+                                point.metrics.find((metric) => metric.key === axis.key)?.value ??
+                                null
                               return (
-                                <td key={axis.key} className="py-1.5 pr-3 tabular-nums text-ink-muted">
+                                <td
+                                  key={axis.key}
+                                  className="py-1.5 pr-3 tabular-nums text-ink-muted"
+                                >
                                   {value === null ? '—' : `${value}%`}
                                 </td>
                               )
@@ -1435,7 +1492,8 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
               />
             )}
             <p className="text-[11px] leading-relaxed text-ink-muted">
-              指标口径：主动性 = 对方发起对话段占比；频率 = 有消息天数占比；情绪 / 冲突 / 需求 = 相关信号消息占比；关心回应 = 24 小时内回应率。
+              指标口径：主动性 = 对方发起对话段占比；频率 = 有消息天数占比；情绪 / 冲突 / 需求 =
+              相关信号消息占比；关心回应 = 24 小时内回应率。
               冲突强度高不代表关系差，频率下降也不等于关系恶化。
             </p>
           </Card>
@@ -1443,7 +1501,10 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
       ) : null}
 
       {tab === 'timeline' ? (
-        <div {...tabPanelProps('archive-detail', 'timeline')} className="flex flex-col gap-3 animate-fade-in">
+        <div
+          {...tabPanelProps('archive-detail', 'timeline')}
+          className="flex flex-col gap-3 animate-fade-in"
+        >
           <Card className="flex flex-col gap-3 p-5">
             <SectionHeading
               level={3}
@@ -1506,7 +1567,9 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                       aria-hidden="true"
                     />
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[11px] tabular-nums text-ink-muted">{event.timeLabel}</span>
+                      <span className="text-[11px] tabular-nums text-ink-muted">
+                        {event.timeLabel}
+                      </span>
                       <Badge tone="neutral">{timelineTypeLabels[event.type]}</Badge>
                       {event.important ? <Badge tone="accent">重要转折</Badge> : null}
                       <span
@@ -1526,7 +1589,9 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                     </div>
                     <p className="text-[12px] leading-relaxed text-ink-soft">{event.summary}</p>
                     {event.changeNote ? (
-                      <p className="text-[10px] leading-relaxed text-ink-muted">{event.changeNote}</p>
+                      <p className="text-[10px] leading-relaxed text-ink-muted">
+                        {event.changeNote}
+                      </p>
                     ) : null}
                     <div className="flex flex-wrap items-center gap-3">
                       <EvidenceButton
@@ -1560,15 +1625,18 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
               </ol>
             )}
             <p className="text-[11px] leading-relaxed text-ink-muted">
-              规则事件由固定关键词与节奏阈值从聊天记录聚合，不调用模型；阶段事件来自已保存报告。两类事件都保留可回查的消息 ID，
-              后续出现新证据时旧判断可能被修正。
+              规则事件由固定关键词与节奏阈值从聊天记录聚合，不调用模型；阶段事件来自已保存报告。两类事件都保留可回查的消息
+              ID， 后续出现新证据时旧判断可能被修正。
             </p>
           </Card>
         </div>
       ) : null}
 
       {tab === 'mismatch' ? (
-        <div {...tabPanelProps('archive-detail', 'mismatch')} className="flex flex-col gap-3 animate-fade-in">
+        <div
+          {...tabPanelProps('archive-detail', 'mismatch')}
+          className="flex flex-col gap-3 animate-fade-in"
+        >
           <Card className="flex flex-col gap-4 p-5">
             <SectionHeading
               level={3}
@@ -1590,7 +1658,11 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                 <div className="grid gap-3 lg:grid-cols-2">
                   {[
                     { key: 'needs', title: '一方的需求与期待', items: mismatch.needs },
-                    { key: 'expressions', title: '另一方的表达与回应', items: mismatch.expressions },
+                    {
+                      key: 'expressions',
+                      title: '另一方的表达与回应',
+                      items: mismatch.expressions,
+                    },
                   ].map((column) => (
                     <div
                       key={column.key}
@@ -1602,16 +1674,23 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                       ) : (
                         <ul className="flex flex-col divide-y divide-line/70">
                           {column.items.map((claim) => (
-                            <li key={claim.key} className="flex flex-col gap-1.5 py-2 first:pt-0 last:pb-0">
+                            <li
+                              key={claim.key}
+                              className="flex flex-col gap-1.5 py-2 first:pt-0 last:pb-0"
+                            >
                               <div className="flex flex-wrap items-center gap-2">
                                 <Badge tone={judgementTone(claim.judgement)}>
-                                  {judgementLabels[claim.judgement as keyof typeof judgementLabels] ?? '推测'}
+                                  {judgementLabels[
+                                    claim.judgement as keyof typeof judgementLabels
+                                  ] ?? '推测'}
                                 </Badge>
                                 <span className="text-[10px] text-ink-muted">
                                   {claim.source} · {claim.title}
                                 </span>
                               </div>
-                              <p className="text-[12px] leading-relaxed text-ink-soft">{claim.detail}</p>
+                              <p className="text-[12px] leading-relaxed text-ink-soft">
+                                {claim.detail}
+                              </p>
                               <EvidenceButton
                                 ids={claim.evidenceIds}
                                 onClick={() => openEvidence(claim.evidenceIds)}
@@ -1646,7 +1725,10 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
       ) : null}
 
       {tab === 'style' ? (
-        <div {...tabPanelProps('archive-detail', 'style')} className="flex flex-col gap-3 animate-fade-in">
+        <div
+          {...tabPanelProps('archive-detail', 'style')}
+          className="flex flex-col gap-3 animate-fade-in"
+        >
           <StylePanel
             contact={contact}
             messages={messages}
@@ -1657,7 +1739,10 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
       ) : null}
 
       {tab === 'stages' ? (
-        <div {...tabPanelProps('archive-detail', 'stages')} className="flex flex-col gap-4 animate-fade-in">
+        <div
+          {...tabPanelProps('archive-detail', 'stages')}
+          className="flex flex-col gap-4 animate-fade-in"
+        >
           <Card className="flex flex-col gap-2 p-5">
             <h3 className="text-sm font-semibold text-ink">阶段记录</h3>
             {baselineReport ? (
@@ -1665,7 +1750,8 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                 <span className="text-[12px] font-medium text-ink">初始分析报告</span>
                 <Badge tone="neutral">初始基线</Badge>
                 <span className="text-[11px] text-ink-muted">
-                  {formatTime(archive.baselineAt)} · {baseline.analyzedMessages.toLocaleString('zh-CN')} 条消息
+                  {formatTime(archive.baselineAt)} ·{' '}
+                  {baseline.analyzedMessages.toLocaleString('zh-CN')} 条消息
                 </span>
                 <Button
                   size="sm"
@@ -1686,12 +1772,19 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
               </p>
             )}
             {stages.length === 0 ? (
-              <p className="text-[12px] text-ink-muted">还没有阶段记录。归档首次报告后，每次新增分析都会保留在这里。</p>
+              <p className="text-[12px] text-ink-muted">
+                还没有阶段记录。归档首次报告后，每次新增分析都会保留在这里。
+              </p>
             ) : (
               <ul className="flex flex-col divide-y divide-line/70">
                 {stages.map((stage) => (
-                  <li key={stage.id} className="flex flex-wrap items-center gap-2 py-2 first:pt-0 last:pb-0">
-                    <span className="text-[12px] tabular-nums text-ink-muted">阶段 {stage.stageIndex}</span>
+                  <li
+                    key={stage.id}
+                    className="flex flex-wrap items-center gap-2 py-2 first:pt-0 last:pb-0"
+                  >
+                    <span className="text-[12px] tabular-nums text-ink-muted">
+                      阶段 {stage.stageIndex}
+                    </span>
                     <Badge tone={levelTone[stage.changeLevel] ?? 'neutral'} dot>
                       {changeLevelLabels[stage.changeLevel]}
                     </Badge>
@@ -1703,11 +1796,17 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                       <Badge tone="success">已完成</Badge>
                     )}
                     <span className="text-[11px] text-ink-muted">
-                      {formatTime(stage.rangeStart)} 至 {formatTime(stage.rangeEnd)} · {stage.messageCount} 条
+                      {formatTime(stage.rangeStart)} 至 {formatTime(stage.rangeEnd)} ·{' '}
+                      {stage.messageCount} 条
                       {stage.duplicateCount > 0 ? ` · 去重 ${stage.duplicateCount} 条` : ''}
                     </span>
                     {stage.reportId || isReportContent(stage.reportContent) ? (
-                      <Button size="sm" variant="ghost" className="ml-auto" onClick={() => openStageReport(stage)}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="ml-auto"
+                        onClick={() => openStageReport(stage)}
+                      >
                         查看阶段报告
                       </Button>
                     ) : (
@@ -1718,7 +1817,9 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
               </ul>
             )}
             {stageReports.length === 1 ? (
-              <p className="text-[11px] text-ink-muted">长期整合至少需要 2 份阶段报告，当前还差 1 份。</p>
+              <p className="text-[11px] text-ink-muted">
+                长期整合至少需要 2 份阶段报告，当前还差 1 份。
+              </p>
             ) : null}
           </Card>
 
@@ -1736,12 +1837,20 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                   return (
                     <li key={stage.id} className="flex flex-col gap-1.5 py-2 first:pt-0 last:pb-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[12px] tabular-nums text-ink-muted">阶段 {stage.stageIndex}</span>
+                        <span className="text-[12px] tabular-nums text-ink-muted">
+                          阶段 {stage.stageIndex}
+                        </span>
                         <Badge tone={stage.status === 'failed' ? 'danger' : 'warn'}>
                           {stage.status === 'failed' ? '分析失败' : '待恢复'}
                         </Badge>
-                        {hasResult ? <Badge tone="accent">已有可复用结果</Badge> : <Badge tone="neutral">可以重试</Badge>}
-                        <span className="text-[11px] text-ink-muted">{stage.messageCount} 条消息</span>
+                        {hasResult ? (
+                          <Badge tone="accent">已有可复用结果</Badge>
+                        ) : (
+                          <Badge tone="neutral">可以重试</Badge>
+                        )}
+                        <span className="text-[11px] text-ink-muted">
+                          {stage.messageCount} 条消息
+                        </span>
                         <Button
                           size="sm"
                           variant="secondary"
@@ -1753,7 +1862,9 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                         </Button>
                       </div>
                       {stage.lastError ? (
-                        <p className="text-[10px] leading-relaxed text-danger">上次错误：{stage.lastError}</p>
+                        <p className="text-[10px] leading-relaxed text-danger">
+                          上次错误：{stage.lastError}
+                        </p>
                       ) : null}
                     </li>
                   )
@@ -1781,8 +1892,13 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
             ) : (
               <ul className="flex flex-col divide-y divide-line/70">
                 {reports.map((report) => (
-                  <li key={report.id} className="flex flex-wrap items-center gap-2 py-2 first:pt-0 last:pb-0">
-                    <span className="min-w-0 flex-1 truncate text-[12px] text-ink">{report.title}</span>
+                  <li
+                    key={report.id}
+                    className="flex flex-wrap items-center gap-2 py-2 first:pt-0 last:pb-0"
+                  >
+                    <span className="min-w-0 flex-1 truncate text-[12px] text-ink">
+                      {report.title}
+                    </span>
                     <Badge
                       tone={
                         report.reportKind === 'integrated'
@@ -1798,7 +1914,9 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                           ? '初始报告'
                           : '阶段报告'}
                     </Badge>
-                    <span className="text-[10px] text-ink-muted">{formatTime(report.createdAt)}</span>
+                    <span className="text-[10px] text-ink-muted">
+                      {formatTime(report.createdAt)}
+                    </span>
                     <Button
                       size="sm"
                       variant="ghost"
@@ -1823,7 +1941,8 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                 <Badge tone="neutral">{orphanReports.length} 份</Badge>
               </div>
               <p className="text-[11px] leading-relaxed text-ink-muted">
-                这些报告已经保存在云端，但旧版本没有记录批次 ID 与完整消息清单，无法可靠判断属于哪个阶段。
+                这些报告已经保存在云端，但旧版本没有记录批次 ID
+                与完整消息清单，无法可靠判断属于哪个阶段。
                 它们会原样保留，不计入阶段变化统计，也不会被强行关联。
               </p>
               <ul className="flex flex-col divide-y divide-line/70">
@@ -1838,9 +1957,13 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                   return (
                     <li key={report.id} className="flex flex-col gap-1.5 py-2 first:pt-0 last:pb-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="min-w-0 flex-1 truncate text-[12px] text-ink">{report.title}</span>
+                        <span className="min-w-0 flex-1 truncate text-[12px] text-ink">
+                          {report.title}
+                        </span>
                         <Badge tone="neutral">历史未关联</Badge>
-                        <span className="text-[10px] text-ink-muted">{formatTime(report.createdAt)}</span>
+                        <span className="text-[10px] text-ink-muted">
+                          {formatTime(report.createdAt)}
+                        </span>
                         <Button
                           size="sm"
                           variant="ghost"
@@ -1890,11 +2013,13 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
             <Card className="flex flex-col gap-2 p-5">
               <h3 className="text-sm font-semibold text-ink">整合长期报告</h3>
               <p className="text-[11px] leading-relaxed text-ink-muted">
-                把 {stageReports.length} 份阶段报告整合为一份长期关系报告。只读取报告结论与证据索引，不重新发送全部原始聊天记录；历史报告保持不变。
+                把 {stageReports.length}{' '}
+                份阶段报告整合为一份长期关系报告。只读取报告结论与证据索引，不重新发送全部原始聊天记录；历史报告保持不变。
               </p>
               {orphanReports.length > 0 ? (
                 <p className="rounded-md border border-warn/25 bg-warn-soft px-3 py-2 text-[11px] leading-relaxed text-warn">
-                  另有 {orphanReports.length} 份历史未关联报告未纳入本次整合：它们缺少可验证的阶段与消息清单，
+                  另有 {orphanReports.length}{' '}
+                  份历史未关联报告未纳入本次整合：它们缺少可验证的阶段与消息清单，
                   强行纳入会让长期趋势失真。它们仍保存在「历史未关联报告」中。
                 </p>
               ) : null}
@@ -1923,7 +2048,10 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
       ) : null}
 
       {tab === 'feedback' ? (
-        <div {...tabPanelProps('archive-detail', 'feedback')} className="flex flex-col gap-3 animate-fade-in">
+        <div
+          {...tabPanelProps('archive-detail', 'feedback')}
+          className="flex flex-col gap-3 animate-fade-in"
+        >
           <FeedbackPanel contactId={contact.id} contact={contact} stages={stages} />
         </div>
       ) : null}
@@ -1941,7 +2069,9 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
         {activeDimension ? (
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-1">
-              <p className="text-[12px] leading-relaxed text-ink-soft">{activeDimension.definition}</p>
+              <p className="text-[12px] leading-relaxed text-ink-soft">
+                {activeDimension.definition}
+              </p>
               <p className="text-[10px] text-ink-muted">统计口径：{activeDimension.basis}</p>
             </div>
 
@@ -1949,7 +2079,8 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
               <div className="rounded-md border border-line px-3 py-2">
                 <p className="text-[10px] text-ink-muted">初始基线</p>
                 <p className="mt-0.5 text-lg font-semibold tabular-nums text-ink">
-                  {activeBaselineDimension?.value === null || activeBaselineDimension?.value === undefined
+                  {activeBaselineDimension?.value === null ||
+                  activeBaselineDimension?.value === undefined
                     ? '—'
                     : `${activeBaselineDimension.value}%`}
                 </p>
@@ -2006,7 +2137,10 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
               ) : (
                 <ul className="flex flex-col divide-y divide-line/70">
                   {activeDimension.evidence.map((item) => (
-                    <li key={item.messageId} className="flex flex-col gap-0.5 py-2 first:pt-0 last:pb-0">
+                    <li
+                      key={item.messageId}
+                      className="flex flex-col gap-0.5 py-2 first:pt-0 last:pb-0"
+                    >
                       <div className="flex flex-wrap items-center gap-2 text-[10px] text-ink-muted">
                         <span className="tabular-nums">{item.timeLabel}</span>
                         <span>{item.sender}</span>
@@ -2046,10 +2180,16 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
         ) : null}
       </Dialog>
 
-      <Dialog open={viewing !== null} onClose={() => setViewing(null)} title={viewingTitle} size="lg">
+      <Dialog
+        open={viewing !== null}
+        onClose={() => setViewing(null)}
+        title={viewingTitle}
+        size="lg"
+      >
         {viewing ? (
           <CloudReportView
-            content={viewing} ownerId={contact.id}
+            content={viewing}
+            ownerId={contact.id}
             // 身份区头像只取该联系人自身地址，不做同名或跨平台匹配。
             identity={{
               name: contact.displayName,

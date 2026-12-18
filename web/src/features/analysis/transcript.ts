@@ -1,7 +1,4 @@
-import {
-  ANALYSIS_TEXT_VERSION,
-  normalizeAnalysisText,
-} from '@/features/analysis/analysis-text'
+import { ANALYSIS_TEXT_VERSION, normalizeAnalysisText } from '@/features/analysis/analysis-text'
 import type { AnalysisSourceMessage } from '@/features/analysis/cloud-analysis'
 import { formatTime } from '@/features/analysis/cloud-analysis'
 
@@ -61,14 +58,7 @@ function parseStamp(raw: string): number | null {
   )
   if (!match) return null
   const [, y, mo, d, h, mi, s] = match
-  const date = new Date(
-    Number(y),
-    Number(mo) - 1,
-    Number(d),
-    Number(h),
-    Number(mi),
-    Number(s ?? 0),
-  )
+  const date = new Date(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(s ?? 0))
   return Number.isNaN(date.getTime()) ? null : date.getTime()
 }
 
@@ -207,7 +197,14 @@ function pickString(record: RawUnknownRecord, keys: readonly string[]): string |
 }
 
 function pickTime(record: RawUnknownRecord): number | null {
-  const value = pickString(record, ['timestamp', 'time', 'sentAt', 'sendTime', 'createTime', 'date'])
+  const value = pickString(record, [
+    'timestamp',
+    'time',
+    'sentAt',
+    'sendTime',
+    'createTime',
+    'date',
+  ])
   if (!value) return null
   if (/^\d{10}$/.test(value)) return Number(value) * 1000
   if (/^\d{13}$/.test(value)) return Number(value)

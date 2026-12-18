@@ -46,7 +46,8 @@ function dismissalKey(mode: LegacyMode, userId: string | null): string {
 /** 旧数据迁移需要跨平台选择目标联系人，这里显式标注平台，避免同名联系人混淆。 */
 function contactOptionLabel(contact: CloudContactOverview): string {
   if (contact.source === 'qq') return `${contact.displayName}（QQ）`
-  if (contact.source === 'wechat' || contact.source === 'file') return `${contact.displayName}（微信）`
+  if (contact.source === 'wechat' || contact.source === 'file')
+    return `${contact.displayName}（微信）`
   return `${contact.displayName}（${contact.source}）`
 }
 
@@ -99,7 +100,9 @@ export function LegacyMigrationCard({ mode, currentContact, onImported }: Props)
     return () => window.clearTimeout(timer)
   }, [refresh])
 
-  const counts = snapshot ? legacyCounts(snapshot) : { persona: 0, advisor: 0, unsupported: 0, simulation: 0 }
+  const counts = snapshot
+    ? legacyCounts(snapshot)
+    : { persona: 0, advisor: 0, unsupported: 0, simulation: 0 }
   const migratableCount = mode === 'persona' ? counts.persona : counts.advisor
   const targetFor = useCallback(
     (record: LegacyPersonaProfile): string =>
@@ -221,7 +224,8 @@ export function LegacyMigrationCard({ mode, currentContact, onImported }: Props)
         onClick={() => void openDialog()}
         className="self-start text-[11px] text-ink-muted underline decoration-line underline-offset-2 transition-colors hover:text-accent"
       >
-        本机还有 {migratableCount} 条旧{mode === 'persona' ? '人物风格档案' : '顾问历史'}未迁移，点击处理
+        本机还有 {migratableCount} 条旧{mode === 'persona' ? '人物风格档案' : '顾问历史'}
+        未迁移，点击处理
       </button>
     )
   }
@@ -249,7 +253,8 @@ export function LegacyMigrationCard({ mode, currentContact, onImported }: Props)
         ) : null}
         {counts.simulation > 0 ? (
           <p className="text-[11px] leading-relaxed text-ink-muted">
-            本机还有 {counts.simulation} 条旧模拟会话记录。它们只保留在本机，不会上传，也不会进入真实聊天、关系档案或顾问历史。
+            本机还有 {counts.simulation}{' '}
+            条旧模拟会话记录。它们只保留在本机，不会上传，也不会进入真实聊天、关系档案或顾问历史。
           </p>
         ) : null}
         <div className="flex flex-wrap gap-2">
@@ -324,7 +329,8 @@ export function LegacyMigrationCard({ mode, currentContact, onImported }: Props)
           {result ? (
             <div className="flex flex-col gap-1 rounded-md border border-line px-3 py-2 text-[11px] leading-relaxed">
               <p className="font-medium text-ink">
-                本次云端结果：导入 {result.imported} 条，已存在 {result.existing} 条，失败 {result.failed} 条。
+                本次云端结果：导入 {result.imported} 条，已存在 {result.existing} 条，失败{' '}
+                {result.failed} 条。
               </p>
               <p className="text-ink-muted">
                 本机检测到的数量不代表云端成功数量；失败记录仍在本机，可以重试。
@@ -500,7 +506,9 @@ function AdvisorRow({
             ))}
           </Select>
           <span className="text-[10px] text-ink-muted">
-            {record.contactName === '未关联联系人' ? '旧记录没有可靠联系人归属' : `旧记录中的联系人：${record.contactName}`}
+            {record.contactName === '未关联联系人'
+              ? '旧记录没有可靠联系人归属'
+              : `旧记录中的联系人：${record.contactName}`}
           </span>
         </div>
       ) : (

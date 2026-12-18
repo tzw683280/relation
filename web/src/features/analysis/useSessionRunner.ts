@@ -31,7 +31,11 @@ export function useSessionRunner(options: {
   visionKey?: string | null
   thinkingLevel?: ThinkingLevel
   onSession: (session: AnalysisSession) => void
-  onCompleted: (result: EngineResult, provider: ResolvedAnalysisProvider, action: RunnerAction) => void
+  onCompleted: (
+    result: EngineResult,
+    provider: ResolvedAnalysisProvider,
+    action: RunnerAction,
+  ) => void
   /** 启动前解析当前联系人的长期记忆摘要；失败不阻断分析。 */
   resolveMemoryContext?: (session: AnalysisSession) => Promise<string | null>
   /** 启动前解析图片描述素材；返回 null 表示本次按纯文本分析。 */
@@ -44,8 +48,16 @@ export function useSessionRunner(options: {
   const abortRef = useRef<AbortController | null>(null)
   const intentRef = useRef<'pause' | 'stop' | null>(null)
   const sessionRef = useRef<AnalysisSession | null>(null)
-  const { token, mediaMode, visionKey, thinkingLevel, onSession, onCompleted, resolveMemoryContext, resolveImageContext } =
-    options
+  const {
+    token,
+    mediaMode,
+    visionKey,
+    thinkingLevel,
+    onSession,
+    onCompleted,
+    resolveMemoryContext,
+    resolveImageContext,
+  } = options
 
   const run = useCallback(
     async (session: AnalysisSession, provider: ResolvedAnalysisProvider, action: RunnerAction) => {
@@ -68,26 +80,43 @@ export function useSessionRunner(options: {
         // 恢复保存无需解析长期记忆或触发图片模型，即使入口仍传入 auto。
         if (session.status === 'saving') action = 'save'
         if (action !== 'save') {
-          const settings = [provider.config.providerId, provider.model, thinkingLevel,
-            normalizeFocusInput(session.focus ?? { text: '', presets: [] })]
+          const settings = [
+            provider.config.providerId,
+            provider.model,
+            thinkingLevel,
+            normalizeFocusInput(session.focus ?? { text: '', presets: [] }),
+          ]
           const expected = session.contactInput?.profile
-          const fileKey = session.fingerprint.startsWith('file:v3:') ? session.fingerprint.split(':')[2] : null
-          if ((expected && expected !== await analysisProfile([...settings, mediaMode, mediaMode === 'media' ? visionKey : null])) ||
-              (fileKey && fileKey !== await analysisProfile(settings)) ||
-              (session.memory.length && (session.model !== provider.model || session.provider !== provider.config.providerId))) {
-            throw new Error('请恢复任务原来的模型、思考档位和图片设置后继续，或使用新配置创建任务。')
+          const fileKey = session.fingerprint.startsWith('file:v3:')
+            ? session.fingerprint.split(':')[2]
+            : null
+          if (
+            (expected &&
+              expected !==
+                (await analysisProfile([
+                  ...settings,
+                  mediaMode,
+                  mediaMode === 'media' ? visionKey : null,
+                ]))) ||
+            (fileKey && fileKey !== (await analysisProfile(settings))) ||
+            (session.memory.length &&
+              (session.model !== provider.model || session.provider !== provider.config.providerId))
+          ) {
+            throw new Error(
+              '请恢复任务原来的模型、思考档位和图片设置后继续，或使用新配置创建任务。',
+            )
           }
         }
         // 长期记忆只读取当前联系人；失败时按无记忆继续，绝不阻断分析。
         const memoryContext =
           action === 'save'
             ? null
-            : await resolveMemoryContext?.(session).catch(() => null) ?? null
+            : ((await resolveMemoryContext?.(session).catch(() => null)) ?? null)
         // 图片描述属于可选的独立视觉链路：失败时退回纯文本，不阻断分析。
         const imageContext =
           action === 'save'
             ? null
-            : await resolveImageContext?.(session).catch(() => null) ?? null
+            : ((await resolveImageContext?.(session).catch(() => null)) ?? null)
         if (action === 'read') {
           await readSession({
             token,
@@ -178,7 +207,16 @@ export function useSessionRunner(options: {
         intentRef.current = null
       }
     },
-    [token, mediaMode, visionKey, thinkingLevel, onSession, onCompleted, resolveMemoryContext, resolveImageContext],
+    [
+      token,
+      mediaMode,
+      visionKey,
+      thinkingLevel,
+      onSession,
+      onCompleted,
+      resolveMemoryContext,
+      resolveImageContext,
+    ],
   )
 
   const pause = useCallback(() => {

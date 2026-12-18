@@ -64,9 +64,7 @@ describe('记录级加密原语', () => {
     const first = await encryptJson(key, { a: 1 }, AAD, 1)
     const second = await encryptJson(key, { a: 1 }, AAD, 1)
     expect(bytesToHex(first.iv)).not.toBe(bytesToHex(second.iv))
-    expect(bytesToHex(new Uint8Array(first.ct))).not.toBe(
-      bytesToHex(new Uint8Array(second.ct)),
-    )
+    expect(bytesToHex(new Uint8Array(first.ct))).not.toBe(bytesToHex(new Uint8Array(second.ct)))
   })
 
   it('文本加解密与 Base64 往返', async () => {

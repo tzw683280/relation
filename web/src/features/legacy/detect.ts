@@ -78,10 +78,10 @@ function hasCipher(value: unknown): value is CipherRecord {
   const record = asRecord(value)
   return Boolean(
     record &&
-      typeof record.ev === 'number' &&
-      typeof record.kv === 'number' &&
-      record.iv &&
-      record.ct,
+    typeof record.ev === 'number' &&
+    typeof record.kv === 'number' &&
+    record.iv &&
+    record.ct,
   )
 }
 
@@ -118,11 +118,7 @@ async function loadLocalContactNames(vaultReady: boolean): Promise<Record<string
       try {
         if (!hasCipher(row.enc)) continue
         const key = await loadContactKey(row.id)
-        const plain = await decryptJson<unknown>(
-          key,
-          row.enc,
-          contactAad(row.id, row.enc.kv),
-        )
+        const plain = await decryptJson<unknown>(key, row.enc, contactAad(row.id, row.enc.kv))
         const record = asRecord(plain)
         const name = asString(record?.displayName)
         if (name) names[row.id] = name
@@ -156,10 +152,7 @@ function normalizeAdvisorMessages(values: unknown[]): Array<Record<string, unkno
     const text = asString(record.text)
     if (!text) continue
     const at =
-      asNumber(record.at) ??
-      asNumber(record.createdAt) ??
-      asNumber(record.created_at) ??
-      Date.now()
+      asNumber(record.at) ?? asNumber(record.createdAt) ?? asNumber(record.created_at) ?? Date.now()
     messages.push({
       ...record,
       id: asString(record.id) || crypto.randomUUID(),
@@ -244,13 +237,10 @@ export async function detectLegacyData(currentUserId?: string): Promise<LegacySn
         sampleMessageIds,
       },
       legacyUpdatedAt: asNumber(row.updatedAt) ?? asNumber(plainResult.plain.updatedAt),
-      status:
-        plainResult.reason || Object.keys(profile).length === 0 ? 'unsupported' : 'ok',
+      status: plainResult.reason || Object.keys(profile).length === 0 ? 'unsupported' : 'ok',
       reason:
         plainResult.reason ||
-        (Object.keys(profile).length === 0
-          ? '旧档案没有可识别的人物表达特征；已保留在本机'
-          : ''),
+        (Object.keys(profile).length === 0 ? '旧档案没有可识别的人物表达特征；已保留在本机' : ''),
     })
   }
 
@@ -266,8 +256,7 @@ export async function detectLegacyData(currentUserId?: string): Promise<LegacySn
   for (const row of messageRows) {
     const rowSessionId = asString(row.sessionId)
     const rowContactId =
-      asString(row.contactId) ||
-      (rowSessionId ? (sessionContactIds.get(rowSessionId) ?? '') : '')
+      asString(row.contactId) || (rowSessionId ? (sessionContactIds.get(rowSessionId) ?? '') : '')
     const plainResult = await readPlainText('advisorMessages', {
       ...row,
       contactId: rowContactId,
@@ -301,7 +290,9 @@ export async function detectLegacyData(currentUserId?: string): Promise<LegacySn
     const userId = asString(plain.userId) || null
     const reportId = asString(plain.reportId) || null
     const contextKind =
-      plain.contextKind === 'report' || plain.contextKind === 'archive' || plain.contextKind === 'none'
+      plain.contextKind === 'report' ||
+      plain.contextKind === 'archive' ||
+      plain.contextKind === 'none'
         ? plain.contextKind
         : reportId
           ? 'report'

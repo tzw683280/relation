@@ -7,11 +7,7 @@ import { Dialog } from '@/components/ui/Dialog'
 import { Input, Select } from '@/components/ui/Input'
 import { Spinner } from '@/components/ui/Spinner'
 import { useToast } from '@/components/ui/Toast'
-import {
-  sourceLabel,
-  splitByModality,
-  type ModelMeta,
-} from '@/constants/model-catalog'
+import { sourceLabel, splitByModality, type ModelMeta } from '@/constants/model-catalog'
 import type { ProviderInfo } from '@/constants/providers'
 import { useAuthStore } from '@/features/auth/store'
 import { catalogFor, useModelCatalog } from '@/features/model-catalog/store'
@@ -297,8 +293,9 @@ export function ProviderConfigCard({ provider }: ProviderConfigCardProps) {
 
       {summary?.keyStorage === 'legacy-indexeddb' ? (
         <p className="rounded-md border border-warn/25 bg-warn-soft px-2.5 py-2 text-[11px] leading-relaxed text-warn">
-          该 Key 仍存放在旧本地存储。请确认本机助手已运行并与当前账号配对，然后重新保存一次，即可迁移到 Windows
-          凭据管理器；迁移完成前不会删除旧副本。
+          该 Key
+          仍存放在旧本地存储。请确认本机助手已运行并与当前账号配对，然后重新保存一次，即可迁移到
+          Windows 凭据管理器；迁移完成前不会删除旧副本。
         </p>
       ) : null}
 
@@ -392,7 +389,12 @@ export function ProviderConfigCard({ provider }: ProviderConfigCardProps) {
                   <Button size="sm" variant="ghost" onClick={() => setConfirmingDelete(false)}>
                     取消
                   </Button>
-                  <Button size="sm" variant="danger" disabled={busy} onClick={() => void handleDelete()}>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    disabled={busy}
+                    onClick={() => void handleDelete()}
+                  >
                     {busyAction === 'delete' ? '删除中…' : '确认删除'}
                   </Button>
                 </>
@@ -537,7 +539,10 @@ export function ProviderConfigCard({ provider }: ProviderConfigCardProps) {
                 <p className="text-xs font-medium text-ink-soft">视觉模型（不用于文本分析）</p>
                 <ul className="mt-1 flex flex-col gap-1">
                   {visionModels.map((model) => (
-                    <li key={model.modelId} className="flex items-center gap-2 text-xs text-ink-muted">
+                    <li
+                      key={model.modelId}
+                      className="flex items-center gap-2 text-xs text-ink-muted"
+                    >
                       <Badge tone="neutral">视觉</Badge>
                       <span className="font-mono">{model.modelId}</span>
                     </li>

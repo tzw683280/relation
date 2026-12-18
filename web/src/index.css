@@ -63,8 +63,8 @@
 
   /* 字体：系统级无衬线优先 */
   --font-sans:
-    -apple-system, 'SF Pro Text', 'Inter', 'PingFang SC', 'Hiragino Sans GB',
-    'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
+    -apple-system, 'SF Pro Text', 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI',
+    'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
   --font-mono: ui-monospace, 'SFMono-Regular', 'Cascadia Mono', Consolas, monospace;
 
   /* 圆角 */
@@ -133,8 +133,7 @@
     --glass-bg-strong: #fffdfa;
     --glass-border: rgb(27 27 26 / 0.06);
     --glass-highlight: rgb(255 255 255 / 0.7);
-    --glass-shadow:
-      0 1px 0 0 var(--glass-highlight) inset, 0 14px 34px -22px rgb(27 27 26 / 0.28);
+    --glass-shadow: 0 1px 0 0 var(--glass-highlight) inset, 0 14px 34px -22px rgb(27 27 26 / 0.28);
     --glass-pop-shadow:
       0 1px 0 0 var(--glass-highlight) inset, 0 28px 60px -26px rgb(27 27 26 / 0.34);
   }
@@ -183,7 +182,6 @@
       scroll-behavior: auto !important;
     }
   }
-
 }
 
 @layer utilities {
@@ -280,12 +278,26 @@
 }
 
 @layer base {
-  input[type="checkbox"], input[type="radio"] { accent-color: var(--color-accent); }
-  input[type="file"]::file-selector-button {
-    border: 0; border-radius: .6rem; padding: .5rem .8rem; margin-right: .75rem;
-    background: var(--color-accent-soft); color: var(--color-accent); cursor: pointer;
-    font: inherit; transition: background-color .15s;
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: var(--color-accent);
   }
-  input[type="file"]:enabled:hover::file-selector-button { background: var(--color-accent-line); }
-  input[type="file"]:disabled::file-selector-button { opacity: .6; cursor: not-allowed; }
+  input[type='file']::file-selector-button {
+    border: 0;
+    border-radius: 0.6rem;
+    padding: 0.5rem 0.8rem;
+    margin-right: 0.75rem;
+    background: var(--color-accent-soft);
+    color: var(--color-accent);
+    cursor: pointer;
+    font: inherit;
+    transition: background-color 0.15s;
+  }
+  input[type='file']:enabled:hover::file-selector-button {
+    background: var(--color-accent-line);
+  }
+  input[type='file']:disabled::file-selector-button {
+    opacity: 0.6;
+    cursor: not-allowed;
+  }
 }
