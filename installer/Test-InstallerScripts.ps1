@@ -39,7 +39,21 @@ $fixtureInstallerDir = Join-Path $work 'installer'
 $output = Join-Path $work 'out'
 New-Item -ItemType Directory -Path $fixtureStage, $fixtureInstallerDir, $output -Force | Out-Null
 Set-Content -LiteralPath (Join-Path $fixtureStage 'fixture-only.txt') -Value 'This is a CI compile fixture, not a distributable application.' -Encoding ASCII
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Relation.iss') -Destination (Join-Path $fixtureInstallerDir 'Relation.iss')
+$fixtureScriptPath = Join-Path $fixtureInstallerDir 'Relation.iss'
+$fixtureScript = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Relation.iss') -Raw
+$compilerDir = Split-Path -Parent $ISCCPath
+$chineseLanguage = Join-Path $compilerDir 'Languages\ChineseSimplified.isl'
+if (-not (Test-Path -LiteralPath $chineseLanguage)) {
+    $englishLanguage = Join-Path $compilerDir 'Languages\English.isl'
+    if (-not (Test-Path -LiteralPath $englishLanguage)) {
+        throw 'Inno Setup compiler installation has neither ChineseSimplified.isl nor English.isl.'
+    }
+    # GitHub-hosted Windows images may ship Inno Setup without the optional Chinese translation.
+    # Keep the product script unchanged; substitute only the locale in this disposable compile fixture.
+    $fixtureScript = $fixtureScript.Replace('compiler:Languages\ChineseSimplified.isl', 'compiler:Languages\English.isl')
+    Write-Host 'ChineseSimplified.isl is absent from the runner image; compile fixture uses English.isl.'
+}
+Set-Content -LiteralPath $fixtureScriptPath -Value $fixtureScript -Encoding utf8BOM
 $iconDir = Join-Path $work 'assets\branding'
 New-Item -ItemType Directory -Path $iconDir -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $root 'assets\branding\relation.ico') -Destination (Join-Path $iconDir 'relation.ico')
