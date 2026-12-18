@@ -16,7 +16,7 @@ powershell -ExecutionPolicy Bypass -File installer\build.ps1
 
 签名证书应来自受信任的代码签名 CA。这个仓库没有证书、私钥、密码、云签名凭据或已配置的签名供应商；团队需自行选择并配置安全的证书托管/签名方式。不要把私钥或密码提交到仓库，也不要把自签名证书误认为可消除 Windows 的未知发布者提示。
 
-`.github/workflows/installer-validation.yml` 只在 Windows runner 上解析 PowerShell 并用隔离的虚构暂存文件编译 Inno Setup 脚本，不会生成可分发产品包，也不会执行签名或实际安装。若 runner 自带的 Inno Setup 未附简体中文语言文件，CI 只在临时副本中用英文语言文件替代该引用；发布构建仍需用包含项目所需简体中文语言文件的 Inno Setup 环境。
+`.github/workflows/installer-validation.yml` 只在 Windows runner 上解析 PowerShell 并用隔离的虚构暂存文件编译 Inno Setup 脚本，不会生成可分发产品包，也不会执行签名或实际安装。若 runner 自带的 Inno Setup 未附简体中文语言文件，CI 只在临时副本中用 Inno 自带的 `Default.isl` 替代该引用；发布构建仍需用包含项目所需简体中文语言文件的 Inno Setup 环境。
 
 ## 干净 Windows 生命周期验收
 
