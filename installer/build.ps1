@@ -8,6 +8,8 @@
 #   * .dotnet\dotnet.exe（或 PATH 中的 dotnet）可发布 net10.0-windows；
 #   * runtime\node、runtime\python、local-engine 已准备好；
 #   * .tools\InnoSetup\ISCC.exe 存在。
+# 签名发行（可选）：设置 RELATION_SIGN_CERT_SHA1 为 CurrentUser\My 中的公开代码签名证书指纹；
+# 并设置 RELATION_REQUIRE_SIGNATURE=1，构建会拒绝未签名安装包。私钥/密码不进入仓库或脚本参数。
 
 [CmdletBinding()]
 param(
@@ -64,6 +66,28 @@ if (-not (Test-Path $dotnet)) { $dotnet = 'dotnet' }
 
 $iscc = Join-Path $root '.tools\InnoSetup\ISCC.exe'
 Assert-File -Path $iscc -Description 'Inno Setup 编译器（.tools\InnoSetup\ISCC.exe）'
+
+$signingThumbprint = $env:RELATION_SIGN_CERT_SHA1
+if ($null -eq $signingThumbprint) { $signingThumbprint = '' }
+$signingThumbprint = $signingThumbprint.Replace(' ', '').Trim().ToUpperInvariant()
+$requireSignature = $env:RELATION_REQUIRE_SIGNATURE -eq '1'
+if ($requireSignature -and -not $signingThumbprint) {
+    throw 'RELATION_REQUIRE_SIGNATURE=1，但未设置 RELATION_SIGN_CERT_SHA1；拒绝生成未签名发行包。'
+}
+if ($signingThumbprint) {
+    if ($signingThumbprint -notmatch '^[0-9A-F]{40}$') {
+        throw 'RELATION_SIGN_CERT_SHA1 必须是 40 位十六进制 SHA-1 证书指纹。'
+    }
+    $signingCertificate = Get-ChildItem -Path 'Cert:\CurrentUser\My' -ErrorAction SilentlyContinue |
+        Where-Object { $_.Thumbprint -eq $signingThumbprint -and $_.HasPrivateKey } |
+        Select-Object -First 1
+    if (-not $signingCertificate) {
+        throw '当前用户证书存储区 Cert:\CurrentUser\My 中找不到对应且可用私钥的代码签名证书。'
+    }
+    if (-not (Get-Command signtool.exe -ErrorAction SilentlyContinue)) {
+        throw '已配置签名证书，但 PATH 中找不到 signtool.exe。请安装 Windows SDK 或使用已配置的签名环境。'
+    }
+}
 
 $publishDir = Join-Path $root 'launcher\publish'
 $staging = Join-Path $root 'dist\staging'
@@ -258,11 +282,36 @@ $manifestLines | Set-Content -Path $manifestPath -Encoding ASCII
 
 # 7. 编译安装包。
 Write-Host '编译 Inno Setup 安装包…'
-& $iscc '/Qp' (Join-Path $root 'installer\Relation.iss')
+$isccArguments = @('/Qp')
+if ($signingThumbprint) {
+    # Inno Setup 在编译期签 Setup 与 Uninstaller，避免仅在编译后签 Setup 导致临时自复制未签名。
+    $signToolCommand = "signtool.exe sign /sha1 $signingThumbprint /s My /fd SHA256 /tr https://timestamp.digicert.com /td SHA256 `$f"
+    $isccArguments += @('/DRelationSignToolName=RelationSignTool', "--signtool=RelationSignTool=$signToolCommand")
+}
+$isccArguments += (Join-Path $root 'installer\Relation.iss')
+& $iscc @isccArguments
 if ($LASTEXITCODE -ne 0) { throw "ISCC 编译失败（exit=$LASTEXITCODE）" }
 
 $setupPath = Join-Path $root 'dist\Relation-Setup-x64.exe'
 Assert-File -Path $setupPath -Description '安装包产物'
+
+if ($signingThumbprint) {
+    $setupSignature = Get-AuthenticodeSignature -FilePath $setupPath
+    if ($setupSignature.Status -ne 'Valid') {
+        throw "安装包 Authenticode 签名无效：$($setupSignature.Status) $($setupSignature.StatusMessage)"
+    }
+    $actualThumbprint = $setupSignature.SignerCertificate.Thumbprint.Replace(' ', '').ToUpperInvariant()
+    if ($actualThumbprint -ne $signingThumbprint) {
+        throw "安装包签名证书指纹不匹配：期望 $signingThumbprint，实际 $actualThumbprint"
+    }
+    Write-Host "安装包签名验证通过：$actualThumbprint"
+}
+elseif ($requireSignature) {
+    throw 'RELATION_REQUIRE_SIGNATURE=1，但安装包未签名。'
+}
+else {
+    Write-Warning '此构建未签名。正式发行请配置 RELATION_SIGN_CERT_SHA1，并设置 RELATION_REQUIRE_SIGNATURE=1。'
+}
 
 $setupHash = (Get-FileHash -Path $setupPath -Algorithm SHA256).Hash.ToLowerInvariant()
 "$setupHash  Relation-Setup-x64.exe" |
