@@ -83,6 +83,17 @@ function stageOf(overrides: Partial<ArchiveStageRecord> = {}): ArchiveStageRecor
 }
 
 describe('六维指标', () => {
+  it('互动频率按跨过的自然日计算，即使会话持续不到 24 小时', () => {
+    const midnight = new Date(2026, 0, 6).getTime()
+    const messages = Array.from({ length: 12 }, (_, index) => ({
+      ...message(`night-${index}`, 0, 0, index % 2 === 0, '晚安'),
+      timestamp: midnight + (index - 6) * 60_000,
+    }))
+    const frequency = computeDimensionMetrics(messages).find(({ key }) => key === 'frequency')
+    expect(frequency?.sample.spanDays).toBe(2)
+    expect(frequency?.value).toBe(100)
+  })
+
   it('始终返回固定六个维度，且数值在 0-100 之间', () => {
     const messages: AnalysisSourceMessage[] = []
     for (let day = 0; day < 6; day += 1) {

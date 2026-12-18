@@ -161,10 +161,16 @@ export function computeDimensionMetrics(messages: AnalysisSourceMessage[]): Dime
   const timestamps = timed
     .map((message) => message.timestamp)
     .filter((value): value is number => typeof value === 'number')
+  const firstAt = timestamps[0]
+  const lastAt = timestamps.at(-1)
+  // Both sides of the ratio count local calendar days. UTC arithmetic on the day
+  // labels avoids off-by-one results across midnight and daylight saving changes.
   const spanDays =
-    timestamps.length > 0
-      ? Math.max(1, Math.floor((Math.max(...timestamps) - Math.min(...timestamps)) / DAY_MS) + 1)
-      : 0
+    firstAt === undefined || lastAt === undefined
+      ? 0
+      : (Date.parse(`${dayKey(lastAt)}T00:00:00Z`) - Date.parse(`${dayKey(firstAt)}T00:00:00Z`)) /
+          DAY_MS +
+        1
   const sample = { textMessages: text.length, spanDays }
   const confidence = confidenceOf(text.length)
 
