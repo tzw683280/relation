@@ -1,6 +1,8 @@
 import { apiRequest } from '@/lib/api-client'
 import { fetchMediaBlob, listMedia } from '@/features/media/api'
-import { buildZip } from './zip'
+import { assetUrl } from '@/lib/assets'
+import { htmlStart } from './offline-html'
+import { streamZip } from './zip'
 
 const formats = {
   txt: ['txt', 'text/plain'],
@@ -13,7 +15,12 @@ const formats = {
 } as const
 export type ExportFormat = keyof typeof formats
 
-interface ExportContact {
+export interface ExportContact {
+  avatarUrl?: string | null
+  source?: string
+  metadata?: Record<string, unknown>
+  snapshot?: string
+  expected?: number
   id: string
   displayName: string
   kind: 'direct' | 'group'
@@ -111,8 +118,17 @@ function exportRow(message: ExportMessage, contact: ExportPage['contact']) {
   const account =
     contact.source === 'qq' ? /^qq:([1-9]\d{4,19}):/.exec(contact.externalId ?? '')?.[1] : null
   return {
+    formatVersion: 'relation.chat.v1',
+    externalId: message.externalId,
+    quote:
+      typeof object(metadata.quote)?.text === 'string'
+        ? {
+            text: String(object(metadata.quote)?.text),
+            senderName: boundedString(object(metadata.quote)?.senderName),
+          }
+        : null,
     platform: contact.source,
-    accountId: account ?? null,
+    accountId: account ?? /^wx:([^:]+):/.exec(contact.externalId ?? '')?.[1] ?? null,
     conversationId: message.conversationExternalId,
     conversation: message.conversationTitle,
     messageId: boundedString(metadata.sourceMessageId) ?? message.externalId,
@@ -134,7 +150,9 @@ type Row = ReturnType<typeof exportRow>
 
 function presentation(row: Row) {
   const type = kindLabels[row.type] ?? row.type
-  const content = row.content ?? (row.type === 'text' ? '' : `[${type}]`)
+  const content =
+    (row.quote ? `引用 ${row.quote.senderName ?? ''}：${row.quote.text}\n` : '') +
+    (row.content ?? (row.type === 'text' ? '' : `[${type}]`))
   const references = [
     ...(row.messageId ? [`消息 ID ${row.messageId}`] : []),
     ...(row.replyTo ? [`引用 ${row.replyTo}`] : []),
@@ -146,35 +164,17 @@ function presentation(row: Row) {
   return { type, content, references }
 }
 
-function renderRow(
-  format: ExportFormat,
-  row: Row,
-  first: boolean,
-  images?: Map<string, string>,
-): string {
+function renderRow(format: ExportFormat, row: Row, first: boolean, day?: string): string {
   if (format === 'json') return `${first ? '' : ','}\n${JSON.stringify(row)}`
   if (format === 'jsonl') return `${JSON.stringify(row)}\n`
   const { type, content, references } = presentation(row)
-  if (format === 'html') {
-    const figures = row.media
-      .filter(
-        (media) =>
-          media.sha256 && images?.has(media.sha256) && ['image', 'sticker'].includes(media.kind),
-      )
-      .map((media) => {
-        const label = kindLabels[media.kind] ?? media.kind
-        return `<figure><img src="${images?.get(media.sha256 as string)}" alt="${escapeHtml(label)}" loading="lazy"><figcaption>${escapeHtml(label)}${media.name ? ` · ${escapeHtml(media.name)}` : ''}</figcaption></figure>`
-      })
-      .join('')
-    return `<article><header>${escapeHtml(row.sender)} · ${escapeHtml(row.time)} · ${escapeHtml(type)} · ${escapeHtml(row.conversation)}</header><p>${escapeHtml(content)}</p>${figures}<small>${escapeHtml(references)}</small></article>\n`
-  }
   if (format === 'markdown') {
     const context = [row.sender, row.time, type, row.conversation].map(markdown).join(' · ')
     const quoted = content
       .split(/\r?\n/)
       .map((line) => `> ${markdown(line)}`)
       .join('\n')
-    return `**${context}**\n\n${quoted}\n\n${references ? `${markdown(references)}\n\n` : ''}`
+    return `${day ? '## ' + day + '\n\n' : ''}**${context}**\n\n${quoted}\n\n${references ? `${markdown(references)}\n\n` : ''}`
   }
   if (format === 'csv')
     return (
@@ -192,33 +192,42 @@ function renderHeader(
   const range = { start: options.start ?? null, end: options.end ?? null }
   const title = `${contact.name}（${options.contact.kind === 'group' ? '群聊' : '单聊'}）`
   if (format === 'json')
-    return `{"contact":${JSON.stringify({ name: contact.name, kind: options.contact.kind, platform: contact.source })},"range":${JSON.stringify(range)},"messages":[`
+    return `{"formatVersion":"relation.chat.v1","contact":${JSON.stringify({ name: contact.name, kind: options.contact.kind, platform: contact.source })},"range":${JSON.stringify(range)},"messages":[`
   if (format === 'jsonl') return ''
   if (format === 'csv') return '\uFEFF时间,发送者,类型,内容,会话,来源标识\r\n'
   if (format === 'markdown') return `# ${markdown(title)}\n\n`
   if (format === 'txt') return `${title}\n\n`
-  return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:"><title>${escapeHtml(title)}</title><style>body{font-family:system-ui,sans-serif;max-width:52rem;margin:2rem auto;padding:0 1rem}article{border:1px solid #ccc;border-radius:8px;padding:1rem;margin:1rem 0}article p{white-space:pre-wrap;overflow-wrap:anywhere}header,small,figcaption{color:#555}figure{margin:.75rem 0}figure img{max-width:100%;height:auto;border-radius:6px}</style><body><h1>${escapeHtml(title)}</h1>\n`
+  return htmlStart(title, crypto.randomUUID().replaceAll('-', ''), options.avatar ?? '')
 }
 
 interface WritableFile {
-  write: (content: string) => Promise<void>
+  write: (content: string | Uint8Array) => Promise<void>
   close: () => Promise<void>
   abort: () => Promise<void>
 }
-
 interface SaveFilePickerWindow extends Window {
   showSaveFilePicker?: (options: {
     suggestedName: string
     types: Array<{ description: string; accept: Record<string, string[]> }>
-  }) => Promise<{ createWritable: () => Promise<WritableFile> }>
+  }) => Promise<{ createWritable: () => Promise<WritableFile>; getFile?: () => Promise<File> }>
 }
 
-interface ExportOptions {
+export interface ExportOptions {
   token: string
   contact: ExportContact
   format: ExportFormat
   start?: string
   end?: string
+  signal?: AbortSignal
+  onProgress?: (n: number) => void
+  anonymous?: boolean
+  excludeSystem?: boolean
+  hideTime?: boolean
+  hideMedia?: boolean
+  hideQuote?: boolean
+  includeAvatar?: boolean
+  avatar?: string
+  rangeName?: string
 }
 
 /**
@@ -289,91 +298,237 @@ const MEDIA_EXT: Record<string, string> = {
   'image/bmp': 'bmp',
 }
 
-export async function exportConversation(
-  options: ExportOptions,
-): Promise<{ count: number; fileName: string; method: 'picker' | 'download' }> {
-  const { format, contact, token } = options
-  if (format === 'zip') return exportConversationZip(options)
-  const [extension, mime] = formats[format]
-  const safeName = [...contact.displayName]
-    .map((char) => (char.charCodeAt(0) < 32 || /[\\/:*?"<>|]/.test(char) ? '_' : char))
-    .slice(0, 60)
+function queryFor(o: ExportOptions) {
+  const params = new URLSearchParams({ contactId: o.contact.id })
+  if (o.start) params.set('start', o.start)
+  if (o.end) params.set('end', o.end)
+  if (o.excludeSystem) params.set('excludeSystem', '1')
+  if (o.contact.snapshot) params.set('snapshot', o.contact.snapshot)
+  return params
+}
+
+export async function estimateExport(o: ExportOptions) {
+  const p = queryFor(o)
+  p.set('countOnly', '1')
+  return apiRequest<{ count: number; snapshot: string }>(
+    '/api/v1/messages/export-page?' + p.toString(),
+    {
+      token: o.token,
+      signal: o.signal,
+    },
+  )
+}
+
+function filename(o: ExportOptions, index: number) {
+  const raw = o.anonymous ? '会话' : o.contact.displayName
+  const name = [...raw]
+    .map((c) => (c.charCodeAt(0) < 32 || /[\\/:*?"<>|]/.test(c) ? '_' : c))
+    .slice(0, 48)
     .join('')
-  const fileName = `${safeName || 'chat'}-${new Date().toISOString().slice(0, 10)}.${extension}`
-  const pickerWindow = window as SaveFilePickerWindow
-  // Invoke the picker inside the click's user activation, before any API request.
+    .replace(/[. ]+$/, '')
+  return (
+    String(index + 1).padStart(2, '0') +
+    '-' +
+    (name || '聊天') +
+    '-' +
+    (o.rangeName ?? '全部时间') +
+    '.' +
+    formats[o.format][0]
+  )
+}
+
+async function renderConversation(
+  o: ExportOptions,
+  write: (part: string) => Promise<void>,
+  mediaIds?: Set<string>,
+) {
+  const { contact, token, format, signal } = o
+  const search = queryFor(o)
+  let count = 0,
+    lastDay = ''
+  const images = new Map<string, string>(),
+    aliases = new Map<string, string>()
+  const budget = { bytes: 0, count: 0 }
+  let avatar = ''
+  if (
+    format === 'html' &&
+    o.includeAvatar &&
+    !o.anonymous &&
+    contact.kind === 'direct' &&
+    contact.avatarUrl?.startsWith('/api/v1/qq-avatars/')
+  ) {
+    try {
+      const response = await fetch(assetUrl(contact.avatarUrl)!, { signal, redirect: 'error' })
+      if (response.ok) {
+        const blob = await response.blob()
+        if (/^image\/(png|jpeg|webp|gif)$/.test(blob.type) && blob.size <= 1024 * 1024)
+          avatar = await blobToDataUrl(blob)
+      }
+    } catch {
+      signal?.throwIfAborted()
+    }
+  }
+  for (;;) {
+    signal?.throwIfAborted()
+    const page = await apiRequest<ExportPage>('/api/v1/messages/export-page?' + search.toString(), {
+      token,
+      signal,
+    })
+    if (count === 0) {
+      if (!page.items.length) throw new Error('所选范围没有消息，或数据已变化，请刷新后重试')
+      await write(
+        renderHeader(
+          format,
+          { ...page.contact, name: o.anonymous ? '会话' : page.contact.name },
+          { ...o, avatar },
+        ),
+      )
+    }
+    const rows = page.items.map((m) => {
+      const r = exportRow(m, page.contact)
+      r.accountId ??= boundedString(contact.metadata?.accountWxid)
+      if (o.hideTime) r.time = ''
+      if (o.hideQuote) {
+        r.quote = null
+        r.replyTo = null
+      }
+      if (o.hideMedia && ['image', 'voice', 'video', 'file', 'sticker'].includes(r.type)) {
+        r.media = []
+        if (!r.content || /^\[[^\]]+\]$/.test(r.content)) r.content = ''
+      }
+      if (o.anonymous) {
+        const key = r.senderId || r.sender
+        if (!aliases.has(key)) aliases.set(key, '成员 ' + (aliases.size + 1))
+        r.sender = r.senderIsSelf ? '我' : aliases.get(key)!
+        r.accountId = r.senderId = r.conversationId = r.messageId = r.externalId = r.replyTo = null
+        r.conversation = '会话'
+        if (r.quote) r.quote.senderName = null
+        r.media = []
+      }
+      if (mediaIds)
+        for (const m of r.media)
+          if (m.sha256 && ['image', 'sticker'].includes(m.kind)) mediaIds.add(m.sha256)
+      return { ...r, conversationKind: contact.kind }
+    })
+    if (format === 'html') {
+      for (const r of rows) {
+        signal?.throwIfAborted()
+        if (!o.hideMedia) await inlineRowMedia(r, token, images, budget)
+      }
+      const records = rows.map((r) => {
+        const { type, references } = presentation(r)
+        return {
+          sender: r.sender,
+          self: r.senderIsSelf,
+          time: r.time,
+          type,
+          content: r.content ?? '[' + type + ']',
+          references,
+          quote: r.quote ? [r.quote.senderName, r.quote.text].filter(Boolean).join(' · ') : '',
+          images: r.media.flatMap((m) =>
+            m.sha256 && images.has(m.sha256) ? [images.get(m.sha256)] : [],
+          ),
+        }
+      })
+      await write('<template>' + escapeHtml(JSON.stringify(records)) + '</template>\n')
+      count += rows.length
+    } else {
+      await write(
+        rows
+          .map((r) => {
+            const day = r.time ? new Date(r.time).toLocaleDateString('zh-CN') : ''
+            const heading = day !== lastDay ? day : ''
+            lastDay = day
+            return renderRow(format, r, count++ === 0, heading)
+          })
+          .join(''),
+      )
+    }
+    o.onProgress?.(rows.length)
+    if (!page.next) break
+    if (search.get('afterId') === page.next.afterId) throw new Error('导出分页没有前进，已停止保存')
+    for (const [k, v] of Object.entries(page.next)) search.set(k, v)
+  }
+  if (contact.expected !== undefined && contact.expected !== count)
+    throw new Error('消息数量发生变化，请重新估算后导出')
+  if (format === 'json') await write('\n],"count":' + count + '}\n')
+  if (format === 'html') await write('</body></html>\n')
+  return count
+}
+
+export async function exportMany(options: ExportOptions, contacts: ExportContact[]) {
+  const multi = contacts.length > 1
+  const [extension, mime] = formats[multi ? 'zip' : options.format]
+  const fileName = multi
+    ? 'Relation-' + (options.rangeName ?? '全部时间') + '.zip'
+    : filename(options, 0)
   let handle
   try {
-    handle = await pickerWindow.showSaveFilePicker?.({
+    handle = await (window as SaveFilePickerWindow).showSaveFilePicker?.({
       suggestedName: fileName,
-      types: [{ description: '聊天记录文件', accept: { [mime]: [`.${extension}`] } }],
+      types: [{ description: '聊天记录', accept: { [mime]: ['.' + extension] } }],
     })
-  } catch (error) {
-    if (!(
-      error instanceof DOMException && ['SecurityError', 'NotSupportedError'].includes(error.name)
-    ))
-      throw error
+  } catch (e) {
+    if (!(e instanceof DOMException && ['SecurityError', 'NotSupportedError'].includes(e.name)))
+      throw e
   }
   const writable = await handle?.createWritable()
-  const fallback: string[] = []
-  let bytes = 0
-  const encoder = new TextEncoder()
-  const write = async (chunk: string) => {
+  const chunks: BlobPart[] = []
+  let bytes = 0,
+    count = 0
+  const write = async (chunk: string | Uint8Array) => {
+    options.signal?.throwIfAborted()
     if (writable) {
       await writable.write(chunk)
       return
     }
-    bytes += encoder.encode(chunk).byteLength
+    bytes += typeof chunk === 'string' ? new TextEncoder().encode(chunk).length : chunk.byteLength
     if (bytes > 16 * 1024 * 1024)
-      throw new Error('当前浏览器不支持流式保存，下载上限为 16 MiB。请缩小时间范围。')
-    fallback.push(chunk)
+      throw new Error('此浏览器不支持流式保存，请使用桌面版或缩小至 16 MiB 内')
+    chunks.push(typeof chunk === 'string' ? chunk : new Uint8Array(chunk))
   }
-
-  const search = new URLSearchParams({ contactId: contact.id })
-  if (options.start) search.set('start', options.start)
-  if (options.end) search.set('end', options.end)
-  let count = 0
-  const images = new Map<string, string>()
-  const budget: InlineBudget = { bytes: 0, count: 0 }
   try {
-    for (;;) {
-      const page = await apiRequest<ExportPage>(`/api/v1/messages/export-page?${search}`, { token })
-      if (count === 0) {
-        if (!page.items.length) throw new Error('所选时间范围内没有可导出的消息')
-        await write(renderHeader(format, page.contact, options))
+    if (multi) {
+      const zip = streamZip(write)
+      for (const [index, contact] of contacts.entries()) {
+        const o = { ...options, contact }
+        await zip.entry(filename(o, index), async (append) => {
+          count += await renderConversation(o, append)
+        })
       }
-      const rows = page.items.map((message) => exportRow(message, page.contact))
-      if (format === 'html') {
-        // 仅当消息确实引用已提取媒体时才读取文件；普通导出不会触碰媒体。
-        await Promise.all(rows.map((row) => inlineRowMedia(row, token, images, budget)))
-      }
-      const chunk = rows.map((row) => renderRow(format, row, count++ === 0, images)).join('')
-      await write(chunk)
-      if (!page.next) break
-      if (search.get('afterId') === page.next.afterId)
-        throw new Error('导出分页没有前进，已停止保存')
-      for (const [key, value] of Object.entries(page.next)) search.set(key, value)
+      await zip.finish()
+    } else if (options.format === 'zip') {
+      const zip = streamZip(write)
+      const shas = new Set<string>()
+      await zip.entry('chat.txt', async (append) => {
+        count = await renderConversation(
+          { ...options, format: 'txt', onProgress: undefined },
+          append,
+        )
+      })
+      await zip.entry('chat.json', async (append) => {
+        if (count !== (await renderConversation({ ...options, format: 'json' }, append, shas)))
+          throw new Error('消息数量变化，请重新导出')
+      })
+      await addMedia(zip, options, shas)
+      await zip.finish()
+    } else count = await renderConversation(options, write)
+    options.signal?.throwIfAborted()
+    if (writable) await writable.close()
+    else downloadBlob(new Blob(chunks, { type: mime }), fileName)
+    return {
+      count,
+      fileName,
+      method: writable ? ('picker' as const) : ('download' as const),
+      getFile: handle?.getFile?.bind(handle),
     }
-    if (format === 'json') await write(`\n],"count":${count}}\n`)
-    if (format === 'html') await write('</body></html>\n')
-    if (writable) {
-      await writable.close()
-      return { count, fileName, method: 'picker' }
-    }
-  } catch (error) {
+  } catch (e) {
     await writable?.abort().catch(() => undefined)
-    throw error
+    throw e
   }
-
-  const url = URL.createObjectURL(new Blob(fallback, { type: `${mime};charset=utf-8` }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = fileName
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 0)
-  return { count, fileName, method: 'download' }
+}
+export async function exportConversation(options: ExportOptions) {
+  return exportMany(options, [options.contact])
 }
 
 /**
@@ -382,60 +537,13 @@ export async function exportConversation(
  * 只有用户显式选择 ZIP 才会打包媒体；单文件超过 20 MiB 或总量超过 200 MiB 时跳过，
  * 文本消息始终完整导出，不因媒体缺失而失败。
  */
-export async function exportConversationZip(
+async function addMedia(
+  zip: ReturnType<typeof streamZip>,
   options: ExportOptions,
-): Promise<{ count: number; fileName: string; method: 'download' }> {
-  const { contact, token } = options
-  const safeName = [...contact.displayName]
-    .map((char) => (char.charCodeAt(0) < 32 || /[\\/:*?"<>|]/.test(char) ? '_' : char))
-    .slice(0, 60)
-    .join('')
-  const fileName = `${safeName || 'chat'}-${new Date().toISOString().slice(0, 10)}.zip`
-  const search = new URLSearchParams({ contactId: contact.id })
-  if (options.start) search.set('start', options.start)
-  if (options.end) search.set('end', options.end)
-
-  const rows: Row[] = []
-  let pageContact: ExportPage['contact'] = {
-    source: contact.kind === 'group' ? 'wechat' : 'wechat',
-    externalId: null,
-    name: contact.displayName,
-  }
-  for (;;) {
-    const page = await apiRequest<ExportPage>(`/api/v1/messages/export-page?${search}`, { token })
-    pageContact = page.contact
-    if (rows.length === 0 && page.items.length === 0) {
-      throw new Error('所选时间范围内没有可导出的消息')
-    }
-    rows.push(...page.items.map((message) => exportRow(message, page.contact)))
-    if (!page.next) break
-    if (search.get('afterId') === page.next.afterId) throw new Error('导出分页没有前进，已停止保存')
-    for (const [key, value] of Object.entries(page.next)) search.set(key, value)
-  }
-
-  const encoder = new TextEncoder()
-  const textBody = rows.map((row) => renderRow('txt', row, false)).join('')
-  const jsonBody =
-    renderHeader('json', pageContact, options) +
-    rows.map((row) => JSON.stringify(row)).join(',\n') +
-    `\n],"count":${rows.length}}\n`
-
-  const entries = [
-    {
-      name: 'chat.txt',
-      data: encoder.encode(renderHeader('txt', pageContact, options) + textBody),
-    },
-    { name: 'chat.json', data: encoder.encode(jsonBody) },
-  ]
-  const shas = [
-    ...new Set(
-      rows.flatMap((row) =>
-        row.media
-          .filter((media) => media.sha256 && ['image', 'sticker'].includes(media.kind))
-          .map((media) => media.sha256 as string),
-      ),
-    ),
-  ]
+  shas: Set<string>,
+) {
+  const { token, contact, signal } = options
+  if (!shas.size) return
   let total = 0
   const thumbnails = new Map<string, string>()
   try {
@@ -447,38 +555,27 @@ export async function exportConversationZip(
   } catch {
     // 没有媒体统计时只导出原图引用。
   }
+  const added = new Set<string>()
+  async function append(sha: string, thumb = false) {
+    signal?.throwIfAborted()
+    if (added.has(sha) || !/^[0-9a-f]{64}$/i.test(sha)) return
+    const blob = await fetchMediaBlob(token, sha).catch(() => null)
+    if (
+      !blob ||
+      blob.size > (thumb ? 2 : 20) * 1024 * 1024 ||
+      total + blob.size > 200 * 1024 * 1024
+    )
+      return
+    const path =
+      (thumb ? 'media/thumbnails/' : 'media/') + sha + '.' + (MEDIA_EXT[blob.type] ?? 'bin')
+    await zip.entry(path, async (write) => write(new Uint8Array(await blob.arrayBuffer())))
+    added.add(sha)
+    total += blob.size
+  }
   for (const sha of shas) {
     if (total >= 200 * 1024 * 1024) break
-    try {
-      const blob = await fetchMediaBlob(token, sha)
-      if (blob.size > 20 * 1024 * 1024 || total + blob.size > 200 * 1024 * 1024) continue
-      const extension = MEDIA_EXT[blob.type] ?? 'bin'
-      entries.push({
-        name: `media/${sha}.${extension}`,
-        data: new Uint8Array(await blob.arrayBuffer()),
-      })
-      total += blob.size
-
-      const thumbSha = thumbnails.get(sha)
-      if (thumbSha && total < 200 * 1024 * 1024) {
-        try {
-          const thumb = await fetchMediaBlob(token, thumbSha)
-          if (thumb.size <= 2 * 1024 * 1024) {
-            entries.push({
-              name: `media/thumbnails/${thumbSha}.${MEDIA_EXT[thumb.type] ?? 'bin'}`,
-              data: new Uint8Array(await thumb.arrayBuffer()),
-            })
-            total += thumb.size
-          }
-        } catch {
-          // 缩略图缺失时保留原图即可。
-        }
-      }
-    } catch {
-      // 媒体缺失时仍导出文本，占位信息保留在 chat.txt / chat.json 中。
-    }
+    await append(sha)
+    const thumb = thumbnails.get(sha)
+    if (thumb) await append(thumb, true)
   }
-
-  downloadBlob(buildZip(entries), fileName)
-  return { count: rows.length, fileName, method: 'download' }
 }

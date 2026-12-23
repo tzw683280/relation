@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { refreshProfiles } from '@/features/contacts/profile-sync'
+import { sourceUnavailable } from '@/features/contacts/source-presence'
+import { useRef, useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { AppError } from '@/lib/errors'
@@ -69,30 +71,50 @@ export function ContactsPage() {
   const [error, setError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
 
-  const load = useCallback(async () => {
-    if (!authenticated) return
-    setLoading(true)
-    setError(null)
-    try {
-      const nextItems = await listContactOverview(requireToken(), platform)
-      // 快速来回切换平台时，丢弃已经过期的请求结果。
-      if (usePlatformStore.getState().platform !== platform) return
-      setItems(nextItems)
-      // 历史联系人缺头像时静默补全，无需重新导入。
-      if (nextItems.some((contact) => !contact.avatarUrl)) {
-        void maybeRepairContactAvatars(platform).then((repaired) => {
-          if (repaired > 0 && usePlatformStore.getState().platform === platform) {
-            setReloadKey((value) => value + 1)
+  const requestId = useRef(0)
+  const [notice, setNotice] = useState('')
+  const load = useCallback(
+    async (sync?: CloudContactOverview[]) => {
+      const request = ++requestId.current
+      if (!authenticated) return
+      setLoading(true)
+      setError(null)
+      try {
+        if (sync) {
+          setNotice('')
+          try {
+            const summary = await refreshProfiles(requireToken(), platform, sync)
+            if (request === requestId.current) setNotice(summary)
+          } catch (cause) {
+            if (request === requestId.current)
+              setNotice(
+                (cause instanceof Error ? cause.message : '同步失败') + ' · 已保留原资料，请重试',
+              )
           }
-        })
+        } else setNotice('')
+        const nextItems = await listContactOverview(requireToken(), platform)
+        // 快速来回切换平台时，丢弃已经过期的请求结果。
+        if (request !== requestId.current || usePlatformStore.getState().platform !== platform)
+          return
+        setItems(nextItems)
+        // 历史联系人缺头像时静默补全，无需重新导入。
+        if (nextItems.some((contact) => !contact.avatarUrl)) {
+          void maybeRepairContactAvatars(platform).then((repaired) => {
+            if (repaired > 0 && usePlatformStore.getState().platform === platform) {
+              setReloadKey((value) => value + 1)
+            }
+          })
+        }
+      } catch (cause) {
+        if (request !== requestId.current || usePlatformStore.getState().platform !== platform)
+          return
+        setError(cause instanceof AppError ? cause.message : '读取联系人失败')
+      } finally {
+        if (request === requestId.current) setLoading(false)
       }
-    } catch (cause) {
-      if (usePlatformStore.getState().platform !== platform) return
-      setError(cause instanceof AppError ? cause.message : '读取联系人失败')
-    } finally {
-      setLoading(false)
-    }
-  }, [authenticated, platform])
+    },
+    [authenticated, platform],
+  )
 
   useEffect(() => {
     // 放到下一轮事件循环，避免 effect 内同步 setState 造成级联渲染。
@@ -149,6 +171,14 @@ export function ContactsPage() {
         }
       />
       <PlatformSwitcher />
+      {error && items.length === 0 && (
+        <p role="alert" className="text-danger">
+          {error}{' '}
+          <Button disabled={loading} size="sm" variant="ghost" onClick={() => void load()}>
+            重试
+          </Button>
+        </p>
+      )}
 
       {!authenticated ? (
         <EmptyState
@@ -170,8 +200,8 @@ export function ContactsPage() {
       ) : (
         <>
           <div className="flex flex-col gap-3">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-              <div className="w-full sm:max-w-xs">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <div className="w-full sm:max-w-md">
                 <Input
                   label={`搜索${platformLabels[platform]}联系人`}
                   placeholder={platform === 'qq' ? 'QQ 昵称、备注或群名' : '微信昵称、备注或群名'}
@@ -185,13 +215,18 @@ export function ContactsPage() {
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => void load()}
+                  onClick={() => void load(items)}
                   disabled={loading}
                 >
                   {loading ? '刷新中…' : '刷新'}
                 </Button>
               </div>
             </div>
+            {notice && (
+              <p role="status" className="text-sm text-ink-muted">
+                {notice}
+              </p>
+            )}
             <Tabs
               items={filterItems.map((item) => ({ ...item, count: counts[item.value] }))}
               value={filter}
@@ -242,7 +277,7 @@ export function ContactsPage() {
                   <li key={contact.id}>
                     <Link
                       to={routes.contactDetail(contact.id)}
-                      className="flex items-center gap-4 px-4 py-3.5 transition-colors duration-150 ease-[var(--ease-soft)] hover:bg-surface-muted"
+                      className="contact-row flex items-center gap-4 px-4 py-3.5"
                     >
                       <ContactAvatar
                         name={contact.displayName}
@@ -264,6 +299,9 @@ export function ContactsPage() {
                             <Badge tone="outline">
                               {platformLabelsBySource[contact.source] ?? contact.source}
                             </Badge>
+                          ) : null}
+                          {sourceUnavailable(contact) ? (
+                            <Badge tone="warn">来源已删除 · 仅保留本机档案</Badge>
                           ) : null}
                         </div>
                         <span className="truncate text-[12px] text-ink-muted">

@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import hashlib
+import threading
 import os
 import re
 import sqlite3
@@ -26,11 +27,12 @@ from .game_emojis import describe_game
 
 try:
     import zstandard as zstd
-    _ZSTD = zstd.ZstdDecompressor()
+    _ZSTD = threading.local()
 except ImportError:                                     # pragma: no cover
     _ZSTD = None
 
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
+MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 
 # ---------------------------------------------------------------------------
 # 消息类型表
@@ -178,8 +180,18 @@ def to_text(value) -> str:
             if _ZSTD is None:
                 return ""
             try:
-                return _ZSTD.decompress(b, max_output_size=4 * 1024 * 1024).decode(
-                    "utf-8", "ignore")
+                decoder = getattr(_ZSTD, "decoder", None)
+                if decoder is None:
+                    decoder = _ZSTD.decoder = zstd.ZstdDecompressor()
+                # A stream read can return a valid-looking prefix of an unfinished
+                # frame. One-shot decoding requires EOF, but max_output_size only
+                # bounds frames whose declared content size is unknown.
+                size = zstd.frame_content_size(b)
+                if size > MAX_MESSAGE_BYTES or size == 0:
+                    return ""
+                plain = decoder.decompress(b, max_output_size=MAX_MESSAGE_BYTES,
+                                           allow_extra_data=False)
+                return plain.decode("utf-8", "replace")
             except Exception:                            # noqa: BLE001
                 return ""
         txt = b.decode("utf-8", "ignore")
@@ -198,10 +210,11 @@ def decode_content(message_content, compress_content) -> str:
     """按 4.x 规则取正文：ZSTD 解压 / compress_content / 裸文本。"""
     for blob in (message_content, compress_content):
         if isinstance(blob, (bytes, bytearray)) and bytes(blob)[:4] == ZSTD_MAGIC:
-            t = to_text(blob)
-            if t:
-                return t
+            # A preview in the other column must not replace a damaged body.
+            return to_text(blob)
     for blob in (compress_content, message_content):
+        if isinstance(blob, (bytes, bytearray)) and blob[:4] == ZSTD_MAGIC:
+            continue
         t = to_text(blob)
         if t and t.strip():
             t = t.strip()
@@ -277,6 +290,7 @@ class Wx4Data:
 
     def __init__(self, decrypted_dir: str, wxid: str = "", progress=None,
                  account_dir: str | None = None, *, identity_from=None):
+        self.partial = False
         self.root = decrypted_dir
         self.wxid = wxid
         self.progress = progress or (lambda m: None)
@@ -293,6 +307,7 @@ class Wx4Data:
         self.biz_usernames: set[str] = set()
         self.me: dict = {}
         self.msg_dbs: list[sqlite3.Connection] = []
+        self.msg_shards: dict[int, sqlite3.Connection] = {}
         self.media_dbs: list[sqlite3.Connection] = []
         try:
             self._scan_dbs()
@@ -315,21 +330,31 @@ class Wx4Data:
 
     # -- 库发现与连接 ------------------------------------------------------
     def _scan_dbs(self):
-        msg_found: list[tuple[str, sqlite3.Connection]] = []
+        msg_found: list[tuple[str, int, sqlite3.Connection]] = []
         media_found: list[tuple[str, sqlite3.Connection]] = []
         for rel in self._iter_db_rel():
             base = re.sub(r"\s*\([^)]*\)\.db$", ".db", os.path.basename(rel))
             self._db_locations.setdefault(base, rel)
             con = self._open(rel)
             if con is None:
+                self.partial = True
                 continue
-            if re.fullmatch(r"(?:biz_)?message_\d*\.db", base):
-                msg_found.append((rel, con))
+            match = re.fullmatch(r"(biz_)?message_(\d*)\.db", base)
+            if match:
+                shard = int(match[2] or 0)
+                msg_found.append((rel, -1 - shard if match[1] else shard, con))
             elif re.fullmatch(r"media_\d*\.db", base):
                 media_found.append((rel, con))
         msg_found.sort(key=lambda x: x[0])
         media_found.sort(key=lambda x: x[0])
-        self.msg_dbs = [c for _rel, c in msg_found]
+        # Never renumber surviving shards when one copy fails or message_10
+        # sorts before message_2. Reserve negative numbers for biz_message.
+        for _, shard, con in msg_found:
+            if shard in self.msg_shards:
+                self.partial = True
+                continue
+            self.msg_shards[shard] = con
+        self.msg_dbs = list(self.msg_shards.values())
         self.media_dbs = [c for _rel, c in media_found]
         self.progress("装载 %d 个消息库、%d 个语音库" % (len(self.msg_dbs), len(self.media_dbs)))
 
@@ -378,6 +403,7 @@ class Wx4Data:
         self._tables.clear()
         self._names_by_db.clear()
         self.msg_dbs.clear()
+        self.msg_shards.clear()
         self.media_dbs.clear()
 
     # -- 联系人 ------------------------------------------------------------
@@ -389,15 +415,19 @@ class Wx4Data:
         con = self._contact_con()
         if con is None:
             self.progress("未找到 contact.db")
+            self.partial = True
             return
+        loaded_table = False
         for table in ("contact", "stranger"):
             if table not in self.tables_of(con):
                 continue
+            loaded_table = True
             try:
                 # Optional columns differ between 4.x releases. A missing
                 # description/avatar column must not discard every contact.
                 rows = con.execute('select * from "%s"' % table)
             except sqlite3.Error:
+                self.partial = True
                 continue
             for r in rows:
                 d = dict(r)
@@ -405,7 +435,9 @@ class Wx4Data:
                               'big_head_url','small_head_url','description'):
                     if field in d and isinstance(d[field],bytes):
                         try:d[field]=d[field].decode('utf-8')
-                        except UnicodeDecodeError:d[field]=''
+                        except UnicodeDecodeError:
+                            d[field] = None
+                            self.partial = True
                 d["_table"] = table
                 if d.get("id") is not None:
                     self.contacts.setdefault("#id:%s" % d["id"], d)
@@ -413,6 +445,8 @@ class Wx4Data:
                 if username:
                     d['username'] = username
                     self.contacts.setdefault(username, d)
+        if not loaded_table:
+            self.partial = True
         if self.wxid:
             # Older builds persisted the account-directory suffix as the wxid.
             if self.wxid not in self.contacts:
@@ -426,6 +460,9 @@ class Wx4Data:
         con = self._contact_con()
         if con is None:
             return
+        if 'chat_room' not in self.tables_of(con):
+            self.partial = True
+            return
         try:
             room_ids = {}
             for row in con.execute('SELECT * FROM chat_room'):
@@ -436,6 +473,7 @@ class Wx4Data:
                     if room.get('id') is not None:room_ids[room['id']] = username
             rows = con.execute("select room_id,member_id from chatroom_member").fetchall()
         except sqlite3.Error:
+            self.partial = True
             return
         for r in rows:
             room = room_ids.get(r["room_id"])
@@ -459,6 +497,7 @@ class Wx4Data:
                 if isinstance(name, str) and name:
                     self.biz_usernames.add(name)
         except sqlite3.Error:
+            self.partial = True
             return
         self.progress("装载 %d 个官方账号档案" % len(self.biz_usernames))
 
@@ -545,16 +584,26 @@ class Wx4Data:
         out = []
         rows = []
         if con is not None and "SessionTable" in self.tables_of(con):
-            rows = con.execute("select * from SessionTable")
+            try:
+                rows = con.execute("select * from SessionTable")
+            except sqlite3.Error:
+                self.partial = True
+        else:
+            self.partial = True
         for r in rows:
             d = dict(r)
             username = d.get("username") or ""
-            if not username:
+            if not isinstance(username, str) or not username:
+                self.partial = True
                 continue
             kind = self.session_kind(username)
             if kind is None:
                 # 读取阶段就过滤：被排除的会话不进入列表、预览和导入。
                 continue
+            for field in ("last_timestamp", "sort_timestamp"):
+                if not isinstance(d.get(field), (int, float, type(None))):
+                    d[field] = 0
+                    self.partial = True
             out.append({
                 "username": username,
                 "kind": kind,
@@ -568,7 +617,10 @@ class Wx4Data:
                 "last_sender": d.get("last_msg_sender") or "",
                 "last_type": d.get("last_msg_type") or 0,
             })
-        out.extend(self._retained_sessions({row['username'] for row in out}))
+        try:
+            out.extend(self._retained_sessions({row['username'] for row in out}))
+        except (sqlite3.Error, TypeError, ValueError):
+            self.partial = True
         out.sort(key=lambda x: x["sort_time"], reverse=True)
         return out
 
@@ -593,16 +645,23 @@ class Wx4Data:
             latest = None
             sender = ''
             for con, names in databases:
-                cols = {row[1] for row in con.execute('PRAGMA table_info("' + table + '")')}
-                if not {'create_time', 'message_content'} <= cols:
-                    continue
-                fields = ('create_time', 'local_type', 'message_content', 'compress_content', 'real_sender_id')
-                select = ','.join('"' + field + '"' if field in cols else 'NULL AS "' + field + '"' for field in fields)
-                order = 'create_time DESC' + (', local_id DESC' if 'local_id' in cols else '')
-                row = con.execute('SELECT ' + select + ' FROM "' + table + '" ORDER BY ' + order + ' LIMIT 1').fetchone()
-                if row is not None and (latest is None or (row['create_time'] or 0) > (latest['create_time'] or 0)):
-                    latest = row
-                    sender = names.get(row['real_sender_id'], '')
+                try:
+                    cols = {row[1] for row in con.execute('PRAGMA table_info("' + table + '")')}
+                    if 'create_time' not in cols or not cols.intersection({'message_content', 'compress_content'}):
+                        self.partial = True
+                        continue
+                    fields = ('create_time', 'local_type', 'message_content', 'compress_content', 'real_sender_id')
+                    select = ','.join('"' + field + '"' if field in cols else 'NULL AS "' + field + '"' for field in fields)
+                    order = 'create_time DESC' + (', local_id DESC' if 'local_id' in cols else '')
+                    row = con.execute('SELECT ' + select + ' FROM "' + table + '" ORDER BY ' + order + ' LIMIT 1').fetchone()
+                    if row is not None and not isinstance(row['create_time'], (int, float)):
+                        self.partial = True
+                        continue
+                    if row is not None and (latest is None or (row['create_time'] or 0) > (latest['create_time'] or 0)):
+                        latest = row
+                        sender = names.get(row['real_sender_id'], '')
+                except sqlite3.Error:
+                    self.partial = True
             if latest is None:
                 continue
             timestamp = latest['create_time'] or 0
@@ -654,7 +713,7 @@ class Wx4Data:
             raise PermissionError("会话不在允许导入的范围内")
         table = self.msg_table_for(username)
         out = []
-        for shard, con in enumerate(self.msg_dbs):
+        for shard, con in self.msg_shards.items():
             if table not in self.tables_of(con):
                 continue
             id2name = self._name2id(con)
@@ -677,7 +736,7 @@ class Wx4Data:
             out = out[-limit:] if ascending else out[:limit]
         return out
 
-    def _build_msg(self, r, id2name, session, shard) -> dict:
+    def _build_msg(self, r, id2name, session, shard, *, with_media=True) -> dict:
         raw_type = r["local_type"]
         mtype = normalize_local_type(raw_type)
         content = decode_content(r["message_content"], r["compress_content"])
@@ -721,6 +780,8 @@ class Wx4Data:
                            if r["packed_info_data"] else ""),
         }
         msg.update(self._describe(msg))
+        if not with_media:
+            return msg
         msg['_media']=self._media_hints(content,mtype)
         # Keep source references internal. Binary protobuf fields often contain
         # ASCII hashes/relative filenames which are lost by hex-only matching.
@@ -859,6 +920,11 @@ class Wx4Data:
         title = root.findtext('title', '')
         desc = root.findtext('des', '')
         url = root.findtext('url', '')
+        # Moect 2.0.1: appmsg 62 may also be a video channel post.
+        if sub_i == 62 and (root.find("pat") is not None or
+                ("拍了拍" in title and not url.strip() and root.find("finderFeed") is None)):
+            out.update(kind="system", text=title.strip() or self._system_text(content, self.name_of))
+            return out
         if sub_i == 1:
             out.update(kind='text', text=title or desc or content, extra={})
             return out

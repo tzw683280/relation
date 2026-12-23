@@ -38,6 +38,8 @@ function toImportJob(row: CloudImportBatch): ImportJob {
   const finishedAt = row.finishedAt ? Date.parse(row.finishedAt) : null
   return {
     id: row.jobKey,
+    account: /^wx:([^:]+):/.exec(row.jobKey)?.[1],
+    externalKey: row.jobKey.split('|')[0],
     sessionId: row.sessionId,
     displayName: row.displayName,
     kind: row.kind,

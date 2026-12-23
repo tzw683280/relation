@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, utimes, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
@@ -41,7 +41,7 @@ describe('联系人头像解析', () => {
   })
 
   it('QQ 好友按账号 UIN + 内部 UID 命中本机缓存', async () => {
-    const url = await resolver.resolve({
+    const url = await createAvatarResolver({ rootDir: root }).resolve({
       source: 'qq',
       externalId: `qq:${UIN}:private:10001`,
       displayName: '好友昵称',
@@ -56,7 +56,7 @@ describe('联系人头像解析', () => {
   })
 
   it('QQ 群聊按唯一会话名命中群头像', async () => {
-    const url = await resolver.resolve({
+    const url = await createAvatarResolver({ rootDir: root }).resolve({
       source: 'qq',
       externalId: `qq:${UIN}:group:20002`,
       displayName: '群聊示例',
@@ -107,6 +107,38 @@ describe('联系人头像解析', () => {
     })
     expect(url).not.toContain(UIN)
     expect(url).toMatch(/^\/api\/v1\/qq-avatars\//)
+  })
+
+  it('同一 UID 保留多版本缓存时取最新文件，不因旧版本失效', async () => {
+    const base = md5('u_multi_version')
+    const oldName = `${base}-oldversion.jpg`
+    const newName = `${base}-newversion.jpg`
+    await writeFile(path.join(root, UIN, oldName), Buffer.from([0xff, 0xd8, 0xff]))
+    await writeFile(path.join(root, UIN, newName), Buffer.from([0xff, 0xd8, 0xff]))
+    await utimes(path.join(root, UIN, oldName), new Date('2024-01-01'), new Date('2024-01-01'))
+    await utimes(path.join(root, UIN, newName), new Date('2025-01-01'), new Date('2025-01-01'))
+    const url = await createAvatarResolver({ rootDir: root }).resolve({
+      source: 'qq',
+      externalId: `qq:${UIN}:private:10002`,
+      displayName: '多版本好友',
+      metadata: { uid: 'u_multi_version', accountUin: UIN },
+      avatarUrl: null,
+    })
+    expect(verifyQqAvatar(url!.slice('/api/v1/qq-avatars/'.length))?.file).toBe(newName)
+  })
+
+  it('同名群的历史按名缓存不唯一时不猜测头像', async () => {
+    const base = md5('name:同名群')
+    await writeFile(path.join(root, UIN, `${base}-v1.jpg`), Buffer.from([0xff, 0xd8, 0xff]))
+    await writeFile(path.join(root, UIN, `${base}-v2.jpg`), Buffer.from([0xff, 0xd8, 0xff]))
+    const url = await createAvatarResolver({ rootDir: root }).resolve({
+      source: 'qq',
+      externalId: `qq:${UIN}:group:30003`,
+      displayName: '同名群',
+      metadata: { groupId: '30003', accountUin: UIN },
+      avatarUrl: null,
+    })
+    expect(url).toBeNull()
   })
 
   it('微信保留可访问的 CDN 地址，缺失时返回空而不是伪造', async () => {

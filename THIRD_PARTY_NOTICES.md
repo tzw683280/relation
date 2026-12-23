@@ -11,12 +11,13 @@ Relation 自身以 GPL-3.0 发布，全文见安装目录根部的 `LICENSE`。
 | Relation 本机 API | `api/` | GPL-3.0 | Hono + Node.js，生产构建产物随包分发，源码在本仓库 `api/` |
 | Relation Web 前端 | `web/` | GPL-3.0 | React 19 + Vite 生产构建产物，源码在本仓库 `web/` |
 | Relation 本机引擎 | `local-engine/` | GPL-3.0 | `bridge.mjs`、`engine_cli.py`、`credential_store.py`，以源码形式分发 |
-| Moect wx4 | `local-engine/moect/` | GPL-3.0 | Windows 微信 4.x 读取/导出工具，未修改 |
+| Moect wx4 | `local-engine/moect/` | GPL-3.0 | Windows 微信 4.x 读取工具，含 Relation 适配 |
 | PGlite | `api/node_modules/@electric-sql/pglite` | Apache-2.0 | 嵌入式 PostgreSQL（WASM），本地数据持久化 |
 | Hono / @hono/node-server | `api/node_modules/` | MIT | 本机 HTTP 服务框架 |
 | Zod | `api/node_modules/zod` | MIT | 运行时数据校验 |
 | pg | `api/node_modules/pg` | MIT | 云端 PostgreSQL 驱动（本地模式不连接云端） |
 | Nodemailer | `api/node_modules/nodemailer` | MIT | 可选邮件验证码（本地模式不使用） |
+| [Liquid UI](https://github.com/vwakesahu/liquid-components) | `web/licenses/liquid-ui.txt` | MIT · © 2026 Vivek Sahu | 仅适配 `use-liquid-displacement.tsx` 的镜片位移图算法，见 `web/src/components/ui/LiquidIndicator.tsx`。许可全文来自 `web/public/licenses/` |
 | React / React DOM / Scheduler | `web/` 生产构建产物 | MIT | 前端界面，许可证全文见 `licenses/react-*` 与 `licenses/scheduler-*` |
 | React Router | `web/` 生产构建产物 | MIT | 前端路由，许可证全文见 `licenses/react-router-*` |
 | Three.js、React Three Fiber、Drei | `web/` 按需加载的画像场景 | MIT | 3D 渲染与相机交互，随前端分发的许可证见 `web/licenses/portrait-*` |
@@ -47,7 +48,7 @@ QQ 读取新增随包分发 `sqlcipher3 0.6.5`（zlib 风格许可证）及其�
 - 上游来源：<https://github.com/mofan6/Moect>，提交号见
   `local-engine/moect/UPSTREAM-REVISION.txt`（`c954e112b8501548e81d95f21cc865b935610328`）。
 - Relation 自身的 Launcher 与引擎源码随项目仓库发布；发行版本对应的完整源码应与该版本标签一致。
-- 未修改 `wx4/` 文件；若后续修改，修改版本仍以 GPL-3.0 提供并注明修改内容。
+- `wx4/reader.py` 基于 Moect v1.3.1，选择性参考 v2.0.1，修改部分继续以 GPL-3.0 提供。来源、版本及修改见 [本机引擎声明](local-engine/NOTICE.md)。
 
 GPL-3.0 不授予任何腾讯微信相关的额外权利。用户需自行确保对本人微信数据的读取符合
 适用法律与腾讯服务条款。

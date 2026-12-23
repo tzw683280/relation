@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { FloatingTip } from '@/components/ui/Tooltip'
 import { cn } from '@/lib/cn'
 
 export interface RadarAxis {
@@ -107,15 +109,30 @@ export function DimensionRadar({
   className,
   valueSuffix = '%',
 }: DimensionRadarProps) {
+  const [tip, setTip] = useState<{ key: string; anchor: Element } | null>(null)
+  const hovered = axes.find((axis) => axis.key === tip?.key)
   const count = axes.length
   const primary = series[0]
   const primaryValues = primary?.values ?? {}
 
   return (
     <figure className={cn('flex w-full flex-col items-center gap-2 text-ink', className)}>
+      {tip && hovered && (
+        <FloatingTip anchor={tip.anchor}>
+          <strong>{hovered.label}</strong>
+          {series.map((s) => (
+            <div key={s.id}>
+              {s.label} ·{' '}
+              {s.values[hovered.key] == null
+                ? '证据不足'
+                : String(s.values[hovered.key]) + valueSuffix}
+            </div>
+          ))}
+        </FloatingTip>
+      )}
       <svg
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-        role="img"
+        role={onSelect ? 'group' : 'img'}
         aria-label={ariaLabel}
         className="w-full max-w-[420px] animate-fade-in"
       >
@@ -125,7 +142,7 @@ export function DimensionRadar({
             points={polygonPoints(count, (level + 1) / LEVELS)}
             fill="none"
             stroke={level === LEVELS - 1 ? 'var(--color-line-strong)' : 'var(--color-line)'}
-            strokeWidth={level === LEVELS - 1 ? 1.2 : 0.8}
+            strokeWidth={level === LEVELS - 1 ? 1 : 0.65}
           />
         ))}
         {axes.map((axis, index) => {
@@ -166,7 +183,7 @@ export function DimensionRadar({
                     .map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`)
                     .join(' ')}
                   fill={color}
-                  fillOpacity={0.14}
+                  fillOpacity={0.11}
                   stroke={color}
                   strokeWidth={1.8}
                   strokeDasharray={item.dashed ? '5 4' : undefined}
@@ -192,7 +209,12 @@ export function DimensionRadar({
                   key={`${item.id}-vertex-${point.index}`}
                   cx={point.x}
                   cy={point.y}
-                  r={3.5}
+                  r={hovered?.key === axes[point.index]?.key ? 5 : 3.5}
+                  className="radar-point"
+                  onPointerEnter={(e) =>
+                    setTip({ key: axes[point.index]!.key, anchor: e.currentTarget })
+                  }
+                  onPointerLeave={() => setTip(null)}
                   fill={color}
                   stroke="var(--color-surface)"
                   strokeWidth={1.4}
@@ -212,7 +234,14 @@ export function DimensionRadar({
           const value = primaryValues[axis.key] ?? null
           const missing = value === null
           return (
-            <g key={`axis-${axis.key}`}>
+            <g
+              key={`axis-${axis.key}`}
+              className="radar-axis"
+              onPointerEnter={(e) => setTip({ key: axis.key, anchor: e.currentTarget })}
+              onPointerLeave={() => setTip(null)}
+              onFocus={(e) => setTip({ key: axis.key, anchor: e.currentTarget })}
+              onBlur={() => setTip(null)}
+            >
               <text
                 x={labelPoint.x}
                 y={labelPoint.y - 2}
@@ -244,7 +273,7 @@ export function DimensionRadar({
                       ? `${axis.label}：证据不足，查看说明`
                       : `${axis.label}：${value}${valueSuffix}，查看详情与证据`
                   }
-                  className="cursor-pointer outline-none"
+                  className="cursor-pointer"
                   onClick={() => onSelect(axis.key)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {

@@ -32,10 +32,5 @@ export function Spinner({ size = 18, label = '加载中', className }: SpinnerPr
 
 /** 骨架块：用于加载态占位，形状由调用方控制。 */
 export function Skeleton({ className }: { className?: string }) {
-  return (
-    <div
-      aria-hidden="true"
-      className={cn('animate-pulse rounded-md bg-surface-sunken', className)}
-    />
-  )
+  return <div aria-hidden="true" className={cn('rounded-md bg-surface-sunken', className)} />
 }

@@ -27,6 +27,7 @@ import { Badge, type BadgeTone } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { LiquidIndicator } from '@/components/ui/LiquidIndicator'
 import { Progress } from '@/components/ui/Progress'
 import { SectionHeading } from '@/components/ui/SectionHeading'
 import { Spinner } from '@/components/ui/Spinner'
@@ -97,19 +98,33 @@ export function ScanPanel({
   const abortRef = useRef<AbortController | null>(null)
   const intentRef = useRef<'pause' | 'stop' | null>(null)
 
-  const refreshHistory = async () => {
+  const historyRequest = useRef(0)
+  const [readingHistory, setReadingHistory] = useState(false)
+  const [historyNote, setHistoryNote] = useState('')
+  const refreshHistory = async (manual = false) => {
+    const request = ++historyRequest.current
+    setReadingHistory(true)
+    setHistoryNote('')
     try {
-      const token = requireToken()
-      const items = await listScanBatches(token, 30, contactId)
+      const items = await listScanBatches(requireToken(), 30, contactId)
+      if (request !== historyRequest.current) return
+      if (manual)
+        setHistoryNote(
+          JSON.stringify(items) === JSON.stringify(history) ? '记录没有变化' : '扫描记录已更新',
+        )
       setBatches(items)
-    } catch {
-      // 历史记录读取失败不影响扫描本身。
+    } catch (cause) {
+      if (request === historyRequest.current)
+        setHistoryNote(cause instanceof Error ? cause.message : '读取扫描记录失败，请重试')
+    } finally {
+      if (request === historyRequest.current) setReadingHistory(false)
     }
   }
 
   const platform = usePlatformStore((state) => state.platform)
 
   useEffect(() => {
+    const initial = ++historyRequest.current
     let cancelled = false
     void (async () => {
       try {
@@ -123,7 +138,11 @@ export function ScanPanel({
         const scoped = targetItems.filter((t) => !contactId || t.contactId === contactId)
         setTargets(scoped)
         if (contactId) setSelected(new Set(scoped.map((t) => t.conversationId)))
-        setBatches(batchItems)
+        if (initial === historyRequest.current) {
+          setBatches(batchItems)
+          setReadingHistory(false)
+          setHistoryNote('')
+        }
         setProvider(resolved)
       } catch (cause) {
         if (cancelled) return
@@ -400,7 +419,8 @@ export function ScanPanel({
               return (
                 <label
                   key={target.conversationId}
-                  className="flex cursor-pointer items-start gap-3 rounded-md border border-line px-3 py-2.5 transition-colors duration-150 hover:border-line-strong hover:bg-surface-muted/60"
+                  data-selected={selected.has(target.conversationId)}
+                  className="option-card flex cursor-pointer items-start gap-3 px-3 py-2.5"
                 >
                   <input
                     type="checkbox"
@@ -448,27 +468,38 @@ export function ScanPanel({
 
       <Card className="p-4">
         <SectionHeading level={3} title="2. 选择时间范围" />
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant={rangeMode === 'all' ? 'primary' : 'secondary'}
+        <div
+          className="segment-track mt-3 inline-flex max-w-full flex-wrap items-center gap-0.5 p-1"
+          role="group"
+          aria-label="选择时间范围"
+        >
+          <LiquidIndicator value={rangeMode} />
+          <button
+            type="button"
+            aria-pressed={rangeMode === 'all'}
             onClick={() => {
               setRangeMode('all')
               setEstimate(null)
             }}
+            className={`h-8 rounded-full px-3.5 text-[13px] font-medium ${
+              rangeMode === 'all' ? 'text-accent-hover' : 'text-ink-muted hover:text-ink'
+            }`}
           >
             全部已导入消息
-          </Button>
-          <Button
-            size="sm"
-            variant={rangeMode === 'custom' ? 'primary' : 'secondary'}
+          </button>
+          <button
+            type="button"
+            aria-pressed={rangeMode === 'custom'}
             onClick={() => {
               setRangeMode('custom')
               setEstimate(null)
             }}
+            className={`h-8 rounded-full px-3.5 text-[13px] font-medium ${
+              rangeMode === 'custom' ? 'text-accent-hover' : 'text-ink-muted hover:text-ink'
+            }`}
           >
             自定义起止日期
-          </Button>
+          </button>
         </div>
         {rangeMode === 'custom' ? (
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -481,7 +512,7 @@ export function ScanPanel({
                   setStart(event.target.value)
                   setEstimate(null)
                 }}
-                className="h-10 rounded-md border border-line-strong bg-surface px-3 text-sm text-ink focus:border-accent focus:ring-2 focus:ring-accent/15 focus:outline-none"
+                className="field-inset h-10 rounded-md border border-line px-3 text-sm text-ink focus:border-accent focus:outline-none"
               />
             </label>
             <label className="flex flex-col gap-1.5 text-[13px] text-ink-soft">
@@ -493,7 +524,7 @@ export function ScanPanel({
                   setEnd(event.target.value)
                   setEstimate(null)
                 }}
-                className="h-10 rounded-md border border-line-strong bg-surface px-3 text-sm text-ink focus:border-accent focus:ring-2 focus:ring-accent/15 focus:outline-none"
+                className="field-inset h-10 rounded-md border border-line px-3 text-sm text-ink focus:border-accent focus:outline-none"
               />
             </label>
           </div>
@@ -620,8 +651,16 @@ export function ScanPanel({
       <Card className="p-4">
         <div className="flex items-center justify-between gap-3">
           <SectionHeading level={3} title="扫描记录" />
-          <Button size="sm" variant="ghost" onClick={() => void refreshHistory()}>
-            刷新
+          <span role="status" className="text-xs text-ink-muted">
+            {historyNote}
+          </span>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={readingHistory}
+            onClick={() => void refreshHistory(true)}
+          >
+            {readingHistory ? '刷新中…' : '刷新'}
           </Button>
         </div>
         {batches.length === 0 ? (

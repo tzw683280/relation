@@ -43,7 +43,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback(
     (input: ToastInput) => {
       const id = nextToastId++
-      setItems((prev) => [...prev, { ...input, id }])
+      setItems((prev) =>
+        [
+          ...prev.filter(
+            (item) =>
+              item.title !== input.title ||
+              item.description !== input.description ||
+              (item.tone ?? 'info') !== (input.tone ?? 'info'),
+          ),
+          { ...input, id },
+        ].slice(-4),
+      )
       window.setTimeout(() => dismiss(id), 4800)
     },
     [dismiss],
@@ -57,7 +67,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         role="region"
         aria-label="通知"
-        className="pointer-events-none fixed inset-x-0 bottom-20 z-[60] flex flex-col items-center gap-2 px-4 lg:right-6 lg:bottom-6 lg:left-auto lg:items-end lg:px-0"
+        className="pointer-events-none fixed inset-x-0 bottom-28 z-[60] flex flex-col items-center gap-2 px-4 lg:right-6 lg:bottom-6 lg:left-auto lg:items-end lg:px-0"
       >
         {items.map((item) => {
           const tone = item.tone ?? 'info'
@@ -67,7 +77,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               key={item.id}
               role="status"
               aria-live="polite"
-              className="pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-lg border border-line bg-surface px-4 py-3 shadow-pop animate-fade-up"
+              className="pointer-events-auto flex w-full max-w-sm items-start gap-3 glass-strong rounded-lg px-4 py-3 animate-fade-up"
             >
               <Icon name={style.icon} size={17} className={cn('mt-0.5', style.className)} />
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">

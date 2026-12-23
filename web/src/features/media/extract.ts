@@ -9,6 +9,7 @@ import { importMedia, type MediaImportResult, type MediaItemInput, type MediaSta
 
 interface EngineMediaItem {
   localId?: number | null
+  shard?: number
   serverId?: string | null
   externalMessageId?: string | null
   /** QQ 会话外部标识，用于按联系人分组注册。 */
@@ -64,8 +65,8 @@ function toInput(item: EngineMediaItem): MediaItemInput | null {
   // 微信消息以 serverId 作为导入时的 externalId；没有 serverId 的用 local-<id>。
   const externalMessageId =
     item.externalMessageId ??
-    (item.serverId != null ? String(item.serverId) : null) ??
-    (item.localId != null ? `local-${item.localId}` : null)
+    (item.serverId && item.serverId !== '0' ? String(item.serverId) : null) ??
+    (item.localId != null ? `local-${item.localId}${item.shard ? '-' + item.shard : ''}` : null)
   if (!externalMessageId) return null
   return {
     externalMessageId,

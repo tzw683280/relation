@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
 import { AppError } from '@/lib/errors'
@@ -15,7 +15,7 @@ import { deleteReport, listReports, type CloudReport } from '@/features/reports/
 import { CloudReportView } from '@/features/analysis/CloudReportView'
 import { ContactReportDialog } from '@/features/analysis/ContactReportDialog'
 import { ArchivePanel } from '@/features/archive/ArchivePanel'
-import { exportConversation, type ExportFormat } from '@/features/export/conversation-export'
+
 import { getMediaStats, type MediaStats } from '@/features/media/api'
 import { ContactMediaPanel } from '@/features/media/ContactMediaPanel'
 import { Badge } from '@/components/ui/Badge'
@@ -23,7 +23,9 @@ import { Button, linkButtonClass } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Dialog } from '@/components/ui/Dialog'
 import { Icon } from '@/components/ui/Icon'
-import { Input, Select } from '@/components/ui/Input'
+import { legacyWechat, refreshProfiles } from '@/features/contacts/profile-sync'
+import { sourceUnavailable, sourceUnavailableCopy } from '@/features/contacts/source-presence'
+import { useWechatStore } from '@/features/import/wechat-store'
 import { TodosWorkbench } from '@/features/todos/TodosWorkbench'
 import { StatTile } from '@/components/ui/StatTile'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -109,13 +111,9 @@ function ContactDetail({ contactId }: { contactId?: string }) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const [exportOpen, setExportOpen] = useState(false)
-  const [exportFormat, setExportFormat] = useState<ExportFormat>('txt')
-  const [exportStart, setExportStart] = useState('')
-  const [exportEnd, setExportEnd] = useState('')
-  const [exporting, setExporting] = useState(false)
-  const [exportError, setExportError] = useState<string | null>(null)
-
+  const [syncing, setSyncing] = useState(false)
+  const [syncNote, setSyncNote] = useState('')
+  const [binding, setBinding] = useState('')
   const [deleteContactOpen, setDeleteContactOpen] = useState(false)
   const [deletingContact, setDeletingContact] = useState(false)
   const [deleteContactError, setDeleteContactError] = useState<string | null>(null)
@@ -123,7 +121,9 @@ function ContactDetail({ contactId }: { contactId?: string }) {
   const [deletingReport, setDeletingReport] = useState(false)
   const [deleteReportError, setDeleteReportError] = useState<string | null>(null)
 
+  const generation = useRef(0)
   const load = useCallback(async () => {
+    const request = ++generation.current
     if (!authenticated || !contactId) {
       setLoading(false)
       return
@@ -133,18 +133,21 @@ function ContactDetail({ contactId }: { contactId?: string }) {
     try {
       const token = requireToken()
       const [overview, reportItems] = await Promise.all([
-        listContactOverview(token),
+        listContactOverview(token, undefined, contactId),
         listReports(token, 200, undefined, undefined, contactId),
       ])
+      if (request !== generation.current) return
       const found = overview.find((item) => item.id === contactId) ?? null
       setContact(found)
       setReports(reportItems.filter((report) => report.contactId === contactId))
       // 媒体统计失败不阻断联系人详情，只是不显示媒体数量。
-      setMediaStats(found ? await getMediaStats(token, contactId).catch(() => null) : null)
+      const stats = found ? await getMediaStats(token, contactId).catch(() => null) : null
+      if (request === generation.current) setMediaStats(stats)
     } catch (cause) {
-      setError(cause instanceof AppError ? cause.message : '读取联系人失败')
+      if (request === generation.current)
+        setError(cause instanceof AppError ? cause.message : '读取联系人失败')
     } finally {
-      setLoading(false)
+      if (request === generation.current) setLoading(false)
     }
   }, [authenticated, contactId])
 
@@ -153,7 +156,10 @@ function ContactDetail({ contactId }: { contactId?: string }) {
     const timer = window.setTimeout(() => {
       void load()
     }, 0)
-    return () => window.clearTimeout(timer)
+    return () => {
+      generation.current = generation.current + 1
+      window.clearTimeout(timer)
+    }
   }, [load])
 
   const conversationId = contact?.conversationIds[0]
@@ -170,38 +176,35 @@ function ContactDetail({ contactId }: { contactId?: string }) {
     return () => {
       active = false
     }
-  }, [conversationId, tab, contact?.needsReview])
+  }, [conversationId, tab, contact?.needsReview, contact?.updatedAt])
   const status = contact ? statusOf(contact) : null
 
-  async function handleExport() {
-    if (!contact) return
-    setExporting(true)
-    setExportError(null)
+  async function syncCurrent(bind?: string) {
+    if (!contact || syncing || contact.id !== contactId) return
+    const request = generation.current
+    setSyncing(true)
+    setSyncNote('')
     try {
-      const result = await exportConversation({
-        token: requireToken(),
-        contact: { id: contact.id, displayName: contact.displayName, kind: contact.kind },
-        format: exportFormat,
-        start: exportStart ? new Date(exportStart).toISOString() : undefined,
-        end: exportEnd ? new Date(exportEnd).toISOString() : undefined,
-      })
-      setExportOpen(false)
-      toast.show({
-        title: `已导出 ${result.count} 条消息`,
-        description:
-          result.method === 'picker'
-            ? `文件：${result.fileName}`
-            : `浏览器已下载：${result.fileName}`,
-        tone: 'success',
-      })
-    } catch (cause) {
-      if (cause instanceof DOMException && cause.name === 'AbortError') {
-        setExportError(null)
+      if (legacyWechat(contact) && !bind) {
+        await useWechatStore.getState().refreshSessions(requireToken())
+        const account = useWechatStore.getState().account
+        if (!account) throw new Error('未检测到来源账号')
+        if (request === generation.current) setBinding(account)
         return
       }
-      setExportError(cause instanceof Error ? cause.message : '导出失败')
+      const note =
+        contact.source === 'wechat' || contact.source === 'qq'
+          ? await refreshProfiles(requireToken(), contact.source, [contact], bind)
+          : '已重新读取本地资料'
+      if (request !== generation.current) return
+      await load()
+      const latest = (await listContactOverview(requireToken(), undefined, contact.id))[0]
+      setSyncNote(latest && sourceUnavailable(latest) ? sourceUnavailableCopy(latest) : note)
+    } catch (e) {
+      if (request === generation.current)
+        setSyncNote((e instanceof Error ? e.message : '同步失败') + ' · 请重试')
     } finally {
-      setExporting(false)
+      setSyncing(false)
     }
   }
 
@@ -281,6 +284,11 @@ function ContactDetail({ contactId }: { contactId?: string }) {
           <Icon name="chevronRight" size={14} className="rotate-180" />
           返回联系人
         </Link>
+        {syncNote && (
+          <p role="status" className="text-sm text-ink-muted">
+            {syncNote}
+          </p>
+        )}
         <PageHeader
           eyebrow="联系人"
           title="没有找到这个联系人"
@@ -312,20 +320,25 @@ function ContactDetail({ contactId }: { contactId?: string }) {
           <Icon name="chevronRight" size={14} className="rotate-180" />
           返回联系人
         </Link>
+        {syncNote && (
+          <p role="status" className="text-sm text-ink-muted">
+            {syncNote}
+          </p>
+        )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
+        <div className="contact-heading flex flex-wrap items-center justify-between gap-4 py-2">
           <div className="flex min-w-0 items-center gap-3">
             <ContactAvatar
               name={contact.displayName}
               avatarUrl={contact.avatarUrl}
               platform={contact.source}
-              size="md"
+              size="lg"
               isGroup={isGroup}
               showPlatformBadge
             />
             <div className="flex min-w-0 flex-col gap-1.5">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-[22px] leading-tight font-semibold tracking-tight text-ink sm:text-[26px]">
+                <h1 className="break-all text-[22px] leading-tight font-semibold tracking-tight text-ink sm:text-[26px]">
                   {contact.displayName}
                 </h1>
                 <Badge tone="outline">
@@ -343,8 +356,14 @@ function ContactDetail({ contactId }: { contactId?: string }) {
                     {status.label}
                   </Badge>
                 ) : null}
+                {sourceUnavailable(contact) ? (
+                  <Badge tone="warn">来源已删除 · 仅保留本机档案</Badge>
+                ) : null}
               </div>
               {contact.remark && <p className="text-sm text-ink-muted">{contact.remark}</p>}
+              {sourceUnavailable(contact) ? (
+                <p className="text-sm text-ink-muted">{sourceUnavailableCopy(contact)}</p>
+              ) : null}
             </div>
           </div>
 
@@ -368,19 +387,25 @@ function ContactDetail({ contactId }: { contactId?: string }) {
                 生成关系报告
               </Button>
             )}
+            <Button
+              size="sm"
+              variant="secondary"
+              disabled={syncing}
+              onClick={() => void syncCurrent()}
+            >
+              {syncing ? '同步中…' : '刷新资料'}
+            </Button>
             <details className="relative z-30">
               <summary className="cursor-pointer list-none rounded-md border border-line bg-surface px-3 py-2 text-sm text-ink-soft hover:bg-surface-muted">
                 更多操作
               </summary>
-              <div className="absolute right-0 mt-1 flex min-w-32 flex-col rounded-md border border-line bg-surface p-1.5 shadow-raised">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  leadingIcon="download"
-                  onClick={() => setExportOpen(true)}
+              <div className="glass-strong pop-panel absolute right-0 mt-2 flex min-w-40 flex-col rounded-lg p-1.5">
+                <Link
+                  className={linkButtonClass('ghost', 'sm')}
+                  to={routes.export + '?contactId=' + encodeURIComponent(contact.id)}
                 >
-                  导出对话
-                </Button>
+                  导出聊天记录
+                </Link>
                 <Link
                   className={linkButtonClass('ghost', 'sm')}
                   onClick={preservePlatform}
@@ -624,72 +649,24 @@ function ContactDetail({ contactId }: { contactId?: string }) {
       />
 
       <Dialog
-        open={exportOpen}
-        onClose={() => {
-          if (!exporting) setExportOpen(false)
-        }}
-        title="导出对话到本地"
-        description="导出当前联系人或群聊已保存的消息。时间范围留空时导出全部已保存消息。"
+        open={!!binding}
+        onClose={() => setBinding('')}
+        title="确认历史微信联系人归属"
         size="sm"
         footer={
-          <>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setExportOpen(false)}
-              disabled={exporting}
-            >
-              取消
-            </Button>
-            <Button
-              size="sm"
-              leadingIcon="download"
-              disabled={exporting}
-              onClick={() => void handleExport()}
-            >
-              {exporting ? '正在导出…' : '选择位置并导出'}
-            </Button>
-          </>
+          <Button
+            onClick={() => {
+              setBinding('')
+              void syncCurrent(binding)
+            }}
+          >
+            确认并刷新
+          </Button>
         }
       >
-        <div className="flex flex-col gap-3">
-          <Select
-            label="文件格式"
-            value={exportFormat}
-            onChange={(event) => setExportFormat(event.target.value as ExportFormat)}
-          >
-            <option value="txt">TXT · 纯文本（含媒体占位符）</option>
-            <option value="json">JSON · 结构化数据与媒体引用</option>
-            <option value="jsonl">JSONL · 逐条结构化记录</option>
-            <option value="markdown">Markdown · 便于整理</option>
-            <option value="html">HTML · 离线查看图片与表情</option>
-            <option value="csv">CSV · Excel 查看</option>
-            <option value="zip">ZIP · 聊天记录 + 原始媒体文件</option>
-          </Select>
-          <Input
-            type="datetime-local"
-            label="开始时间（可选）"
-            value={exportStart}
-            onChange={(event) => setExportStart(event.target.value)}
-          />
-          <Input
-            type="datetime-local"
-            label="结束时间（可选）"
-            value={exportEnd}
-            onChange={(event) => setExportEnd(event.target.value)}
-          />
-          {contact.messageCount === 0 ? (
-            <p className="text-[12px] text-warn">该联系人还没有导入消息，无法导出。</p>
-          ) : null}
-          {exportError ? (
-            <p role="alert" className="flex items-center gap-1 text-xs text-danger">
-              <Icon name="alert" size={13} />
-              {exportError}
-            </p>
-          ) : null}
-        </div>
+        旧记录缺少来源账号。请确认「{contact.displayName}」的历史记录属于微信账号 {binding}
+        ，确认后会继续使用原有档案。
       </Dialog>
-
       <Dialog
         open={deleteContactOpen}
         onClose={() => {

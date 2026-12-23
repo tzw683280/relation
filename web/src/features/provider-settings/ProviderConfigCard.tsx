@@ -258,11 +258,11 @@ export function ProviderConfigCard({ provider }: ProviderConfigCardProps) {
           : '使用已确认的内置模型清单'
 
   return (
-    <Card className="flex h-full flex-col gap-3 p-4">
+    <Card className="flex h-full flex-col gap-4 p-5">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-semibold text-ink">{provider.name}</h3>
+            <h3 className="text-base font-semibold text-ink">{provider.name}</h3>
             <Badge tone={summary ? 'success' : 'outline'} dot>
               {summary ? '已配置' : '未配置'}
             </Badge>
@@ -278,7 +278,7 @@ export function ProviderConfigCard({ provider }: ProviderConfigCardProps) {
         </Badge>
       </div>
 
-      <dl className="flex flex-col gap-1 text-[13px]">
+      <dl className="flex flex-col gap-2 border-t border-line pt-3 text-[13px]">
         <div className="flex items-center justify-between gap-2">
           <dt className="text-ink-muted">默认模型</dt>
           <dd className="truncate font-mono text-xs text-ink-soft">{summary?.model ?? '—'}</dd>
@@ -477,7 +477,13 @@ export function ProviderConfigCard({ provider }: ProviderConfigCardProps) {
                     const checked = selected.includes(model.modelId)
                     const check = access[model.modelId] ?? untestedAccess
                     return (
-                      <li key={model.modelId} className="flex items-start gap-3 px-3 py-2.5">
+                      <li
+                        key={model.modelId}
+                        data-selected={checked}
+                        className={`option-card mx-1 my-1 flex items-start gap-3 px-3 py-2.5 ${
+                          checked ? '' : 'border-transparent bg-transparent shadow-none'
+                        }`}
+                      >
                         <input
                           type="checkbox"
                           className="mt-1 accent-accent"

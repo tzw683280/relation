@@ -1,4 +1,5 @@
 import { matchesConversation, platformKind } from '../conversations/identity.js'
+import {markSourcePresence, syncProfiles} from './sync.js'
 import { Hono } from 'hono'
 import { z } from 'zod'
 
@@ -98,8 +99,10 @@ contactRoutes.get('/', async (c) => {
 contactRoutes.get('/overview', async (c) => {
   const userId = userIdOf(c)
   const platform = platformOfQuery(c.req.query('platform'))
+  const selected = z.uuid().optional().parse(c.req.query('contactId'))
   const contactParams: unknown[] = [userId]
   let contactWhere = 'user_id = $1'
+  if (selected) { contactParams.push(selected); contactWhere += " AND id = $2" }
   if (platform) {
     contactParams.push(platformSources(platform))
     contactWhere += ` AND source = ANY($${contactParams.length})`
@@ -111,18 +114,18 @@ contactRoutes.get('/overview', async (c) => {
       contactParams,
     ),
     pool.query<{ id: string; contact_id: string | null; kind: string; external_id: string | null; title: string }>(
-      `SELECT id, contact_id, kind, external_id, title FROM conversations WHERE user_id = $1`,
-      [userId],
+      `SELECT id, contact_id, kind, external_id, title FROM conversations WHERE user_id = $1 AND ($2::uuid IS NULL OR contact_id=$2)`,
+      [userId, selected ?? null],
     ),
     pool.query<{ conversation_id: string; count: string; last_at: string | null }>(
       `SELECT conversation_id, count(*)::text AS count, max(sent_at) AS last_at
-       FROM messages WHERE user_id = $1 GROUP BY conversation_id`,
-      [userId],
+       FROM messages WHERE user_id = $1 AND ($2::uuid IS NULL OR conversation_id IN (SELECT id FROM conversations WHERE user_id=$1 AND contact_id=$2)) GROUP BY conversation_id`,
+      [userId, selected ?? null],
     ),
     pool.query<{ contact_id: string | null; count: string }>(
       `SELECT contact_id, count(*)::text AS count FROM relationship_reports
-       WHERE user_id = $1 AND status = 'completed' GROUP BY contact_id`,
-      [userId],
+       WHERE user_id = $1 AND status = 'completed' AND ($2::uuid IS NULL OR contact_id=$2) GROUP BY contact_id`,
+      [userId, selected ?? null],
     ),
   ])
 
@@ -165,6 +168,9 @@ contactRoutes.get('/overview', async (c) => {
   return c.json(ok({ items }))
 })
 
+contactRoutes.post('/sync-profiles',async c=>c.json(ok(await syncProfiles(userIdOf(c),await c.req.json()))))
+contactRoutes.post('/source-presence',async c=>c.json(ok(await markSourcePresence(userIdOf(c),await c.req.json()))))
+
 contactRoutes.post('/', async (c) => {
   const body = createSchema.parse(await c.req.json())
   if (body.source === 'wechat' && !isWechatImportableExternalId(body.externalId)) {
@@ -185,9 +191,14 @@ contactRoutes.post('/', async (c) => {
     `INSERT INTO contacts (user_id, external_id, display_name, remark, avatar_url, source, metadata)
      VALUES ($1, $2, $3, $4, $5, $6, $7)
      ON CONFLICT (user_id, external_id, source) DO UPDATE SET
-       display_name = EXCLUDED.display_name,
-       remark = COALESCE(EXCLUDED.remark, contacts.remark),
-       avatar_url = COALESCE(EXCLUDED.avatar_url, contacts.avatar_url),
+       display_name = CASE WHEN contacts.metadata->>'manualName'='true'
+         OR (EXCLUDED.source='wechat' AND EXCLUDED.display_name IN (regexp_replace(EXCLUDED.external_id,'^wx:[^:]+:',''),
+              regexp_replace(regexp_replace(EXCLUDED.external_id,'^wx:[^:]+:',''),'@chatroom$','')))
+         THEN contacts.display_name ELSE EXCLUDED.display_name END,
+       remark = CASE WHEN contacts.metadata->>'manualRemark'='true' OR (contacts.remark IS NOT NULL AND contacts.metadata->>'sourceRemark' IS DISTINCT FROM contacts.remark)
+             THEN contacts.remark WHEN EXCLUDED.metadata->'sourceRemark'='null'::jsonb THEN NULL
+             ELSE COALESCE(NULLIF(EXCLUDED.remark,''), contacts.remark) END,
+       avatar_url = CASE WHEN contacts.metadata->>'manualAvatar'='true' THEN contacts.avatar_url ELSE COALESCE(EXCLUDED.avatar_url, contacts.avatar_url) END,
        metadata = contacts.metadata || EXCLUDED.metadata,
        updated_at = now()
      RETURNING id, external_id, display_name, remark, avatar_url, source, metadata, created_at, updated_at`,
@@ -208,7 +219,7 @@ contactRoutes.post('/', async (c) => {
  * 历史联系人头像批量补全。
  *
  * 只更新 avatar_url，不新增、不删除联系人，保留 ID、平台标识、消息、报告与待办关联。
- * 先修复缺失头像，再清理本机缓存文件已不存在的失效引用。
+ * 修复缺失或失效引用；无法取得真实头像时保留原引用与占位，不凭猜测替换。
  */
 contactRoutes.post('/repair-avatars', async (c) => {
   const userId = userIdOf(c)
@@ -233,10 +244,8 @@ contactRoutes.post('/repair-avatars', async (c) => {
   )
 
   const hintsByKey = new Map<string, string>()
-  const wechatHintByExternal = new Map<string, string>()
   for (const hint of body.hints ?? []) {
     hintsByKey.set(`${hint.source ?? 'wechat'}:${hint.externalId}`, hint.avatarUrl)
-    wechatHintByExternal.set(hint.externalId, hint.avatarUrl)
   }
 
   const resolver = createAvatarResolver()
@@ -244,18 +253,22 @@ contactRoutes.post('/repair-avatars', async (c) => {
   const updates: Array<{ id: string; avatarUrl: string | null }> = []
   let missingBefore = 0
   let invalidReferences = 0
-  let cleared = 0
 
   for (const row of rows.rows) {
+    if (row.metadata?.manualAvatar)continue
     if (!row.avatar_url) missingBefore += 1
     const currentValid = await resolver.isValid(row.avatar_url)
     if (currentValid) continue
     if (row.avatar_url) invalidReferences += 1
 
+    const boundAccount =
+      row.source === 'wechat' && typeof row.metadata?.accountWxid === 'string'
+        ? row.metadata.accountWxid
+        : null
     const hint =
       hintsByKey.get(`${row.source}:${row.external_id}`) ??
-      (row.source === 'wechat' || row.source === 'file'
-        ? wechatHintByExternal.get(row.external_id)
+      (boundAccount && !row.external_id.startsWith('wx:')
+        ? hintsByKey.get(`wechat:wx:${boundAccount}:${row.external_id}`)
         : undefined)
     const input: AvatarContactInput = {
       source: row.source,
@@ -270,10 +283,7 @@ contactRoutes.post('/repair-avatars', async (c) => {
       const kind = avatarKindOf(row.source, row.external_id)
       repaired.total += 1
       repaired[kind] += 1
-    } else if (row.avatar_url) {
-      // 指向已不存在的本机缓存文件时清除引用，避免前端反复加载失败。
-      updates.push({ id: row.id, avatarUrl: null })
-      cleared += 1
+
     }
   }
 
@@ -286,7 +296,7 @@ contactRoutes.post('/repair-avatars', async (c) => {
     await pool.query(
       `UPDATE contacts AS c SET avatar_url = v.avatar_url, updated_at = now()
        FROM (VALUES ${tuples.join(',')}) AS v(id, avatar_url)
-       WHERE c.id = v.id AND c.user_id = $1`,
+       WHERE c.id = v.id AND c.user_id = $1 AND c.metadata->>'manualAvatar' IS DISTINCT FROM 'true'`,
       values,
     )
   }
@@ -304,7 +314,7 @@ contactRoutes.post('/repair-avatars', async (c) => {
       missingBefore,
       invalidReferences,
       repaired,
-      cleared,
+      cleared: 0,
       remainingMissing: Math.max(remainingMissing, 0),
       duplicateNameGroups: duplicateRows.rows.map((row) => ({
         source: row.source,
@@ -335,7 +345,10 @@ contactRoutes.patch('/:id', async (c) => {
        remark = COALESCE($5, remark),
        avatar_url = COALESCE($6, avatar_url),
        source = COALESCE($7, source),
-       metadata = COALESCE($8, metadata),
+       metadata = metadata || COALESCE($8::jsonb, '{}'::jsonb)
+         || CASE WHEN $4::text IS NOT NULL THEN '{"manualName":true}'::jsonb ELSE '{}'::jsonb END
+         || CASE WHEN $5::text IS NOT NULL THEN '{"manualRemark":true}'::jsonb ELSE '{}'::jsonb END
+         || CASE WHEN $6::text IS NOT NULL THEN '{"manualAvatar":true}'::jsonb ELSE '{}'::jsonb END,
        updated_at = now()
      WHERE id = $1 AND user_id = $2
      RETURNING id, external_id, display_name, remark, avatar_url, source, metadata, created_at, updated_at`,

@@ -17,7 +17,9 @@
   `decrypt.py`、`export.py`、`forward.py`、`game_emojis.py`、`key.py`、
   `media.py`、`paths.py`、`reader.py`，以及上游 `LICENSE` 与
   `THIRD_PARTY_NOTICES.md`。
-- 这些文件**未做任何修改**，保持上游原样，版权与许可证声明一并保留。
+- 基线为 Moect v1.3.1（c954e112b8501548e81d95f21cc865b935610328，wx4 4.0.0）。Relation 修改了 `wx4/reader.py`，对照 [v2.0.1 reader.py](https://github.com/mofan6/Moect/blob/26f9f176321880453c8681630e1bf4a7dee637c0/wx4/reader.py) 的线程隔离、限长 Zstd 读取和拍一拍识别，并加入分片异常标记、纯文本读取路径。保留原版权和 GPL-3.0。没有整体升级上游应用。
+
+- Relation 后续修正了 `wx4/reader.py` 的 Zstd 完整帧检查与 4 MiB 输出限制、缺失群表与会话表的状态提示，并将消息与媒体的分片号绑定到物理库编号。
 
 ## 2. Relation 自己编写的部分
 

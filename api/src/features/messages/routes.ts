@@ -62,6 +62,7 @@ const exportQuery = z.object({
   snapshot: z.iso.datetime().optional(),
   afterAt: z.iso.datetime().optional(),
   afterId: z.uuid().optional(),
+  excludeSystem:z.literal('1').optional(),countOnly:z.literal('1').optional(),
 }).refine(({ afterAt, afterId, snapshot }) => (!afterAt && !afterId) || Boolean(afterAt && afterId && snapshot), {
   message: '导出分页参数不完整',
 })
@@ -81,35 +82,44 @@ messageRoutes.get('/export-page', async (c) => {
   if (owner.source === 'qq' && !config.localMode) {
     throw new AppError(errorCodes.forbidden, 'QQ 聊天记录只能通过本机 Relation 导出', 403)
   }
-  const qqConversationId = owner.source === 'qq' ? owner.external_id : null
-  if (owner.source === 'qq' && !/^qq:[1-9]\d{4,19}:(?:private|group):[1-9]\d{4,19}$/.test(qqConversationId ?? '')) {
+  const ownerKey = owner.source === 'qq' || owner.source==='wechat' ? owner.external_id : null
+  if (owner.source === 'qq' && !/^qq:[1-9]\d{4,19}:(?:private:[a-zA-Z0-9_-]{1,128}|group:[1-9]\d{4,19})$/.test(ownerKey ?? '')) {
     throw new AppError(errorCodes.validation, 'QQ 会话缺少有效的账号和会话标识，无法导出')
   }
 
   // Fixed insert cutoff; stable (time, id) cursor with full database timestamp precision.
   const snapshot = input.snapshot ?? owner.now
   const pageSize = 200
+  const filter = `FROM messages m JOIN conversations c ON c.id=m.conversation_id AND c.user_id=m.user_id
+     WHERE m.user_id=$1 AND c.contact_id=$2 AND m.created_at <= $3::timestamptz
+     AND ($4::timestamptz IS NULL OR m.sent_at >= $4::timestamptz)
+     AND ($5::timestamptz IS NULL OR m.sent_at <= $5::timestamptz)
+     AND ($6::text IS NULL OR c.external_id=$6::text)
+     AND ($7::boolean=false OR m.kind<>'system')`
+  const values=[userId,input.contactId,snapshot,input.start??null,input.end??null,ownerKey,!!input.excludeSystem]
+  if(input.countOnly){
+    const counts=await pool.query('SELECT count(*) AS count '+filter,values)
+    return c.json(ok({count:Number(counts.rows[0]?.count),snapshot}))
+  }
   const result = await pool.query<Record<string, unknown> & { id: string; cursor_at: string }>(
     `SELECT m.id, m.external_id, m.sender_id, m.sender_name, m.sender_is_self,
-            m.kind, m.content, m.sent_at, m.metadata, c.external_id AS source_conversation_id, c.title,
+            m.kind, m.content, m.sent_at, m.metadata,c.kind AS conversation_kind, c.external_id AS source_conversation_id, c.title,
             to_char(m.sent_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at
-     FROM messages m JOIN conversations c ON c.id = m.conversation_id AND c.user_id = m.user_id
-     WHERE m.user_id = $1 AND c.contact_id = $2 AND m.created_at <= $3::timestamptz
-       AND ($4::timestamptz IS NULL OR m.sent_at >= $4::timestamptz)
-       AND ($5::timestamptz IS NULL OR m.sent_at <= $5::timestamptz)
-       AND ($6::timestamptz IS NULL OR (m.sent_at, m.id) > ($6::timestamptz, $7::uuid))
-       AND ($8::text IS NULL OR c.external_id = $8::text)
-     ORDER BY m.sent_at, m.id LIMIT $9`,
-    [userId, input.contactId, snapshot, input.start ?? null, input.end ?? null,
-      input.afterAt ?? null, input.afterId ?? null, qqConversationId, pageSize + 1],
+     ${filter} AND ($8::timestamptz IS NULL OR (m.sent_at,m.id)>($8::timestamptz,$9::uuid))
+     ORDER BY m.sent_at,m.id LIMIT $10`,
+     [...values,input.afterAt??null,input.afterId??null,pageSize+1],
   )
   const rows = result.rows.slice(0, pageSize)
+  if(rows.some(r=>!matchesConversation(owner.source,owner.external_id,r.source_conversation_id,r.conversation_kind)
+    ||!matchesMessage(owner.source,r.source_conversation_id,r.external_id,r.metadata as Record<string,unknown>))){
+    throw new AppError(errorCodes.validation,'会话或消息归属不一致，已停止导出')
+  }
   const last = rows.at(-1)
   c.header('Cache-Control', 'no-store')
   return c.json(ok({
     contact: { source: owner.source, externalId: owner.external_id, name: owner.display_name },
     items: rows.map((row) => ({
-      externalId: row.external_id, conversationExternalId: row.source_conversation_id,
+      externalId: row.external_id??('saved-'+row.id), conversationExternalId: row.source_conversation_id,
       conversationTitle: row.title, senderId: row.sender_id, senderName: row.sender_name,
       senderIsSelf: row.sender_is_self, kind: row.kind, content: decryptText(row.content as string | null),
       sentAt: row.cursor_at, metadata: row.metadata,
@@ -254,7 +264,14 @@ messageRoutes.post('/batch', async (c) => {
   let inserted = 0
   try {
     await client.query('BEGIN')
+    // Backfilled messages may predate the last import. Compare IDs inside
+    // this conversation, leaving the unique constraint as the final guard.
+    const known=await client.query<{external_id:string}>(
+      'SELECT external_id FROM messages WHERE user_id=$1 AND conversation_id=$2 AND external_id=ANY($3::text[])',
+      [userIdOf(c),conversationId,body.messages.flatMap(m=>m.externalId?[m.externalId]:[])])
+    const saved=new Set(known.rows.map(row=>row.external_id))
     for (const m of body.messages) {
+      if(m.externalId && saved.has(m.externalId))continue
       const result = await client.query(
         `INSERT INTO messages (user_id, conversation_id, external_id, sender_id, sender_name, sender_is_self, kind, content, media_url, sent_at, seq, metadata)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)

@@ -10,6 +10,7 @@ import {
   integrateReports,
 } from '@/features/analysis/cloud-analysis'
 import { fetchAllContactMessages } from '@/features/analysis/engine'
+import { ChoiceChip } from '@/components/ui/ChoiceChip'
 import { ModelSelect, ThinkingLevelSelect } from '@/features/analysis/AnalysisUi'
 import { resolveSelection, useModelOptions } from '@/features/analysis/models'
 import { useThinkingLevel } from '@/features/analysis/thinking-preference'
@@ -1247,7 +1248,8 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                     setSelectedDimension(metric.key)
                     setTab('radar')
                   }}
-                  className="flex items-center justify-between gap-2 rounded-md border border-line px-3 py-2 text-left transition-colors hover:border-ink-muted/50 hover:bg-surface-muted/40"
+                  data-selected={selectedDimension === metric.key}
+                  className="option-card flex items-center justify-between gap-2 px-3 py-2 text-left"
                 >
                   <span className="min-w-0 flex-1 truncate text-[12px] text-ink">
                     {metric.label}
@@ -1318,19 +1320,14 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                     {relationHistory.map((point) => {
                       const active = point.id === activeRelationPoint.id
                       return (
-                        <button
+                        <ChoiceChip
                           key={point.id}
-                          type="button"
-                          aria-pressed={active}
+                          pressed={active}
                           onClick={() => setSelectedPointId(point.id)}
-                          className={`h-7 rounded-full border px-2.5 text-[11px] transition-colors ${
-                            active
-                              ? 'border-accent-line bg-accent-soft text-accent'
-                              : 'border-line text-ink-muted hover:text-ink'
-                          }`}
+                          className="h-7 px-2.5 text-[11px]"
                         >
                           {point.label}
-                        </button>
+                        </ChoiceChip>
                       )
                     })}
                   </div>
@@ -1385,7 +1382,8 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                         key={metric.key}
                         type="button"
                         onClick={() => setSelectedDimension(metric.key)}
-                        className="flex flex-col gap-2 rounded-lg border border-line bg-surface p-3 text-left transition-colors hover:border-ink-muted/50 hover:bg-surface-muted/40"
+                        data-selected={selectedDimension === metric.key}
+                        className="option-card flex flex-col gap-2 p-3 text-left"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <span className="text-[12px] font-medium text-ink">{metric.label}</span>
@@ -1513,32 +1511,22 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
             />
             {timelineTypes.length > 0 ? (
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="事件类型筛选">
-                <button
-                  type="button"
-                  aria-pressed={timelineFilter === 'all'}
+                <ChoiceChip
+                  pressed={timelineFilter === 'all'}
                   onClick={() => setTimelineFilter('all')}
-                  className={`h-7 rounded-full border px-2.5 text-[11px] transition-colors ${
-                    timelineFilter === 'all'
-                      ? 'border-accent-line bg-accent-soft text-accent'
-                      : 'border-line text-ink-muted hover:text-ink'
-                  }`}
+                  className="h-7 px-2.5 text-[11px]"
                 >
                   全部（{timelineEvents.length}）
-                </button>
+                </ChoiceChip>
                 {timelineTypes.map((type) => (
-                  <button
+                  <ChoiceChip
                     key={type}
-                    type="button"
-                    aria-pressed={timelineFilter === type}
+                    pressed={timelineFilter === type}
                     onClick={() => setTimelineFilter(type)}
-                    className={`h-7 rounded-full border px-2.5 text-[11px] transition-colors ${
-                      timelineFilter === type
-                        ? 'border-accent-line bg-accent-soft text-accent'
-                        : 'border-line text-ink-muted hover:text-ink'
-                    }`}
+                    className="h-7 px-2.5 text-[11px]"
                   >
                     {timelineTypeLabels[type]}
-                  </button>
+                  </ChoiceChip>
                 ))}
               </div>
             ) : null}
@@ -1553,11 +1541,11 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                 }
               />
             ) : (
-              <ol className="flex flex-col gap-4 border-l border-line pl-4">
+              <ol className="report-timeline flex flex-col gap-6 border-l border-line pl-4">
                 {filteredTimeline.map((event: TimelineEvent) => (
                   <li key={event.id} className="relative flex flex-col gap-1.5">
                     <span
-                      className={`absolute -left-[21px] top-1.5 size-2 rounded-full ${
+                      className={`timeline-node absolute -left-[21px] top-1.5 size-2 rounded-full ${
                         event.impact === 'positive'
                           ? 'bg-success'
                           : event.impact === 'negative'
@@ -1587,11 +1575,9 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                             : '初始基线'}
                       </span>
                     </div>
-                    <p className="text-[12px] leading-relaxed text-ink-soft">{event.summary}</p>
+                    <p className="text-sm leading-6 text-ink-soft">{event.summary}</p>
                     {event.changeNote ? (
-                      <p className="text-[10px] leading-relaxed text-ink-muted">
-                        {event.changeNote}
-                      </p>
+                      <p className="text-xs leading-relaxed text-ink-muted">{event.changeNote}</p>
                     ) : null}
                     <div className="flex flex-wrap items-center gap-3">
                       <EvidenceButton

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { LiquidIndicator } from '@/components/ui/LiquidIndicator'
 import { currentToken } from '@/features/auth/store'
 import { apiRequest } from '@/lib/api-client'
 import type { AnalysisFailureView, AnalysisRequestLog } from '@/features/analysis/cloud-analysis'
@@ -95,19 +96,16 @@ export function ThinkingLevelSelect({
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-[11px] text-ink-muted">思考强度</span>
+        <span className="text-[13px] font-medium text-ink-soft">思考强度</span>
         {supported ? (
-          <span className="text-[10px] text-ink-muted">{thinkingLevelDescriptions[level]}</span>
+          <span className="text-xs text-ink-muted">{thinkingLevelDescriptions[level]}</span>
         ) : null}
       </div>
       {!providerId || !model ? (
         <p className="text-[10px] leading-relaxed text-ink-muted">选择模型后可调整思考强度。</p>
       ) : supported ? (
-        <div
-          role="radiogroup"
-          aria-label="思考强度"
-          className="flex w-fit gap-0.5 rounded-md border border-line bg-surface p-0.5"
-        >
+        <div role="radiogroup" aria-label="思考强度" className="segment-track flex gap-0.5 p-1">
+          <LiquidIndicator value={level} />
           {thinkingLevels.map((item) => (
             <button
               key={item}
@@ -118,10 +116,8 @@ export function ThinkingLevelSelect({
               title={thinkingLevelDescriptions[item]}
               disabled={disabled}
               onClick={() => onChange(item)}
-              className={`rounded px-3 py-1 text-[12px] transition-colors ${
-                level === item
-                  ? 'bg-accent text-on-accent'
-                  : 'text-ink-soft hover:bg-surface-muted disabled:opacity-50'
+              className={`rounded-full px-4 py-1 text-[13px] transition-colors disabled:opacity-50 ${
+                level === item ? 'text-accent-hover font-medium' : 'text-ink-soft'
               }`}
             >
               {thinkingLevelLabels[item]}
@@ -376,7 +372,7 @@ export function SessionStatusCard({
         </div>
       </div>
 
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-line">
+      <div className="progress-track h-1.5 w-full overflow-hidden rounded-full bg-line">
         <div
           className="h-full rounded-full bg-accent transition-all"
           style={{ width: `${percent}%` }}

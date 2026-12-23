@@ -16,6 +16,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { ChoiceChip } from '@/components/ui/ChoiceChip'
 import { Input, Select, Textarea } from '@/components/ui/Input'
 import { SectionHeading } from '@/components/ui/SectionHeading'
 import { useToast } from '@/components/ui/Toast'
@@ -251,24 +252,22 @@ export function FeedbackPanel({
 
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-[11px] text-ink-muted">是否采用了 AI 建议</span>
-              <label className="flex items-center gap-1.5 text-[12px] text-ink-soft">
-                <input
-                  type="radio"
-                  name="adopted"
-                  checked={form.adopted === true}
-                  onChange={() => setForm((previous) => ({ ...previous, adopted: true }))}
-                />
-                采用了
-              </label>
-              <label className="flex items-center gap-1.5 text-[12px] text-ink-soft">
-                <input
-                  type="radio"
-                  name="adopted"
-                  checked={form.adopted === false}
-                  onChange={() => setForm((previous) => ({ ...previous, adopted: false }))}
-                />
-                没有采用
-              </label>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="是否采用了 AI 建议">
+                <ChoiceChip
+                  pressed={form.adopted === true}
+                  onClick={() => setForm((previous) => ({ ...previous, adopted: true }))}
+                  className="h-7 px-2.5 text-[12px]"
+                >
+                  采用了
+                </ChoiceChip>
+                <ChoiceChip
+                  pressed={form.adopted === false}
+                  onClick={() => setForm((previous) => ({ ...previous, adopted: false }))}
+                  className="h-7 px-2.5 text-[12px]"
+                >
+                  没有采用
+                </ChoiceChip>
+              </div>
               <button
                 type="button"
                 className="text-[11px] text-ink-muted hover:text-ink"

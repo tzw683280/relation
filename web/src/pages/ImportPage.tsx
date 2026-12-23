@@ -1,3 +1,6 @@
+import { ChatFileImport } from '@/features/import/ChatFileImport'
+import { wxKey } from '@/features/contacts/profile-sync'
+import { listContactOverview } from '@/features/import/cloud'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
@@ -28,12 +31,13 @@ import { useWechatStore } from '@/features/import/wechat-store'
 import { ContactAvatar } from '@/components/common/ContactAvatar'
 import { Badge } from '@/components/ui/Badge'
 import { Button, linkButtonClass } from '@/components/ui/Button'
+import { LiquidIndicator } from '@/components/ui/LiquidIndicator'
 import { Card } from '@/components/ui/Card'
 import { Icon } from '@/components/ui/Icon'
 import { Input } from '@/components/ui/Input'
 import { PageHeader } from '@/components/common/PageHeader'
 import { SectionHeading } from '@/components/ui/SectionHeading'
-import { Tabs, type TabItem } from '@/components/ui/Tabs'
+import { Tabs, tabPanelProps, type TabItem } from '@/components/ui/Tabs'
 import { QqImportPanel } from '@/features/import/QqImportPanel'
 import { ImportMediaModeSelect, type ImportMediaMode } from '@/features/media/MediaOptions'
 import {
@@ -62,7 +66,7 @@ const jobStatusLabels: Record<ImportJobStatus, string> = {
   stopped: '已停止 · 可继续',
   failed: '批次失败 · 可重试',
   completed: '全部导入完成',
-  incomplete: '数量核对不一致',
+  incomplete: '导入不完整',
 }
 
 const jobStatusTones: Record<
@@ -105,19 +109,40 @@ function errorText(error: unknown): string {
 }
 
 export function ImportPage() {
+  const [files, setFiles] = useState(false)
+  const setPlatform = usePlatformStore((s) => s.setPlatform)
   const platform = usePlatformStore((state) => state.platform)
   const token = useAuthStore((state) => (state.status === 'authenticated' ? state.token : null))
   return (
     <>
-      <PlatformSwitcher />
-      <div hidden={platform !== 'wechat'}>
-        <WechatImportPage />
+      <Tabs
+        label="导入来源"
+        idPrefix="import-source"
+        value={files ? 'file' : platform}
+        items={[
+          { value: 'wechat', label: '微信' },
+          { value: 'qq', label: 'QQ' },
+          { value: 'file', label: '文件导入' },
+        ]}
+        onChange={(v) => {
+          setFiles(v === 'file')
+          if (v === 'wechat' || v === 'qq') setPlatform(v)
+        }}
+      />
+      <div
+        {...tabPanelProps('import-source', files ? 'file' : platform)}
+        className="flex min-w-0 flex-col gap-5"
+      >
+        {files ? (
+          <ChatFileImport />
+        ) : platform === 'wechat' ? (
+          <WechatImportPage />
+        ) : (
+          <div className="flex flex-col gap-5">
+            <QqImportPanel token={token} />
+          </div>
+        )}
       </div>
-      {platform === 'qq' ? (
-        <div className="flex flex-col gap-5">
-          <QqImportPanel token={token} />
-        </div>
-      ) : null}
     </>
   )
 }
@@ -144,6 +169,8 @@ function WechatImportPage() {
 
   const userId = useAuthStore((state) => state.user?.id ?? null)
   const wechatAccount = useWechatStore((state) => state.account)
+  const wechatAccounts = useWechatStore((state) => state.accounts)
+  const liveWechatAccount = useWechatStore((state) => state.liveAccount)
   const jobs = useImportJobStore((state) => state.jobs)
   const loadJobs = useImportJobStore((state) => state.load)
   const saveJob = useImportJobStore((state) => state.save)
@@ -166,9 +193,12 @@ function WechatImportPage() {
       (job) => job.status === 'running' || job.status === 'pausing' || job.status === 'stopping',
     ) ?? null
 
+  const [preparing, setPreparing] = useState(false)
   const [sessionQuery, setSessionQuery] = useState('')
   const [sessionFilter, setSessionFilter] = useState<SessionFilter>('all')
   const [selected, setSelected] = useState<string[]>([])
+  const [legacyChoice, setLegacyChoice] = useState('')
+  const [selectionAccount, setSelectionAccount] = useState(wechatAccount)
   const [startText, setStartText] = useState('')
   const [endText, setEndText] = useState('')
   const [preview, setPreview] = useState<{
@@ -180,6 +210,11 @@ function WechatImportPage() {
     total: number
   } | null>(null)
   const [previewing, setPreviewing] = useState(false)
+  if (selectionAccount !== wechatAccount) {
+    setSelectionAccount(wechatAccount)
+    setSelected([])
+    setPreview(null)
+  }
   const [importMessage, setImportMessage] = useState<string | null>(null)
   const [importError, setImportError] = useState<string | null>(null)
   const [mediaMode, setMediaMode] = useState<ImportMediaMode>('text')
@@ -193,7 +228,9 @@ function WechatImportPage() {
 
   const range = useMemo(() => {
     const start = startText ? new Date(startText).getTime() : undefined
-    const end = endText ? new Date(endText).getTime() : undefined
+    const end = endText
+      ? new Date(endText).getTime() + (endText.length === 16 ? 59999 : 999)
+      : undefined
     return {
       start: start !== undefined && !Number.isNaN(start) ? Math.floor(start / 1000) : undefined,
       end: end !== undefined && !Number.isNaN(end) ? Math.floor(end / 1000) : undefined,
@@ -206,13 +243,34 @@ function WechatImportPage() {
 
   useEffect(() => {
     if (!authenticated) return
-    // 只检测环境；已有缓存会话时不重复解密读取。
-    // 放到下一轮事件循环，避免 effect 内同步 setState 造成级联渲染。
+    // 只检测环境；已有缓存会话时不重复解密读取。账号变化后自动改连当前登录账号。
     const timer = window.setTimeout(() => {
-      if (useWechatStore.getState().sessions.length === 0) void checkWechat(requireToken())
+      if (useWechatStore.getState().status === 'checking') return
+      void checkWechat(requireToken()).then(() => {
+        const state = useWechatStore.getState()
+        if (state.liveAccount && state.notice?.includes('账号已变化'))
+          void connectWechatStore(requireToken(), { force: false, wxid: state.liveAccount }).catch(
+            () => undefined,
+          )
+      })
     }, 0)
-    return () => window.clearTimeout(timer)
-  }, [authenticated, checkWechat])
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return
+      if (useWechatStore.getState().status === 'checking') return
+      void checkWechat(requireToken()).then(() => {
+        const state = useWechatStore.getState()
+        if (state.liveAccount && state.notice?.includes('账号已变化'))
+          void connectWechatStore(requireToken(), { force: false, wxid: state.liveAccount }).catch(
+            () => undefined,
+          )
+      })
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [authenticated, checkWechat, connectWechatStore])
 
   async function handleConnect(force: boolean) {
     setImportError(null)
@@ -237,12 +295,15 @@ function WechatImportPage() {
     setImportError(null)
     try {
       const data = await fetchWechatMessages(requireToken(), {
+        wxid: wechatAccount ?? undefined,
         session: session.username,
         start: range.start,
         end: range.end,
         limit: PREVIEW_LIMIT,
         offset: 0,
       })
+      if (data.wxid !== useWechatStore.getState().account) throw new Error('账号已变化，请重新选择')
+      if (data.partial) setImportError('当前预览不完整，部分数据不可用。')
       setPreview({
         session: session.username,
         displayName: data.displayName || session.displayName,
@@ -261,12 +322,17 @@ function WechatImportPage() {
   }
 
   /** 新建（或重置）一个全量导入任务；同一会话 + 时间范围复用同一条记录。 */
-  function buildJob(session: WechatSession): ImportJob {
+  function buildJob(session: WechatSession, account: string, externalKey: string): ImportJob {
     const now = Date.now()
-    const id = importJobId(session.username, range)
-    const previous = jobs.find((job) => job.id === id)
+    const id = importJobId(wxKey(account, session.username), range)
+    const previous = jobs.find((job) => job.id === id && job.externalKey === externalKey)
     return {
       id,
+      account,
+      externalKey,
+      remark: session.remark,
+      remarkCleared: !useWechatStore.getState().partial && session.cleared?.includes('remark'),
+      partial: !!useWechatStore.getState().partial,
       sessionId: session.username,
       displayName: session.displayName,
       kind: session.kind,
@@ -307,7 +373,7 @@ function WechatImportPage() {
       setImportError('请先选择至少一个会话')
       return
     }
-    if (runningJob) {
+    if (runningJob || preparing) {
       setImportError('已有导入任务正在执行，请等待其完成')
       return
     }
@@ -318,8 +384,39 @@ function WechatImportPage() {
     setMediaProgress(null)
     try {
       const accessToken = requireToken()
+      setPreparing(true)
+      await refreshSessions(accessToken)
+      const fresh = useWechatStore.getState()
+      if (fresh.status !== 'connected' || !wechatAccount || fresh.account !== wechatAccount) {
+        setSelected([])
+        throw new Error('账号已切换，请重新选择会话')
+      }
+      const existing = await listContactOverview(accessToken, 'wechat')
+      const matches = existing.filter(
+        (c) =>
+          c.source === 'wechat' &&
+          !c.metadata?.accountWxid &&
+          selected.includes(c.externalId) &&
+          !existing.some((x) => x.externalId === wxKey(wechatAccount, c.externalId)),
+      )
+      const choice = JSON.stringify([wechatAccount, ...matches.map((c) => c.id)])
+      if (matches.length && legacyChoice !== choice) {
+        setLegacyChoice(choice)
+        setImportError(
+          '有 ' +
+            matches.length +
+            ' 位历史联系人未绑定微信账号。要沿用原档案，请先到联系人详情点「刷新资料」确认归属。如需独立保存为当前账号的新档案，请再次确认导入。',
+        )
+        return
+      }
+      setLegacyChoice('')
+      const legacy = new Set(
+        existing
+          .filter((c) => c.source === 'wechat' && c.metadata?.accountWxid === wechatAccount)
+          .map((c) => c.externalId),
+      )
       const targets = selected
-        .map((id) => sessions.find((item) => item.username === id))
+        .map((id) => fresh.sessions.find((item) => item.username === id))
         .filter((item): item is WechatSession =>
           Boolean(item && (item.kind === 'friend' || item.kind === 'group')),
         )
@@ -331,7 +428,14 @@ function WechatImportPage() {
 
       const jobIds: string[] = []
       for (const session of targets) {
-        const job = buildJob(session)
+        const key = wxKey(wechatAccount, session.username)
+        const job = buildJob(
+          session,
+          wechatAccount,
+          legacy.has(session.username) ? session.username : key,
+        )
+        if (useImportJobStore.getState().scope !== jobScope)
+          throw new Error('账号已变化，请重新选择')
         saveJob(job)
         jobIds.push(job.id)
         try {
@@ -344,10 +448,14 @@ function WechatImportPage() {
         if (latest?.status === 'paused' || latest?.status === 'stopped') break
       }
       const summary = `${jobSummary(jobIds)}${skipped > 0 ? `；${skipped} 个非好友/非群聊会话已排除` : ''}`
-      const allCompleted = jobIds.every(
-        (id) =>
-          useImportJobStore.getState().jobs.find((item) => item.id === id)?.status === 'completed',
-      )
+      const allCompleted =
+        !skipped &&
+        jobIds.length === targets.length &&
+        jobIds.every(
+          (id) =>
+            useImportJobStore.getState().jobs.find((item) => item.id === id)?.status ===
+            'completed',
+        )
       // 只有全部会话数量核对通过才显示成功，否则如实报告差异。
       if (allCompleted) setImportMessage(summary)
       else setImportError(summary)
@@ -369,6 +477,7 @@ function WechatImportPage() {
           setMediaProgress({ done: index, total: completedJobs.length, current: job.displayName })
           try {
             const outcome = await extractWechatMedia(accessToken, {
+              wxid: job.account,
               session: job.sessionId,
               start: job.range.start,
               end: job.range.end,
@@ -378,7 +487,7 @@ function WechatImportPage() {
               const saved = await registerMedia({
                 token: accessToken,
                 source: 'wechat',
-                contactExternalId: job.sessionId,
+                contactExternalId: job.externalKey ?? job.sessionId,
                 items: outcome.items,
               })
               linked += saved.linked
@@ -411,6 +520,8 @@ function WechatImportPage() {
       }
     } catch (error) {
       setImportError(errorText(error))
+    } finally {
+      setPreparing(false)
     }
   }
 
@@ -419,6 +530,37 @@ function WechatImportPage() {
     setImportError(null)
     setImportMessage(null)
     try {
+      if (!job.account || job.account !== wechatAccount)
+        throw new Error('请从当前账号重新选择历史会话进行核对，原数据会保留')
+      await refreshSessions(requireToken())
+      const live = useWechatStore.getState()
+      if (live.account !== job.account || live.status !== 'connected')
+        throw new Error('微信账号变化，请重新选择会话。')
+      const latestSession = live.sessions.find((s) => s.username === job.sessionId)
+      if (!latestSession || latestSession.kind !== job.kind)
+        throw new Error('暂时无法确认会话，请刷新后重试')
+      // 每次继续前都以最新会话资料刷新任务快照，避免恢复旧任务时用过期昵称
+      // 或头像覆盖刚刚同步过的联系人。
+      const refreshedRemarkCleared = !live.partial && latestSession.cleared?.includes('remark')
+      saveJob({
+        ...job,
+        displayName: latestSession.displayName,
+        avatarUrl: latestSession.avatarUrl ?? null,
+        remark: latestSession.remark,
+        remarkCleared: refreshedRemarkCleared,
+        partial: !!live.partial,
+        ...(job.status === 'incomplete'
+          ? {
+              offset: 0,
+              total: 0,
+              read: 0,
+              saved: 0,
+              duplicates: 0,
+              failed: 0,
+              batches: 0,
+            }
+          : {}),
+      })
       await runImportJob(requireToken(), job.id)
       const latest = useImportJobStore.getState().jobs.find((item) => item.id === job.id)
       if (latest) {
@@ -556,6 +698,43 @@ function WechatImportPage() {
             </p>
           ) : null}
 
+          {wechatAccounts.length > 1 ? (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="text-[12px] text-ink-muted">本机微信账号</span>
+              <div
+                className="segment-track inline-flex max-w-full flex-wrap items-center gap-0.5 p-1"
+                role="group"
+                aria-label="本机微信账号"
+              >
+                <LiquidIndicator value={wechatAccount ?? ''} />
+                {wechatAccounts.map((item, index) => (
+                  <button
+                    key={item.wxid}
+                    type="button"
+                    aria-pressed={item.wxid === wechatAccount}
+                    disabled={!authenticated || wechatStatus === 'checking'}
+                    onClick={() =>
+                      void connectWechatStore(requireToken(), {
+                        force: false,
+                        wxid: item.wxid,
+                      }).catch((error) => setImportError(errorText(error)))
+                    }
+                    className={`h-8 rounded-full px-3 text-[13px] font-medium disabled:opacity-50 ${
+                      item.wxid === wechatAccount ? 'text-accent-hover' : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    {item.current ? '当前登录' : `本机账号 ${index + 1}`}
+                    {item.loggedIn ? '' : ' · 需先在微信中登录'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : liveWechatAccount && wechatAccount && liveWechatAccount !== wechatAccount ? (
+            <p role="status" className="mt-3 text-[12px] text-ink-muted">
+              当前登录账号已变化，请重新连接后再读取会话。
+            </p>
+          ) : null}
+
           <div className="mt-4 flex flex-wrap items-center gap-2">
             {sessions.length === 0 ? (
               <Button
@@ -571,10 +750,12 @@ function WechatImportPage() {
                   variant="secondary"
                   size="md"
                   onClick={() => void handleRefresh()}
-                  disabled={!authenticated}
+                  disabled={
+                    !authenticated || wechatStatus === 'checking' || !!runningJob || preparing
+                  }
                   leadingIcon="spark"
                 >
-                  刷新会话
+                  {wechatStatus === 'checking' ? '正在刷新…' : '刷新会话'}
                 </Button>
                 {wechatStatus !== 'connected' ? (
                   <Button
@@ -604,9 +785,9 @@ function WechatImportPage() {
       {/* 会话选择 */}
       <section aria-label="选择会话" className="flex flex-col gap-3">
         <SectionHeading title="选择会话" description="仅显示好友与群聊。" />
-        <div className="surface-plain flex flex-col gap-3 rounded-lg p-4">
+        <div className="surface-plain flex min-w-0 flex-col gap-4 rounded-lg p-4 sm:p-5">
           <div className="flex flex-wrap items-end gap-3">
-            <div className="min-w-56 flex-1">
+            <div className="min-w-0 basis-52 flex-1">
               <Input
                 label="搜索"
                 placeholder="按昵称或群名搜索"
@@ -642,7 +823,10 @@ function WechatImportPage() {
                 {visibleSessions.map((session) => {
                   const checked = selected.includes(session.username)
                   return (
-                    <li key={session.username} className="flex items-center gap-3 px-3 py-2">
+                    <li
+                      key={session.username}
+                      className="session-row flex items-center gap-3 px-3 py-2.5"
+                    >
                       <input
                         type="checkbox"
                         id={`session-${session.username}`}
@@ -791,16 +975,16 @@ function WechatImportPage() {
       {/* 导入确认 */}
       <section aria-label="导入确认" className="flex flex-col gap-3">
         <SectionHeading title="确认导入" />
-        <div className="surface-plain flex flex-col gap-3 rounded-lg p-4">
+        <div className="surface-plain flex min-w-0 flex-col gap-4 rounded-lg p-4 sm:p-5">
           <ImportMediaModeSelect
             value={mediaMode}
             onChange={setMediaMode}
-            disabled={Boolean(runningJob)}
+            disabled={Boolean(runningJob) || preparing}
           />
           <div className="flex flex-wrap items-center gap-2">
             <Button
               onClick={() => void handleImport()}
-              disabled={!authenticated || selected.length === 0 || Boolean(runningJob)}
+              disabled={!authenticated || selected.length === 0 || Boolean(runningJob) || preparing}
               leadingIcon="upload"
             >
               导入选中的 {selected.length} 个会话
@@ -809,7 +993,7 @@ function WechatImportPage() {
               <Button
                 variant="secondary"
                 onClick={() => void handleImport(true)}
-                disabled={!authenticated || Boolean(runningJob)}
+                disabled={!authenticated || Boolean(runningJob) || preparing}
               >
                 全部导入并分析
               </Button>
@@ -913,7 +1097,7 @@ function WechatImportPage() {
                         失败 <span className="tabular-nums text-ink">{job.failed}</span>
                       </span>
                       <span>
-                        云端已保存{' '}
+                        本机已保存{' '}
                         <span className="tabular-nums text-ink">{job.cloudTotal ?? '—'}</span>
                       </span>
                     </div>
@@ -938,4 +1122,3 @@ function WechatImportPage() {
     </>
   )
 }
-import { PlatformSwitcher } from '@/components/layout/Topbar'

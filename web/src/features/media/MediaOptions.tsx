@@ -36,11 +36,10 @@ function OptionCard({
   return (
     <label
       aria-label={title}
-      className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 transition-colors ${
-        selected
-          ? 'border-accent/60 bg-accent-soft/40'
-          : 'border-line bg-surface-plain hover:border-line-strong'
-      } ${disabled ? 'cursor-not-allowed opacity-60' : ''}`}
+      data-selected={selected}
+      className={`option-card flex cursor-pointer items-start gap-2.5 px-3 py-2.5 transition-colors ${
+        disabled ? 'cursor-not-allowed opacity-60' : ''
+      }`}
     >
       <input
         type="radio"
@@ -157,7 +156,7 @@ export function AnalysisMaterialSelect({
                   value={visionModelKey}
                   onChange={(event) => onVisionModelChange(event.target.value)}
                   disabled={disabled || busy}
-                  className="h-9 rounded-md border border-line bg-surface px-2 text-[13px] text-ink"
+                  className="h-9 px-2 text-[13px]"
                 >
                   <option value="">请选择视觉模型</option>
                   {visionModels.map((option) => (

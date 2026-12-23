@@ -58,10 +58,15 @@ export function kindFromWechatType(type: number | null | undefined): MessageKind
       return 'image'
     case 34:
       return 'voice'
+    case 62:
     case 43:
       return 'video'
+    case 11000:
     case 47:
       return 'sticker'
+    case 11002:
+      return 'file'
+    case 11001:
     case 49:
       return 'app'
     case 10000:

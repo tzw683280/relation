@@ -37,11 +37,11 @@ export function Progress({
         aria-valuemin={0}
         aria-valuemax={100}
         aria-label={label ?? '进度'}
-        className="h-1.5 overflow-hidden rounded-full bg-surface-sunken"
+        className="progress-track h-1.5 overflow-hidden rounded-full bg-surface-sunken"
       >
         <div
           className={cn(
-            'h-full rounded-full transition-[width] duration-500 ease-soft',
+            'h-full rounded-full transition-[width] duration-200 ease-soft',
             tone === 'accent' && 'bg-accent',
             tone === 'stage' && 'bg-stage-ink/70',
             tone === 'gold' && 'bg-gold',

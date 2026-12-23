@@ -25,9 +25,9 @@ import { purgeWechatDecryptedCache } from './wechat-cache.js'
  */
 
 const QQ_ASSET_URL =
-  /^\/api\/v1\/qq-assets\/([1-9]\d{4,19})\/([a-f0-9]{32}-[a-f0-9]{16}\.(?:jpg|png|gif|webp))$/
+  /^\/api\/v1\/qq-assets\/([1-9]\d{4,19})\/([a-f0-9]{32}-[a-f0-9]{16}\.(?:jpg|jpeg|png|gif|webp))$/
 const QQ_AVATAR_URL = /^\/api\/v1\/qq-avatars\/([A-Za-z0-9_-]+)$/
-const QQ_ASSET_FILE = /^[a-f0-9]{32}-[a-f0-9]{16}\.(?:jpg|png|gif|webp)$/
+const QQ_ASSET_FILE = /^[a-f0-9]{32}-[a-f0-9]{16}\.(?:jpg|jpeg|png|gif|webp)$/
 const UIN_PATTERN = /^[1-9]\d{4,19}$/
 
 /** 从旧地址或不透明令牌地址解析头像文件；无法确认时返回 null。 */
@@ -470,6 +470,86 @@ export async function deleteContact(
     await deleteAndCount(
       client,
       deleted,
+      'analysis_results',
+      `DELETE FROM analysis_results
+       WHERE call_id IN (
+         SELECT id FROM analysis_call_usage
+         WHERE user_id = $1 AND (
+           contact_id = $2
+           OR session_id IN (
+             SELECT id FROM analysis_sessions
+             WHERE user_id = $1 AND (
+               contact_id = $2
+               OR (conversation_id IS NOT NULL AND conversation_id = ANY($3::uuid[]))
+               OR project_id IN (
+                 SELECT id FROM analysis_projects WHERE user_id = $1 AND contact_id = $2
+               )
+             )
+           )
+         )
+       ) OR session_id IN (
+         SELECT id FROM analysis_sessions
+         WHERE user_id = $1 AND (
+           contact_id = $2
+           OR (conversation_id IS NOT NULL AND conversation_id = ANY($3::uuid[]))
+           OR project_id IN (
+             SELECT id FROM analysis_projects WHERE user_id = $1 AND contact_id = $2
+           )
+         )
+       )`,
+      [userId, contactId, conversationIds],
+    )
+    await deleteAndCount(
+      client,
+      deleted,
+      'analysis_units',
+      `DELETE FROM analysis_units
+       WHERE session_id IN (
+         SELECT id FROM analysis_sessions
+         WHERE user_id = $1 AND (
+           contact_id = $2
+           OR (conversation_id IS NOT NULL AND conversation_id = ANY($3::uuid[]))
+           OR project_id IN (
+             SELECT id FROM analysis_projects WHERE user_id = $1 AND contact_id = $2
+           )
+         )
+       )`,
+      [userId, contactId, conversationIds],
+    )
+    await deleteAndCount(
+      client,
+      deleted,
+      'analysis_call_usage',
+      `DELETE FROM analysis_call_usage
+       WHERE user_id = $1 AND (
+         contact_id = $2
+         OR session_id IN (
+           SELECT id FROM analysis_sessions
+           WHERE user_id = $1 AND (
+             contact_id = $2
+             OR (conversation_id IS NOT NULL AND conversation_id = ANY($3::uuid[]))
+             OR project_id IN (
+               SELECT id FROM analysis_projects WHERE user_id = $1 AND contact_id = $2
+             )
+           )
+         )
+       )`,
+      [userId, contactId, conversationIds],
+    )
+    await deleteAndCount(
+      client,
+      deleted,
+      'analysis_changes',
+      `DELETE FROM analysis_changes
+       WHERE user_id = $1 AND cardinality($2::uuid[]) > 0
+         AND message_id IN (
+           SELECT id FROM messages WHERE user_id = $1 AND conversation_id = ANY($2::uuid[])
+         )`,
+      [userId, conversationIds],
+    )
+    await deleteAndCount(
+      client,
+      deleted,
       'analysis_sessions',
       `DELETE FROM analysis_sessions
        WHERE user_id = $1 AND (
@@ -679,6 +759,51 @@ export async function deleteConversation(
     await deleteAndCount(
       client,
       deleted,
+      'analysis_results',
+      `DELETE FROM analysis_results
+       WHERE session_id IN (
+         SELECT id FROM analysis_sessions WHERE user_id = $1 AND conversation_id = $2
+       ) OR call_id IN (
+         SELECT id FROM analysis_call_usage
+         WHERE user_id = $1 AND session_id IN (
+           SELECT id FROM analysis_sessions WHERE user_id = $1 AND conversation_id = $2
+         )
+       )`,
+      [userId, conversationId],
+    )
+    await deleteAndCount(
+      client,
+      deleted,
+      'analysis_units',
+      `DELETE FROM analysis_units
+       WHERE session_id IN (
+         SELECT id FROM analysis_sessions WHERE user_id = $1 AND conversation_id = $2
+       )`,
+      [userId, conversationId],
+    )
+    await deleteAndCount(
+      client,
+      deleted,
+      'analysis_call_usage',
+      `DELETE FROM analysis_call_usage
+       WHERE user_id = $1 AND session_id IN (
+         SELECT id FROM analysis_sessions WHERE user_id = $1 AND conversation_id = $2
+       )`,
+      [userId, conversationId],
+    )
+    await deleteAndCount(
+      client,
+      deleted,
+      'analysis_changes',
+      `DELETE FROM analysis_changes
+       WHERE user_id = $1 AND message_id IN (
+         SELECT id FROM messages WHERE user_id = $1 AND conversation_id = $2
+       )`,
+      [userId, conversationId],
+    )
+    await deleteAndCount(
+      client,
+      deleted,
       'analysis_sessions',
       'DELETE FROM analysis_sessions WHERE user_id = $1 AND conversation_id = $2',
       [userId, conversationId],
@@ -758,6 +883,24 @@ export async function deleteAllUserData(
       [userId],
     )
 
+    await deleteAndCount(
+      client,
+      deleted,
+      'analysis_results',
+      `DELETE FROM analysis_results
+       WHERE call_id IN (SELECT id FROM analysis_call_usage WHERE user_id = $1)
+          OR session_id IN (SELECT id FROM analysis_sessions WHERE user_id = $1)`,
+      [userId],
+    )
+    await deleteAndCount(
+      client,
+      deleted,
+      'analysis_units',
+      `DELETE FROM analysis_units
+       WHERE session_id IN (SELECT id FROM analysis_sessions WHERE user_id = $1)`,
+      [userId],
+    )
+
     const ordered = [
       'todo_scan_candidates',
       'todos',
@@ -780,6 +923,8 @@ export async function deleteAllUserData(
       'memory_covered_messages',
       'message_media',
       'media_vision_cache',
+      'analysis_call_usage',
+      'analysis_changes',
       'analysis_sessions',
       'analysis_projects',
       'relationship_reports',

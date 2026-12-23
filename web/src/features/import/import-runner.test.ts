@@ -60,6 +60,9 @@ function makeMessages(count: number) {
 interface FetchOptions {
   /** 第 n 次读取消息时返回失败，用于模拟中途断开。 */
   failPageAt?: number
+  snapshot?: string
+  snapshots?: string[]
+  partial?: boolean
   /** 引擎报告的总数（默认等于真实消息数），用于模拟数量不一致。 */
   reportedTotal?: number
   cloudTotal?: number
@@ -77,11 +80,17 @@ function installFetch(messages: ReturnType<typeof makeMessages>, options: FetchO
         return Promise.resolve(failure('本地引擎读取失败'))
       }
       const offset = Number(search.get('offset') ?? 0)
+      const rows = messages.filter((m) => m.timestamp >= Number(search.get('start') ?? 0))
       const limit = Number(search.get('limit') ?? 100)
+      const snapshot = options.snapshots
+        ? options.snapshots[Math.min(pageOffsets.length - 1, options.snapshots.length - 1)]
+        : options.snapshot
       return Promise.resolve(
         envelope({
-          items: messages.slice(offset, offset + limit),
-          total: options.reportedTotal ?? messages.length,
+          items: rows.slice(offset, offset + limit),
+          snapshot,
+          partial: options.partial,
+          total: options.reportedTotal ?? rows.length,
           displayName: '张三',
           isGroup: false,
         }),
@@ -162,6 +171,29 @@ afterEach(() => {
 })
 
 describe('全量导入：自动分批', () => {
+  it('跨页同秒按已读行数续取，跨秒不会累加旧偏移', async () => {
+    const rows = makeMessages(2100)
+    for (const item of rows.slice(990, 1020)) item.timestamp = rows[990]!.timestamp
+    const { pageOffsets } = installFetch(rows, { snapshot: 'fixed' })
+    const job = await runImportJob('token', createJob().id)
+    expect(pageOffsets).toEqual([0, 10, 1])
+    expect(job.read).toBe(2100)
+    expect(job.status).toBe('completed')
+  })
+  it('分片损坏即使可读数量吻合也不算完成', async () => {
+    installFetch(makeMessages(2), { partial: true })
+    const job = await runImportJob('token', createJob().id)
+    expect(job.status).toBe('incomplete')
+    expect(job.saved).toBe(2)
+  })
+  it('中途快照变化会从范围起点重新核对，不把旧快照当成完整导入', async () => {
+    const rows = makeMessages(1200)
+    const { pageOffsets } = installFetch(rows, { snapshots: ['snap-a', 'snap-b'] })
+    const job = await runImportJob('token', createJob().id)
+    expect(pageOffsets).toEqual([0, 1, 0, 1])
+    expect(job.status).toBe('completed')
+    expect(job.read).toBe(1200)
+  })
   it('超过 20,000 条时继续分批直到全部读完，并每批立即保存', async () => {
     const messages = makeMessages(25_000)
     const { pageOffsets, batchSizes } = installFetch(messages, { cloudTotal: 25_000 })

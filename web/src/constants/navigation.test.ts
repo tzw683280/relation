@@ -13,6 +13,7 @@ import {
 const requiredRoutes = [
   routes.workbench,
   routes.import,
+  routes.export,
   routes.contacts,
   routes.todos,
   routes.analysis,
@@ -24,15 +25,18 @@ const requiredRoutes = [
 ]
 
 describe('导航配置', () => {
-  it('保留五个主入口，旧页面按其所属主入口高亮', () => {
+  it('保留七个主入口，旧页面按其所属主入口高亮', () => {
     expect(navItems.map((item) => item.to)).toEqual([
       routes.workbench,
       routes.contacts,
+      routes.import,
+      routes.export,
       routes.analysis,
       routes.advisor,
       routes.settings,
     ])
-    expect(primaryNavForPath(routes.import)).toBe(routes.contacts)
+    expect(primaryNavForPath(routes.import)).toBe(routes.import)
+    expect(primaryNavForPath(routes.export)).toBe(routes.export)
     expect(primaryNavForPath(routes.memory)).toBe(routes.analysis)
     expect(primaryNavForPath(routes.data)).toBe(routes.settings)
     expect(primaryNavForPath(routes.todos)).toBe(routes.contacts)
@@ -47,8 +51,8 @@ describe('导航配置', () => {
     }
   })
 
-  it('移动端与桌面使用同样的五个主入口', () => {
-    expect(mobilePrimaryNav).toHaveLength(5)
+  it('移动端与桌面使用同样的七个主入口', () => {
+    expect(mobilePrimaryNav).toHaveLength(7)
     expect(mobileMoreNav).toHaveLength(0)
     expect(mobilePrimaryNav.length + mobileMoreNav.length).toBe(navItems.length)
   })

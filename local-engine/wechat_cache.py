@@ -261,7 +261,7 @@ def purge_all(root: str) -> int:
     except OSError:
         return 0
     for name in names:
-        if not _is_safe_name(name):
+        if not _is_safe_name(name) and not name.startswith(PENDING_PREFIX):
             continue
         path = os.path.join(root, name)
         if not os.path.isdir(path) or os.path.islink(path):

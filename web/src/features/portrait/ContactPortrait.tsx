@@ -2,8 +2,8 @@ import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 
 
 import { ContactAvatar } from '@/components/common/ContactAvatar'
 import { Button } from '@/components/ui/Button'
+import { ChoiceChip } from '@/components/ui/ChoiceChip'
 import { Icon } from '@/components/ui/Icon'
-import { cn } from '@/lib/cn'
 import { loadArchive } from '@/features/archive/cloud'
 import { fetchMessagesByIds } from '@/features/evidence/cloud'
 import type { CloudContactOverview, CloudMessage } from '@/features/import/cloud'
@@ -412,15 +412,11 @@ function PortraitWorkspace({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-x-2 gap-y-1" aria-label="选择画像维度">
                 {roots.map((node) => (
-                  <button
-                    type="button"
+                  <ChoiceChip
                     key={node.id}
+                    pressed={expanded === node.id}
                     onClick={() => select(node.id)}
-                    aria-pressed={expanded === node.id}
-                    className={cn(
-                      'inline-flex items-center gap-1.5 rounded-full border border-transparent px-2.5 py-1 text-xs text-ink-soft transition-colors hover:bg-surface-muted',
-                      expanded === node.id && 'border-line bg-surface text-ink',
-                    )}
+                    className="gap-1.5 px-2.5 py-1 text-xs"
                   >
                     <span
                       className="size-1.5 shrink-0 rounded-full"
@@ -429,7 +425,7 @@ function PortraitWorkspace({
                       }}
                     />
                     {node.title}
-                  </button>
+                  </ChoiceChip>
                 ))}
               </div>
               {portrait.report ? (

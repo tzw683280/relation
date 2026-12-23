@@ -83,7 +83,7 @@ function TodoCard({
   const overdue = todo.status === 'pending' && dueTimestamp !== null && dueTimestamp < now
   const sourceName = contact?.displayName ?? todo.sourceName
   return (
-    <Card className="p-4">
+    <Card className="p-4 sm:px-5">
       <div className="flex items-start gap-3">
         {todo.contactId ? (
           <ContactAvatar
@@ -98,7 +98,7 @@ function TodoCard({
         ) : null}
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-[15px] font-medium text-ink">{todo.title}</h3>
+            <h3 className="text-[15px] font-semibold break-words text-ink">{todo.title}</h3>
             <Badge tone={statusTone[todo.status]}>{todoStatusLabels[todo.status]}</Badge>
           </div>
 
@@ -451,7 +451,7 @@ export function TodosWorkbench({ contactId }: { contactId?: string } = {}) {
           {tab === 'overview' || tab === 'completed' || tab === 'shelved' ? (
             <>
               {tab === 'overview' ? (
-                <div className="glass grid gap-3 rounded-lg p-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="surface-plain grid gap-4 rounded-lg p-4 sm:grid-cols-2 lg:grid-cols-4">
                   <Select
                     label="状态"
                     value={filter}

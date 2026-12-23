@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import type { KeyboardEvent } from 'react'
 
+import { LiquidIndicator } from './LiquidIndicator'
 import { cn } from '@/lib/cn'
 
 export interface TabItem<T extends string = string> {
@@ -62,10 +63,12 @@ export function Tabs<T extends string>({
       role="tablist"
       aria-label={label}
       className={cn(
-        'inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-full bg-surface-muted p-1',
+        'segment-track inline-flex items-center gap-0.5 overflow-x-auto p-1',
+        items.length > 5 && 'tab-strip',
         className,
       )}
     >
+      <LiquidIndicator value={value} />
       {items.map((item, index) => {
         const selected = item.value === value
         return (
@@ -86,20 +89,13 @@ export function Tabs<T extends string>({
             className={cn(
               'inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-150',
               selected
-                ? 'bg-surface text-ink shadow-card'
+                ? 'text-accent-hover'
                 : 'text-ink-muted hover:text-ink-soft disabled:opacity-45',
             )}
           >
             {item.label}
             {typeof item.count === 'number' ? (
-              <span
-                className={cn(
-                  'text-[11px] tabular-nums',
-                  selected ? 'text-ink-muted' : 'text-ink-muted/80',
-                )}
-              >
-                {item.count}
-              </span>
+              <span className="text-[11px] text-ink-soft tabular-nums">{item.count}</span>
             ) : null}
           </button>
         )

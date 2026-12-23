@@ -5,6 +5,7 @@ import { env } from '@/lib/env'
 import { navItems, primaryNavForPath, routes } from '@/constants/navigation'
 import { useVaultStore } from '@/store/useVaultStore'
 import { useTodoBadgeStore } from '@/features/todos/store'
+import { LiquidIndicator } from '@/components/ui/LiquidIndicator'
 import { Badge } from '@/components/ui/Badge'
 import { Icon } from '@/components/ui/Icon'
 
@@ -35,8 +36,8 @@ export function Sidebar() {
   const path = primaryNavForPath(useLocation().pathname)
 
   return (
-    <aside className="sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-line bg-surface-muted/65 px-3 py-6 lg:flex">
-      <div className="flex items-center gap-2.5 px-2 pb-9">
+    <aside className="glass-nav sticky top-3 z-20 m-3 hidden h-[calc(100dvh-1.5rem)] shrink-0 flex-col rounded-[22px] px-3 py-5 lg:flex">
+      <div className="flex items-center gap-2.5 px-2 pb-7">
         <BrandMark />
         <div className="flex min-w-0 flex-col">
           <span className="text-[15px] font-semibold tracking-[0.06em] text-ink">
@@ -46,7 +47,11 @@ export function Sidebar() {
         </div>
       </div>
 
-      <nav aria-label="主导航" className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto">
+      <nav
+        aria-label="主导航"
+        className="nav-track relative flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto p-1"
+      >
+        <LiquidIndicator value={path} />
         {navItems.map((item) => {
           const active = path === item.to || (!item.end && path.startsWith(`${item.to}/`))
           return (
@@ -55,17 +60,17 @@ export function Sidebar() {
               to={item.to}
               aria-current={active ? 'page' : undefined}
               className={cn(
-                'flex items-center gap-3 rounded-md border px-3 py-2.5 text-sm font-medium transition-colors',
+                'relative flex shrink-0 items-center gap-3 rounded-full px-4 py-3 text-sm transition-colors',
                 active
-                  ? 'border-accent-line bg-accent-soft text-accent'
-                  : 'border-transparent text-ink-soft hover:bg-surface',
+                  ? 'text-accent-hover font-semibold'
+                  : 'text-ink-soft hover:bg-surface/50 hover:text-ink',
               )}
             >
-              <Icon name={item.icon} size={18} />
+              <Icon name={item.icon} size={19} />
               {item.label}
               {item.to === routes.contacts && uncompletedTodos > 0 ? (
                 <span
-                  className="ml-auto size-1.5 rounded-full bg-accent"
+                  className="ml-auto size-1.5 rounded-full bg-danger"
                   aria-label="有未完成待办"
                 />
               ) : null}
@@ -74,7 +79,7 @@ export function Sidebar() {
         })}
       </nav>
 
-      <div className="mt-4 flex flex-col gap-2 pt-3">
+      <div className="mt-4 flex flex-col gap-2 border-t border-line pt-3">
         {env.demoMode ? (
           <div className="flex items-center gap-2 px-2">
             <Badge tone="warn" dot>

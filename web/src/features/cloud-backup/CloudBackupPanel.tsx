@@ -235,7 +235,7 @@ export function CloudBackupPanel() {
     <>
       <section
         aria-label="本机数据备份"
-        className="glass flex flex-col gap-4 rounded-lg p-5 lg:flex-row lg:items-center lg:justify-between"
+        className="surface-plain flex flex-col gap-4 rounded-lg p-5 lg:flex-row lg:items-center lg:justify-between"
       >
         <div className="flex min-w-0 flex-col gap-1.5">
           <div className="flex flex-wrap items-center gap-2">

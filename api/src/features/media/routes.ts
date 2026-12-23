@@ -360,7 +360,7 @@ mediaRoutes.get('/:sha256/file', async (c) => {
   const sha256 = c.req.param('sha256')
   if (!isSafeSha(sha256)) throw new AppError(errorCodes.validation, '媒体标识格式不正确')
   const owned = await pool.query(
-    `SELECT 1 FROM message_media WHERE user_id = $1 AND sha256 = $2
+    `SELECT 1 FROM message_media WHERE user_id = $1 AND (sha256 = $2 OR thumb_sha256 = $2)
      UNION ALL
      SELECT 1 FROM media_vision_cache WHERE user_id = $1 AND sha256 = $2
      LIMIT 1`,

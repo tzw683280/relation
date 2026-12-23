@@ -1,4 +1,4 @@
-import { cn } from '@/lib/cn'
+import { ChoiceChip } from '@/components/ui/ChoiceChip'
 import { Textarea } from '@/components/ui/Input'
 import { FOCUS_MAX_CHARS, FOCUS_PRESETS, type AnalysisFocusInput } from '@/features/analysis/focus'
 
@@ -38,21 +38,15 @@ export function FocusInput({ value, onChange, disabled }: FocusInputProps) {
         {FOCUS_PRESETS.map((preset) => {
           const active = value.presets.includes(preset.key)
           return (
-            <button
+            <ChoiceChip
               key={preset.key}
-              type="button"
-              aria-pressed={active}
+              pressed={active}
               disabled={disabled}
               onClick={() => toggle(preset.key)}
-              className={cn(
-                'rounded-full border px-2.5 py-1 text-[11px] transition-colors duration-150 ease-[var(--ease-soft)] disabled:opacity-60',
-                active
-                  ? 'border-accent-line bg-accent-soft text-accent'
-                  : 'border-line text-ink-soft hover:border-line-strong hover:text-ink',
-              )}
+              className="px-3 py-1.5 text-xs disabled:opacity-60"
             >
               {preset.label}
-            </button>
+            </ChoiceChip>
           )
         })}
       </div>

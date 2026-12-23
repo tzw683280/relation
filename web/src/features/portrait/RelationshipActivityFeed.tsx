@@ -90,7 +90,7 @@ export function RelationshipActivityFeed({
               key={item.id}
               className={cn(
                 'border-l-2 border-l-transparent bg-surface transition-colors',
-                (highlighted.includes(item.id) || open) && 'border-l-[#ad778e] bg-[#faf2f5]',
+                (highlighted.includes(item.id) || open) && 'border-l-accent bg-accent-soft',
               )}
             >
               <button
@@ -99,7 +99,7 @@ export function RelationshipActivityFeed({
                 aria-expanded={open}
                 className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-surface-muted"
               >
-                <Icon name="clock" size={16} className="mt-0.5 shrink-0 text-[#93657a]" />
+                <Icon name="clock" size={16} className="mt-0.5 shrink-0 text-accent" />
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                     <span className="text-sm font-semibold text-ink">{item.title}</span>

@@ -7,12 +7,12 @@ export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'glass' | 'dange
 export type ButtonSize = 'sm' | 'md' | 'lg'
 
 const base =
-  'inline-flex items-center justify-center gap-2 rounded-md font-medium whitespace-nowrap transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-[var(--ease-soft)] active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45'
+  'control inline-flex items-center justify-center gap-2 rounded-md font-medium whitespace-nowrap disabled:opacity-50'
 
 const variantClass: Record<ButtonVariant, string> = {
-  primary: 'bg-accent text-on-accent shadow-card hover:bg-accent-hover',
+  primary: 'control-primary bg-accent text-on-accent hover:bg-accent-hover',
   secondary:
-    'border border-line bg-surface text-ink hover:border-line-strong hover:bg-surface-muted',
+    'control-secondary border border-line bg-surface text-ink hover:border-line-strong hover:bg-surface-muted',
   ghost: 'text-ink-soft hover:bg-surface-muted hover:text-ink',
   glass: 'glass-chip text-ink hover:brightness-102',
   danger:

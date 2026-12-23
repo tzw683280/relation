@@ -80,15 +80,13 @@ describe('QQ 路由已注册', () => {
     expect((json.error as Record<string, unknown>).code).toBe('UNAUTHORIZED')
   })
 
-  it('旧头像地址不再直接返回文件内容', async () => {
+  it('旧头像地址要求登录，未授权不会签发不透明令牌', async () => {
     const res = await app.request(
       '/api/v1/qq-assets/123456/00000000000000000000000000000000-0000000000000000.jpg',
     )
-    // 本地模式跳转到不透明令牌地址；非本地模式保持 404。
-    expect([302, 404]).toContain(res.status)
-    if (res.status === 302) {
-      expect(res.headers.get('location')).toMatch(/^\/api\/v1\/qq-avatars\/[A-Za-z0-9_-]+$/)
-    }
+    expect(res.status).toBe(401)
+    const json = (await res.json()) as { error?: { code?: string } }
+    expect(json.error?.code).toBe('UNAUTHORIZED')
   })
 
   it('无效头像令牌返回 404', async () => {

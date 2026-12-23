@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdir, readFile, readdir, rename, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
@@ -47,6 +48,8 @@ export async function writeMediaFile(
   mime: string,
 ): Promise<string> {
   if (!isSafeSha(sha256)) throw new Error('非法媒体标识')
+  const actual = createHash('sha256').update(data).digest('hex')
+  if (actual !== sha256) throw new Error('媒体内容与 SHA-256 不一致')
   const dir = shardDir(sha256)
   await mkdir(dir, { recursive: true })
   const target = path.join(dir, `${sha256}${extensionFor(mime)}`)

@@ -88,6 +88,8 @@ const sessionSchema = z
     kind: z.enum(['friend', 'group']),
     displayName: z.string(),
     avatarUrl: z.string().nullable().optional(),
+    remark: z.string().nullish(),
+    cleared: z.array(z.string()).optional(),
     peerUin: z.string().optional(),
     groupId: z.string().optional(),
     memberCount: z.number().optional(),
@@ -178,14 +180,16 @@ export async function signQqAvatarUrls(token: string, sessions: QqSession[]): Pr
   }
   if (refs.size === 0) return sessions
   try {
-    const result = await apiRequest<{ items?: SignedAvatarItem[] }>('/api/v1/qq-avatars/sign', {
-      method: 'POST',
-      token,
-      body: { items: [...refs.values()] },
-    })
-    const signed = new Map(
-      (result.items ?? []).map((item) => [`${item.uin}/${item.file}`, item.url]),
-    )
+    const signed = new Map<string, string | null>()
+    const items = [...refs.values()]
+    for (let start = 0; start < items.length; start += 500) {
+      const result = await apiRequest<{ items?: SignedAvatarItem[] }>('/api/v1/qq-avatars/sign', {
+        method: 'POST',
+        token,
+        body: { items: items.slice(start, start + 500) },
+      })
+      for (const ref of result.items ?? []) signed.set(ref.uin + '/' + ref.file, ref.url)
+    }
     return sessions.map((session) => {
       const ref = legacyAvatarRef(session.avatarUrl)
       if (!ref) return session
@@ -212,15 +216,13 @@ const payloadResponseSchema = z.object({ ok: z.literal(true), data: payloadSchem
 
 export type QqPayload = z.infer<typeof payloadSchema>
 
-export interface QqCursor {
-  afterTs?: number
-  afterId?: string | number
-}
+type QqCoverage = { count: number; digest: string }
+type QqCursor = { externalId: string; afterTs: number; afterId: string }
+type QqSelection = string | QqCursor | { externalId: string; coverage: QqCoverage }
 
 export interface QqReadOptions {
   account: string
-  /** 只读取选中的会话；不传表示读取全部。 */
-  sessions?: Array<string | ({ externalId: string } & QqCursor)>
+  sessions: QqSelection[]
   /** ISO 时间；真正作用于 QQ 消息查询。 */
   start?: string
   end?: string
@@ -234,7 +236,15 @@ export async function readQqPayload(
 ): Promise<QqPayload> {
   ensureLocalHost()
   const body: Record<string, unknown> = { account: options.account, limit: options.limit ?? 50000 }
-  if (options.sessions && options.sessions.length > 0) body.sessions = options.sessions
+  const ids = new Set(options.sessions.map((s) => (typeof s === 'string' ? s : s.externalId)))
+  if (
+    !ids.size ||
+    ids.size > 200 ||
+    ids.size !== options.sessions.length ||
+    [...ids].some((id) => !id.startsWith(`qq:${options.account}:`))
+  )
+    throw new Error('QQ 会话选择无效，请重新选择。')
+  body.sessions = options.sessions
   if (options.start) body.start = options.start
   if (options.end) body.end = options.end
   const response = await fetch(`${assistantBaseUrl()}/qq/payload`, {
@@ -248,7 +258,116 @@ export async function readQqPayload(
   if (!result.success) throw new Error('本机助手返回了无法识别的 QQ 数据。')
   if (result.data.data.account.uin !== options.account)
     throw new Error(qqDiagnostic('QQ_ACCOUNT_NOT_DETECTED'))
-  return result.data.data
+  const page = result.data.data
+  if (
+    page.contacts.some((c) => !ids.has(String(c.externalId))) ||
+    page.conversations.some(
+      (c) => !ids.has(String(c.externalId)) || c.contactExternalId !== c.externalId,
+    ) ||
+    page.messages.some((m) => !ids.has(String(m.conversationExternalId)))
+  )
+    throw new Error('QQ 返回了不属于本批会话的数据，已停止导入。')
+  return page
+}
+
+// Keep JSON arguments below the Windows command-line limit, and split busy
+// chats off so a selection of large groups cannot fill one Bridge response.
+const PAGE_SIZE = 5000
+export function* qqBatches<T extends Pick<QqSession, 'id' | 'messageCount'>>(targets: T[]) {
+  let batch: T[] = []
+  let count = 0
+  for (const target of targets) {
+    if (batch.length && (batch.length >= 24 || count + target.messageCount > PAGE_SIZE)) {
+      yield batch
+      batch = []
+      count = 0
+    }
+    batch.push(target)
+    count += target.messageCount
+  }
+  if (batch.length) yield batch
+}
+
+function later(a: QqCursor, b: QqCursor) {
+  return a.afterTs > b.afterTs || (a.afterTs === b.afterTs && BigInt(a.afterId) > BigInt(b.afterId))
+}
+
+// QQ sorts the combined response by sequence, not by the database paging key.
+function nextCursor(externalId: string, rows: QqPayload['messages'], previous?: QqCursor) {
+  let last: QqCursor | undefined
+  for (const row of rows) {
+    const afterTs = Math.floor(Date.parse(String(row.sentAt)) / 1000)
+    const afterId = String(row.externalId).split(':')[3] ?? ''
+    if (!Number.isSafeInteger(afterTs) || afterTs <= 0 || !/^-?\d{1,19}$/.test(afterId))
+      throw new Error('QQ 消息缺少稳定分页标识，请缩小时间范围。')
+    const cursor = { externalId, afterTs, afterId }
+    if (previous && !later(cursor, previous)) throw new Error('QQ 分页未前进，已停止重复读取。')
+    if (!last || later(cursor, last)) last = cursor
+  }
+  return last
+}
+
+export async function* qqImportPages(
+  token: string,
+  signal: AbortSignal,
+  account: string,
+  targets: QqSession[],
+  range: { start?: string; end?: string },
+  incremental: boolean,
+) {
+  for (const batch of qqBatches(targets)) {
+    const ids = batch.map((s) => s.id)
+    const saved =
+      incremental && !range.start && !range.end
+        ? await apiRequest<{ items: Array<QqCoverage & { externalId: string }> }>(
+            '/api/v1/qq/coverage',
+            {
+              method: 'POST',
+              token,
+              signal,
+              body: { accountUin: account, sessions: ids },
+            },
+          )
+        : { items: [] }
+    const coverage = new Map(
+      saved.items.map(({ externalId, count, digest }) => [externalId, { count, digest }]),
+    )
+    let selection: QqSelection[] = ids.map((externalId) => {
+      const proof = coverage.get(externalId)
+      return proof ? { externalId, coverage: proof } : externalId
+    })
+    let pending = batch
+    while (pending.length) {
+      const limit = Math.floor(PAGE_SIZE / pending.length)
+      const payload = await readQqPayload(token, signal, {
+        account,
+        sessions: selection,
+        ...range,
+        limit,
+      })
+      const next = new Map<string, QqCursor>()
+      const groups = new Map<string, QqPayload['messages']>()
+      for (const row of payload.messages) {
+        const key = String(row.conversationExternalId)
+        const group = groups.get(key) ?? []
+        group.push(row)
+        groups.set(key, group)
+      }
+      for (const item of selection) {
+        const id = typeof item === 'string' ? item : item.externalId
+        const rows = groups.get(id) ?? []
+        const previous = typeof item !== 'string' && 'afterTs' in item ? item : undefined
+        if (rows.length >= limit || previous) {
+          const cursor = nextCursor(id, rows, previous)
+          if (cursor && rows.length >= limit) next.set(id, cursor)
+        }
+      }
+      // No cross-task cursor. The caller commits this page before requesting the next.
+      yield { payload, sessions: pending, groups, next }
+      pending = pending.filter((s) => next.has(s.id))
+      selection = [...next.values()]
+    }
+  }
 }
 
 export interface QqImportResult {

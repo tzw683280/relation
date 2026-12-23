@@ -31,6 +31,8 @@ afterEach(() => {
     installed: null,
     running: null,
     account: null,
+    liveAccount: null,
+    accounts: [],
     sessions: [],
     syncedAt: null,
     errorMessage: null,

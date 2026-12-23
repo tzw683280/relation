@@ -37,13 +37,13 @@ function messageOf(error: unknown): string {
  *
  * - 每批保存成功后写入任务记录（offset / 已读 / 已保存 / 批次）后才进入下一批；
  * - 中断后再次调用会从记录的 offset 继续，已保存的批次不会重读或覆盖；
- * - 已存在的消息由云端 externalId 幂等去重，计入重复跳过；
- * - 全部读完后再核对读取数、保存数与云端数量，不一致时标记为 incomplete。
+ * - 已存在的消息由本机 externalId 幂等去重，计入重复跳过；
+ * - 全部读完后再核对读取数、保存数与本机数量，不一致时标记为 incomplete。
  */
 /**
  * 校验任务里持久化的会话 ID 仍然有效。
  *
- * conversationId 是数据库内部 ID，任务记录却会保存在本机并同步到云端：
+ * conversationId 是数据库内部 ID，任务进度同时保存在前端与本机 API：
  * 数据目录更换、会话被删除或数据库重建后，ID 会指向已经不存在的会话。
  * 只有 404 视为「已失效」，其它错误（网络/服务异常）继续抛出，避免把临时故障当成数据丢失。
  */
@@ -51,7 +51,7 @@ async function conversationStillExists(token: string, job: ImportJob): Promise<b
   try {
     const saved = await getCloudConversation(token, job.conversationId!)
     if (
-      saved.externalId !== job.sessionId ||
+      saved.externalId !== (job.externalKey ?? job.sessionId) ||
       (job.contactId && job.contactId !== saved.contactId) ||
       saved.kind !== (job.kind === 'group' ? 'group' : 'direct')
     )
@@ -109,10 +109,13 @@ export async function runImportJob(token: string, jobId: string): Promise<Import
       job = currentJob(jobId)
     }
 
-    if (!job.conversationId) {
+    const externalKey = job.externalKey ?? job.sessionId
+    if (job.account && !useImportJobStore.getState().scope?.endsWith(':' + job.account))
+      throw new Error('账号已切换，任务已停止')
+    if (!job.conversationId || job.account) {
       let avatarUrl = job.avatarUrl
-      if (!avatarUrl) {
-        // 从云端或旧任务恢复的批次不带头像；复用本机助手已有的会话头像映射补全。
+      if (!avatarUrl && !job.account) {
+        // 从本机或旧任务恢复的批次不带头像；复用本机助手已有的会话头像映射补全。
         try {
           const sessions = await listWechatSessions(token)
           avatarUrl = sessions.find((item) => item.username === job.sessionId)?.avatarUrl ?? null
@@ -121,14 +124,25 @@ export async function runImportJob(token: string, jobId: string): Promise<Import
         }
       }
       const contactId = await upsertContact(token, {
-        externalId: job.sessionId,
+        externalId: externalKey,
         displayName: job.displayName,
         avatarUrl,
+        remark: job.remark,
+        metadata: job.account
+          ? {
+              accountWxid: job.account,
+              ...(job.remarkCleared
+                ? { sourceRemark: null }
+                : job.remark
+                  ? { sourceRemark: job.remark }
+                  : {}),
+            }
+          : undefined,
       })
       const conversationId = await upsertConversation(
         token,
         {
-          externalId: job.sessionId,
+          externalId: externalKey,
           title: job.displayName,
           kind: job.kind === 'group' ? 'group' : 'direct',
           metadata: { source: 'wechat', importedAt: new Date().toISOString(), range: job.range },
@@ -139,38 +153,114 @@ export async function runImportJob(token: string, jobId: string): Promise<Import
       job = currentJob(jobId)
     }
     const conversationId = job.conversationId
-    if (!conversationId) throw new Error('云端会话创建失败')
+    if (!conversationId) throw new Error('本机会话创建失败')
 
     let { offset, total, read, saved, duplicates, batches } = job
 
+    let partial = !!job.partial
+    let snapshot = job.snapshot
+    // Within one verified snapshot seek to the boundary second, keeping the
+    // number of rows already processed there (timestamps are not unique).
+    let start = job.range.start
+    let boundaryOffset = offset
+    let restarted = false
     for (;;) {
-      // 只在本批消息成功写入云端后检查，避免出现「已读未存」的中间态。
+      // 只在本批消息成功写入本机后检查，避免出现「已读未存」的中间态。
       if (applyControlIntent()) return currentJob(jobId)
       const page = await fetchWechatMessages(token, {
+        wxid: job.account,
         session: job.sessionId,
-        start: job.range.start,
+        start,
         end: job.range.end,
         limit: BATCH_SIZE,
-        offset,
+        offset: boundaryOffset,
       })
       // 每批响应都带该会话符合筛选条件的消息总数，用它作为本次任务的总量基准。
       if (page.isGroup !== (job.kind === 'group'))
         throw new Error('微信返回的会话类型与导入任务不一致，本批未保存。')
-      total = page.total
-      if (page.items.length === 0) break
+      if (
+        job.account &&
+        (page.wxid !== job.account ||
+          !useImportJobStore.getState().scope?.endsWith(':' + job.account))
+      )
+        throw new Error('微信账号变化，已停止写入')
+      if (page.snapshot && offset > 0 && snapshot !== page.snapshot) {
+        if (restarted) {
+          patch({
+            status: 'incomplete',
+            finishedAt: Date.now(),
+            lastError: '快照连续变化，请稍后重新核对该范围。已保存消息会自动去重。',
+          })
+          return currentJob(jobId)
+        }
+        // 快照变化后从范围起点自动核对一次；已保存消息由本机数据库去重。
+        restarted = true
+        start = job.range.start
+        boundaryOffset = 0
+        offset = 0
+        total = 0
+        read = 0
+        saved = 0
+        duplicates = 0
+        batches = 0
+        partial = false
+        snapshot = page.snapshot
+        patch({
+          offset: 0,
+          total: 0,
+          read: 0,
+          saved: 0,
+          duplicates: 0,
+          failed: 0,
+          batches: 0,
+          snapshot: page.snapshot,
+          partial: false,
+          lastError: null,
+        })
+        continue
+      }
+      snapshot = page.snapshot
+      partial ||= !!page.partial
+      total = page.total + offset - boundaryOffset
+      if (!page.items.length && !page.scanned) break
 
       const messages = page.items.map((item) => {
         const normalized = toNormalizedMessage(item, page.displayName || job.displayName)
-        return { ...normalized, metadata: { ...normalized.metadata, sessionId: job.sessionId } }
+        return {
+          ...normalized,
+          metadata: { ...normalized.metadata, sessionId: externalKey, accountWxid: job.account },
+        }
       })
       // 本批立即保存；保存失败会抛出，offset 不前进，下次从这一批重试。
       const result = await uploadMessages(token, conversationId, messages)
-      offset += messages.length
+      const scanned = page.scanned ?? messages.length
+      offset += scanned
+      const last = page.items.at(-1)
+      if (snapshot && !partial && last && scanned === page.items.length) {
+        const tied = page.items.filter((m) => m.timestamp === last.timestamp).length
+        if (tied === scanned && boundaryOffset > 0 && start !== last.timestamp) {
+          // A resumed offset may fall in the middle of a second.
+          boundaryOffset += scanned
+        } else {
+          boundaryOffset = start === last.timestamp ? boundaryOffset + tied : tied
+          start = last.timestamp
+        }
+      } else boundaryOffset += scanned
       read += messages.length
       saved += result.imported
       duplicates += result.duplicates
       batches += 1
-      patch({ offset, total, read, saved, duplicates, batches })
+      patch({
+        offset,
+        total,
+        read,
+        saved,
+        duplicates,
+        batches,
+        snapshot,
+        partial,
+        failed: partial ? Math.max(0, offset - read) : 0,
+      })
 
       if (offset >= total) break
     }
@@ -193,20 +283,25 @@ export async function runImportJob(token: string, jobId: string): Promise<Import
       latest.read === latest.total &&
       latest.read === sent &&
       (cloudTotal === null ? false : cloudTotal >= latest.read)
-    const complete = latest.total === 0 ? latest.read === 0 : countsMatch
+    const complete = !partial && (latest.total === 0 ? latest.read === 0 : countsMatch)
 
     patch({
       cloudTotal,
+      partial,
+      failed: complete ? 0 : latest.failed,
       status: complete ? 'completed' : 'incomplete',
       finishedAt: Date.now(),
-      lastError: complete
-        ? null
-        : cloudError
-          ? `已读取 ${latest.read} 条，但云端数量核对失败：${cloudError}`
-          : `数量核对不一致：实际总数 ${latest.total} / 已读取 ${latest.read} / 已保存 ${latest.saved} / 重复跳过 ${latest.duplicates} / 云端 ${cloudTotal ?? '未知'}`,
+      lastError: partial
+        ? '部分分片或消息不可用，已保留可读记录。请刷新会话并重新导入该范围。'
+        : complete
+          ? null
+          : cloudError
+            ? `已读取 ${latest.read} 条，但本机数量核对失败：${cloudError}`
+            : `数量核对不一致：实际总数 ${latest.total} / 已读取 ${latest.read} / 已保存 ${latest.saved} / 重复跳过 ${latest.duplicates} / 本机 ${cloudTotal ?? '未知'}`,
     })
     return currentJob(jobId)
   } catch (error) {
+    if (!useImportJobStore.getState().jobs.some((item) => item.id === jobId)) throw error
     const intent = consumeImportIntent(jobId)
     if (intent) {
       patch({

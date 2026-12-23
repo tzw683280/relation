@@ -19,6 +19,11 @@ import os
 import sys
 import time
 import traceback
+import hashlib
+import heapq
+import itertools
+import sqlite3
+import re
 
 # Windows 控制台默认 GBK，JSON 里有中文，强制 UTF-8
 if sys.platform == "win32":
@@ -34,13 +39,10 @@ if ENGINE_DIR not in sys.path:
 from wx4 import decrypt as wdec  # noqa: E402
 from wx4 import key as wkey  # noqa: E402
 from wx4 import paths as wpaths  # noqa: E402
-from wx4.reader import open_data  # noqa: E402
+from wx4.reader import Wx4Data  # noqa: E402
 
 from credential_store import CredentialError, CredentialStore  # noqa: E402
 import wechat_cache  # noqa: E402
-
-# 文本读取只需要这几类库；媒体库按需再解，避免首次解密等待过久。
-TEXT_DB_PREFIXES = ("message_", "contact.db", "session.db", "biz_message_", "message_fts")
 
 
 def emit(payload: dict, code: int = 0) -> int:
@@ -59,8 +61,26 @@ def default_cache_dir(wxid: str) -> str:
     return os.path.join(base, "Relation", "wechat-cache", wxid or "default")
 
 
+def current_account(desc: dict | None = None) -> dict | None:
+    """优先当前登录账号，其次最近写入的本机账号目录。"""
+    desc = desc or wpaths.describe()
+    accounts = list(desc.get("accounts") or [])
+    if not accounts:
+        return None
+    logged = set(desc.get("logged_in_wxids") or [])
+    logged_accounts = [item for item in accounts if item.get("wxid") in logged]
+    pool = logged_accounts or accounts
+    pool.sort(key=lambda item: item.get("mtime") or 0, reverse=True)
+    return pool[0]
+
+
 def pick_account(wxid: str | None) -> dict | None:
-    return wpaths.find_account(wxid)
+    if wxid:
+        account = wpaths.find_account(wxid)
+        if not account or account["wxid"] != wxid:
+            return None
+        return account
+    return current_account()
 
 
 # ---------------------------------------------------------------- status
@@ -81,7 +101,9 @@ def cmd_status(_args) -> int:
         "xwechatRoot": desc["xwechat_root"],
         "loggedInWxids": desc["logged_in_wxids"],
         "runningProcesses": [{"pid": p["pid"], "memMb": p["mem_kb"] // 1024} for p in procs],
-        "accounts": [{"wxid": a["wxid"], "dirName": a["dir_name"], "dbStorage": a["db_storage"]}
+        "currentWxid": (current_account(desc) or {}).get("wxid"),
+        "accounts": [{"wxid": a["wxid"], "dirName": a["dir_name"], "dbStorage": a["db_storage"],
+                      "updatedAt": int(a.get("mtime") or 0)}
                      for a in desc["accounts"]],
     }})
 
@@ -101,7 +123,8 @@ def cmd_connect(args) -> int:
     db_storage = account["db_storage"]
     cache_dir = args.cache_dir or default_cache_dir(account["wxid"])
 
-    if not args.force and _cache_fresh(cache_dir, db_storage):
+    before = _sources(db_storage)
+    if not args.force and _cache_fresh(cache_dir, db_storage, before):
         # 旧版本创建的缓存可能没有收敛 ACL，命中缓存时补一次（失败不致命）。
         wechat_cache.harden_dir(cache_dir)
         return emit({"ok": True, "data": {
@@ -119,20 +142,31 @@ def cmd_connect(args) -> int:
 
     payload = {rel: info for rel, info in extractor.result_payload().items()
                if not rel.startswith("_")}
+    old = _snapshot(cache_dir)
+    # Only reuse a verified, unchanged text shard from this exact source.
+    reused = set()
+    if not args.force and old.get("dbStorage") == db_storage and not old.get("partial", True):
+        reused = {rel for rel, stamp in before.items()
+                  if old.get("sources", {}).get(rel) == stamp
+                  and _valid_copy(cache_dir, rel, old)}
     selected = {rel: info for rel, info in payload.items()
-                if _is_text_db(rel) or args.all_dbs}
-    if not selected:
-        return fail("NO_MESSAGE_DB", "没有找到可解密的聊天数据库")
+                if (args.all_dbs or _normal(rel) in before) and _normal(rel) not in reused}
+    if not selected and not reused:
+        return fail("NO_MESSAGE_DB", "没有找到可读取的非空聊天数据库")
 
     started = time.time()
-    # 先收敛缓存目录 ACL，后续写出的 .db / -wal / -shm 会继承同一权限。
     wechat_cache.harden_dir(cache_dir)
+    _write_cache_marker(cache_dir, db_storage, before, True, {})
     result = wdec.decrypt_all(selected, db_storage, cache_dir)
-    _write_cache_marker(cache_dir, db_storage)
+    good = reused | {_normal(rel) for rel in result["ok"]}
+    copies = {rel: _stamp(os.path.join(cache_dir, rel)) for rel in good}
+    changed = before != _sources(db_storage)
+    partial = bool(result["failed"] or result["skipped"] or set(before) - good or changed)
+    _write_cache_marker(cache_dir, db_storage, before, partial, copies)
     return emit({"ok": True, "data": {
         "wxid": account["wxid"],
         "cacheDir": cache_dir,
-        "cached": False,
+        "cached": False, "partial": partial,
         "decrypted": len(result["ok"]),
         "failed": [{"db": rel, "reason": reason} for rel, reason in result["failed"]],
         "skipped": [{"db": rel, "reason": reason} for rel, reason in result["skipped"]],
@@ -141,40 +175,61 @@ def cmd_connect(args) -> int:
     }})
 
 
-def _is_text_db(rel: str) -> bool:
-    base = os.path.basename(rel).replace("\\", "/").split("/")[-1]
-    return base.startswith(TEXT_DB_PREFIXES)
+def _normal(rel):
+    return os.path.normcase(os.path.normpath(rel))
 
 
 def _cache_marker(cache_dir: str) -> str:
     return os.path.join(cache_dir, ".relation-cache.json")
 
 
-def _write_cache_marker(cache_dir: str, db_storage: str) -> None:
-    os.makedirs(cache_dir, exist_ok=True)
-    with open(_cache_marker(cache_dir), "w", encoding="utf-8") as f:
-        json.dump({"dbStorage": db_storage, "at": int(time.time())}, f)
-
-
-def _cache_fresh(cache_dir: str, db_storage: str) -> bool:
-    marker = _cache_marker(cache_dir)
-    if not os.path.isfile(marker):
-        return False
+def _stamp(path):
     try:
-        with open(marker, encoding="utf-8") as f:
-            data = json.load(f)
+        st = os.stat(path)
+        return [st.st_size, st.st_mtime_ns]
+    except OSError:
+        return None
+
+
+def _valid_copy(root, rel, snapshot):
+    stamp = _stamp(os.path.join(root, rel))
+    return bool(stamp and stamp[0] and snapshot.get("copies", {}).get(rel) == stamp)
+
+
+def _sources(root):
+    # Changes confined to the WAL also invalidate the corresponding snapshot.
+    result = {}
+    for folder, _, files in os.walk(root):
+        for name in files:
+            if not re.fullmatch(r"(?:contact|session|message_\d+)\.db", name):
+                continue
+            path = os.path.join(folder, name)
+            main = _stamp(path)
+            if main and main[0]:
+                result[os.path.normcase(os.path.relpath(path, root))] = [main, _stamp(path+"-wal")]
+    return result
+
+
+def _write_cache_marker(cache_dir, db_storage, before, partial, copies):
+    with open(_cache_marker(cache_dir), "w", encoding="utf-8") as f:
+        json.dump({"dbStorage": db_storage, "at": time.time_ns() // 1_000_000_000,
+                   "sources": before, "partial": partial, "copies": copies}, f)
+
+
+def _snapshot(cache_dir):
+    try:
+        with open(_cache_marker(cache_dir), encoding="utf-8") as f:
+            return json.load(f)
     except (OSError, ValueError):
-        return False
-    if os.path.normcase(data.get("dbStorage", "")) != os.path.normcase(db_storage):
-        return False
-    src = os.path.join(db_storage, "message", "message_0.db")
-    if not os.path.isfile(src):
-        return False
-    cache_db = os.path.join(cache_dir, "message", "message_0.db")
-    if not os.path.isfile(cache_db):
-        return False
-    # 缓存比源库新即认为可用；微信写入新消息后需要重新解密。
-    return os.path.getmtime(cache_db) >= os.path.getmtime(src)
+        return {}
+
+
+def _cache_fresh(cache_dir, db_storage, sources):
+    data = _snapshot(cache_dir)
+    return (bool(sources) and not data.get("partial", True)
+            and os.path.normcase(data.get("dbStorage", "")) == os.path.normcase(db_storage)
+            and data.get("sources") == sources
+            and all(_valid_copy(cache_dir, rel, data) for rel in sources))
 
 
 def _count_message_dbs(cache_dir: str) -> int:
@@ -187,12 +242,48 @@ def _count_message_dbs(cache_dir: str) -> int:
 # -------------------------------------------------------------- sessions
 def _open(args):
     account = pick_account(args.wxid)
+    if args.wxid and not account:
+        return None, None
     wxid = account["wxid"] if account else (args.wxid or "")
     cache_dir = args.cache_dir or default_cache_dir(wxid)
     if not os.path.isdir(cache_dir) or _count_message_dbs(cache_dir) == 0:
         return None, None
-    data = open_data(cache_dir, wxid or "",
-                     account_dir=account["path"] if account else None)
+    marker = _snapshot(cache_dir)
+    if "copies" not in marker or (
+        account
+        and os.path.normcase(os.path.normpath(str(marker.get("dbStorage", ""))))
+        != os.path.normcase(os.path.normpath(account["db_storage"]))
+    ):
+        return None, None
+
+    class SnapshotData(Wx4Data):
+        def _iter_db_rel(self):
+            # Never fall back to stale copies from removed or failed shards.
+            self.available = set()
+            for rel in super()._iter_db_rel():
+                key = _normal(rel)
+                if _valid_copy(cache_dir, key, marker):
+                    self.available.add(key)
+                    yield rel
+            # os.walk never yields missing files. Check against the manifest
+            # even when the snapshot was complete at connect time.
+            if marker.get("partial", True) or not set(marker.get("sources", {})) <= self.available:
+                self.partial = True
+
+        def snapshot_changed(self):
+            return (marker != _snapshot(cache_dir) or
+                    any(not _valid_copy(cache_dir, key, marker) for key in self.available))
+
+        def page_signature(self):
+            # Invalidate positional offsets when a shard disappears or returns,
+            # even if the original WeChat files have not changed.
+            state = [marker.get("sources"), sorted(self.available), sorted(self.msg_shards)]
+            return hashlib.sha256(json.dumps(state, sort_keys=True).encode()).hexdigest()
+
+    data = SnapshotData(cache_dir, wxid or "", account_dir=account["path"] if account else None)
+    if not data.msg_dbs:
+        data.close()
+        return None, None
     return data, cache_dir
 
 
@@ -204,6 +295,11 @@ def cmd_sessions(args) -> int:
         sessions = data.sessions()
         items = []
         for s in sessions:
+            profile = data.contacts.get(s["username"]) or {}
+            avatar = s.get("avatar_url") or ""
+            revision = profile.get("head_img_update_time") or profile.get("update_time")
+            if avatar and isinstance(revision, int) and revision > 0:
+                avatar += ("&" if "?" in avatar else "?") + "relation_v=" + str(revision)
             items.append({
                 "username": s["username"],
                 "displayName": s["display"],
@@ -212,11 +308,13 @@ def cmd_sessions(args) -> int:
                 "hasMessages": data.has_messages(s["username"]),
                 "summary": s["summary"],
                 "lastTime": int(s["last_time"] or 0),
-                "avatarUrl": s.get("avatar_url") or "",
+                "avatarUrl": avatar,
+                "cleared": ["remark"] if profile.get("remark") == "" and not data.partial else [],
+                "remark": (data.contacts.get(s["username"]) or {}).get("remark") or None,
             })
         items.sort(key=lambda x: x["lastTime"], reverse=True)
         return emit({"ok": True, "data": {"wxid": data.wxid, "count": len(items),
-                                          "sessions": items}})
+                                          "partial": data.partial or data.snapshot_changed(), "sessions": items}})
     finally:
         data.close()
 
@@ -230,19 +328,17 @@ def cmd_messages(args) -> int:
             return fail("VALIDATION", "缺少 session 参数")
         if data.session_kind(args.session) is None:
             return fail("SESSION_NOT_ALLOWED", "该会话不在允许导入的范围内（仅支持好友私聊与微信群聊）")
-        if not data.has_messages(args.session):
-            return fail("SESSION_EMPTY", "该会话没有可读取的消息")
-        msgs = data.messages(args.session, start=args.start, end=args.end,
-                             ascending=True, limit=None)
-        total = len(msgs)
-        page = msgs[args.offset:args.offset + args.limit] if args.limit else msgs[args.offset:]
-        items = [_normalize(m) for m in page]
+        items, total, scanned, errors = _message_page(data, args)
+        if data.snapshot_changed():
+            return fail("SNAPSHOT_CHANGED", "读取期间微信快照已更新，请重新导入此范围")
         return emit({"ok": True, "data": {
             "session": args.session,
             "displayName": data.session_display(args.session),
             "kind": data.session_kind(args.session),
             "isGroup": data.session_kind(args.session) == "group",
-            "total": total,
+            "total": total, "wxid": data.wxid, "scanned": scanned, "errors": errors,
+            "partial": bool(errors or data.partial),
+            "snapshot": data.page_signature(),
             "offset": args.offset,
             "limit": args.limit,
             "items": items,
@@ -251,7 +347,71 @@ def cmd_messages(args) -> int:
         data.close()
 
 
-MAX_TEXT = 4000
+def _message_page(data, args):
+    """Merge only ordered row keys. Load and decode bodies for the requested page."""
+    table = data.msg_table_for(args.session)
+    if not re.fullmatch(r"Msg_[0-9a-f]{32}", table):
+        raise ValueError("无效会话")
+    streams, layouts = [], {}
+    total = errors = 0
+    lower = args.start if args.start is not None else 0
+    upper = args.end if args.end is not None else 4_000_000_000
+    def keys(con, shard):
+        nonlocal errors
+        try:
+            for row in con.execute(f'SELECT create_time,local_id,rowid FROM "{table}" '
+                                   'WHERE create_time BETWEEN ? AND ? ORDER BY create_time,local_id,rowid',
+                                   (lower, upper)):
+                if not isinstance(row[0], (float, int)) or not isinstance(row[1], int):
+                    errors += 1
+                    continue
+                yield row[0], shard, row[1], row[2]
+        except sqlite3.Error:
+            errors += 1
+    for shard, con in data.msg_shards.items():
+        if table not in data.tables_of(con):
+            continue
+        try:
+            cols = {r[1] for r in con.execute(f'PRAGMA table_info("{table}")')}
+            if not {"create_time","local_id","local_type"} <= cols or not cols.intersection({"message_content","compress_content"}):
+                errors += 1
+                continue
+            fields = ["local_id","server_id","local_type","real_sender_id","create_time","message_content","compress_content"]
+            layouts[shard] = ",".join(f if f in cols else "NULL AS "+f for f in fields) + ",NULL AS packed_info_data"
+            count, invalid = con.execute(f'SELECT count(*) FILTER (WHERE create_time BETWEEN ? AND ?), '
+                f'count(*) FILTER (WHERE typeof(create_time) NOT IN (\'integer\',\'real\')) FROM "{table}"',
+                (lower, upper)).fetchone()
+            total += count
+            errors += invalid
+            if count:
+                streams.append(keys(con, shard))
+        except sqlite3.Error:
+            errors += 1
+    page = list(itertools.islice(heapq.merge(*streams), args.offset,
+                                args.offset + args.limit if args.limit else None))
+    result = {}
+    for shard in {key[1] for key in page}:
+        con = data.msg_shards[shard]
+        ids = [key[3] for key in page if key[1] == shard]
+        names = data._name2id(con)
+        try:
+            rows = con.execute(f'SELECT rowid AS rid,{layouts[shard]} FROM "{table}" WHERE rowid IN ('
+                               + ",".join("?" for _ in ids) + ")", ids)
+            for row in rows:
+                try:
+                    msg = data._build_msg(row, names, args.session, shard, with_media=False)
+                    if not msg["content"] and (row["message_content"] or row["compress_content"]):
+                        errors += 1
+                        continue
+                    result[shard, row["rid"]] = _normalize(msg)
+                except (TypeError, ValueError, OverflowError, AttributeError, IndexError):
+                    errors += 1
+        except sqlite3.Error:
+            errors += 1
+    items = [result[s, i] for _, s, _, i in page if (s, i) in result]
+    return items, total, len(page), errors
+
+
 MAX_RAW = 400
 
 
@@ -284,17 +444,16 @@ def cmd_media(args) -> int:
 
 
 def _normalize(m: dict) -> dict:
-    """统一消息结构。
-
-    只有文本消息（type=1）才会进入 text；图片/语音/表情/应用消息等只在
-    rawContent 里保留原始载荷片段，绝不把 XML 或占位符当成聊天正文。
-    """
     content = m.get("content") or ""
-    is_text = m.get("type") == 1
-    text = content[:MAX_TEXT] if is_text else ""
-    raw = "" if is_text else content[:MAX_RAW]
+    kind = m.get("kind")
+    text = m.get("text", content) if kind in ("text", "quote", "system") else ""
+    raw = "" if text else content[:MAX_RAW]
+    quote = m.get("_quote") or {}
     return {
-        "localId": m.get("local_id"),
+        "localId": m.get("local_id"), "shard": m.get("shard"),
+        "parsedKind": kind,
+        "quote": {"senderName": quote.get("sender"), "text": quote.get("text") or ""} if quote else None,
+        "replyId": quote.get("server_id"),
         "serverId": m.get("server_id") or None,
         "type": m.get("type"),
         "typeName": m.get("type_name"),

@@ -165,7 +165,7 @@ function History({ platform }: { platform: 'wechat' | 'qq' }) {
                 </Link>
               )}
             </div>
-            <div className="divide-y divide-line rounded-lg border border-line bg-surface">
+            <div className="surface-plain divide-y divide-line overflow-hidden rounded-lg">
               {items.map((r) => {
                 const scope = (
                   r.content as { scope?: { firstAt?: number; lastAt?: number } } | null
@@ -174,7 +174,7 @@ function History({ platform }: { platform: 'wechat' | 'qq' }) {
                   <button
                     key={r.id}
                     onClick={() => setView(r)}
-                    className="flex w-full flex-wrap items-center gap-3 rounded-lg px-4 py-4 text-left text-sm transition-colors hover:bg-surface-muted"
+                    className="contact-row flex w-full flex-wrap items-center gap-3 px-4 py-4 text-left text-sm"
                   >
                     <span className="min-w-44 flex-1 text-ink">
                       {r.title}

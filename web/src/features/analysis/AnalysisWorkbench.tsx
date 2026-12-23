@@ -830,7 +830,7 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
             />
 
             {entryIdentity ? (
-              <div className="glass flex items-center gap-3 rounded-lg p-3">
+              <div className="surface-plain flex items-center gap-3 rounded-lg p-3">
                 <ContactAvatar
                   name={entryIdentity.name}
                   avatarUrl={entryIdentity.avatarUrl ?? null}
@@ -860,7 +860,7 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
                 value={activeProjectId ?? ''}
                 disabled={busy}
                 onChange={(event) => selectProject(event.target.value || null)}
-                className="rounded-md border border-line bg-surface px-2.5 py-1.5 text-[12px] text-ink-soft"
+                className="h-auto px-2.5 py-1.5 text-[12px]"
               >
                 <option value="">新项目（按文件自动创建）</option>
                 {projects.map((project) => (
@@ -1075,11 +1075,8 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
                       {batches.map((batch, index) => (
                         <li
                           key={batch.id}
-                          className={`flex flex-col gap-1.5 rounded-md border px-3 py-2 ${
-                            current?.id === batch.id
-                              ? 'border-accent/40 bg-accent-soft/30'
-                              : 'border-line bg-surface'
-                          }`}
+                          data-selected={current?.id === batch.id}
+                          className="option-card flex flex-col gap-1.5 px-3 py-2"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="truncate text-[12px] font-medium text-ink">
@@ -1163,7 +1160,8 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
                     return (
                       <li
                         key={report.id}
-                        className="flex items-start gap-2 text-[11px] text-ink-soft"
+                        data-selected={selectedReportIds.includes(report.id)}
+                        className="option-card flex items-start gap-2 px-3 py-2 text-[11px] text-ink-soft"
                       >
                         <input
                           type="checkbox"

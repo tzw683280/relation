@@ -457,7 +457,7 @@ function AdvisorConversation({
         <div className="flex items-center justify-between gap-3">
           <Select
             aria-label="历史对话"
-            className="min-w-0 max-w-sm truncate rounded-md border border-line bg-surface px-3 py-2 text-sm"
+            className="h-auto min-w-0 max-w-sm truncate px-3 py-2 text-sm"
             value={state.chatId}
             disabled={lockedControls}
             onChange={(event) => void changeChat({ kind: 'openChat', chatId: event.target.value })}
@@ -493,7 +493,7 @@ function AdvisorConversation({
       ) : null}
       <div
         ref={transcript}
-        className="max-h-[46vh] space-y-3 overflow-y-auto empty:hidden"
+        className="surface-plain max-h-[46vh] space-y-4 overflow-y-auto rounded-xl p-3 empty:hidden sm:p-5"
         aria-label="对话记录"
       >
         {before !== null ? (
@@ -504,12 +504,12 @@ function AdvisorConversation({
         {[...older, ...state.messages].map((message) => (
           <article
             key={message.id}
-            className={`max-w-[92%] rounded-xl px-4 py-3 ${message.role === 'user' ? 'ml-auto bg-accent-soft' : 'bg-surface-muted'}`}
+            className={`max-w-[92%] px-4 py-3 ${message.role === 'user' ? 'ml-auto w-fit rounded-lg bg-accent-soft' : 'border-l-2 border-accent-line'}`}
           >
             <p className="text-xs text-ink-muted">
               {message.role === 'user' ? '你' : '沟通顾问'} · {timestamp.format(message.at)}
             </p>
-            <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">
+            <p className="mt-1 whitespace-pre-wrap break-words text-[15px] leading-7 text-ink">
               {message.text}
             </p>
             {canChat ? (
@@ -599,7 +599,7 @@ function AdvisorConversation({
       ) : null}
       {canChat ? (
         <form
-          className="space-y-3 rounded-xl border border-line bg-surface p-4"
+          className="glass composer sticky bottom-24 z-20 space-y-3 rounded-xl p-3 sm:p-4 lg:bottom-6"
           onSubmit={(event) => {
             event.preventDefault()
             void send()
@@ -641,9 +641,11 @@ function AdvisorConversation({
             onChange={(event) => setDraft(event.target.value)}
           />
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="min-w-48 flex-1 max-w-sm">{modelPicker}</div>
+            <div className="min-w-0 w-full sm:min-w-48 sm:flex-1 max-w-sm">{modelPicker}</div>
             <Button
               type="submit"
+              className="min-w-24 rounded-full"
+              aria-busy={busy}
               variant="primary"
               disabled={!draft.trim() || !selection || busy || modelSaving || Boolean(pending)}
             >

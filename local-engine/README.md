@@ -14,7 +14,7 @@
 
 ```
 local-engine/
-├─ moect/            # 上游 wx4 源码（GPL-3.0，未修改）+ LICENSE + 第三方声明
+├─ moect/            # 上游 wx4 源码（GPL-3.0，reader.py 差异见 NOTICE.md）+ LICENSE + 第三方声明
 ├─ engine_cli.py     # 引擎命令行（输出 JSON）
 ├─ bridge.mjs        # 受限本地 HTTP 桥
 ├─ credential_store.py # Windows Credential Manager 读写

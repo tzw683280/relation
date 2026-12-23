@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readdir, rename, unlink } from 'node:fs/promises'
 import path from 'node:path'
 
@@ -128,13 +128,33 @@ function withoutUserId(row: Record<string, unknown>): Record<string, unknown> {
   return copy
 }
 
+/**
+ * encryptJson 返回可直接作为 SQL jsonb 参数的文本（密文为 `"enc:..."`）。
+ * jsonb_populate_recordset 外层会再执行一次 JSON.stringify，因此这里解开一层，
+ * 避免双重编码导致 decryptJson 无法识别密文前缀。
+ */
+function encryptJsonForRecordSet(value: unknown): unknown {
+  if (value === null || value === undefined) return value
+  const encoded = encryptJson(value)
+  if (encoded === null) return null
+  return JSON.parse(encoded) as unknown
+}
+
 async function ownedIds(
-  table: 'relationship_archives' | 'messages' | 'archive_stages' | 'contact_styles' | 'contacts',
+  client: PoolClient,
+  table:
+    | 'relationship_archives'
+    | 'messages'
+    | 'archive_stages'
+    | 'contact_styles'
+    | 'contacts'
+    | 'analysis_sessions'
+    | 'analysis_call_usage',
   userId: string,
   ids: string[],
 ): Promise<Set<string>> {
   if (ids.length === 0) return new Set()
-  const result = await pool.query<{ id: string }>(
+  const result = await client.query<{ id: string }>(
     `SELECT id FROM ${table} WHERE user_id = $1 AND id = ANY($2::uuid[])`,
     [userId, ids],
   )
@@ -179,6 +199,41 @@ async function readBackupTables(client: PoolClient, userId: string) {
     [userId],
   )
   tables.memory_covered_messages = memoryCovered.rows as Array<Record<string, unknown>>
+
+  const callUsage = await client.query(
+    'SELECT * FROM analysis_call_usage WHERE user_id = $1',
+    [userId],
+  )
+  tables.analysis_call_usage = (callUsage.rows as Array<Record<string, unknown>>).map(withoutUserId)
+
+  const analysisResults = await client.query(
+    `SELECT r.call_id, r.session_id, r.result
+     FROM analysis_results r
+     JOIN analysis_call_usage a ON a.id = r.call_id
+     WHERE a.user_id = $1`,
+    [userId],
+  )
+  tables.analysis_results = (analysisResults.rows as Array<Record<string, unknown>>).map((row) => ({
+    ...row,
+    result: row.result !== null && row.result !== undefined ? decryptJson(row.result) : row.result,
+  }))
+
+  const analysisUnits = await client.query(
+    `SELECT u.session_id, u.first_id, u.depends_on, u.ids, u.invalid
+     FROM analysis_units u
+     JOIN analysis_sessions s ON s.id = u.session_id
+     WHERE s.user_id = $1`,
+    [userId],
+  )
+  tables.analysis_units = analysisUnits.rows as Array<Record<string, unknown>>
+
+  const analysisChanges = await client.query(
+    `SELECT message_id, changed_at
+     FROM analysis_changes
+     WHERE user_id = $1`,
+    [userId],
+  )
+  tables.analysis_changes = analysisChanges.rows as Array<Record<string, unknown>>
 
   // user_settings 没有 id 列，单独作为一行设置导出；其中不含任何凭据。
   const settingsResult = await client.query<{ settings: unknown; updated_at: unknown }>(
@@ -342,25 +397,40 @@ backupRoutes.post('/restore', async (c) => {
   let snapshotPath: string | null = null
   const restored: Record<string, number> = {}
 
-  // 媒体二进制先落盘再写库：内容寻址写入可重复执行，失败不会破坏数据库事务。
+  // 媒体二进制先做 SHA-256 校验并暂存，等保护快照成功且数据库事务提交后再落盘，
+  // 避免篡改内容污染内容寻址存储或事务回滚留下孤儿文件。
+  const pendingMedia: Array<{ sha: string; buffer: Buffer; mime: string }> = []
+  let skippedMedia = 0
   const mediaFiles = body.tables.media_files ?? []
   if (mediaFiles.length > 0) {
-    let restoredFiles = 0
     for (const entry of mediaFiles.slice(0, 20_000)) {
       const sha = entry.sha256
       const data = entry.data
-      if (typeof sha !== 'string' || !/^[a-f0-9]{64}$/.test(sha)) continue
-      if (typeof data !== 'string' || data.length > 40 * 1024 * 1024) continue
-      const buffer = Buffer.from(data, 'base64')
-      if (buffer.byteLength === 0) continue
-      try {
-        await writeMediaFile(sha, buffer, typeof entry.mime === 'string' ? entry.mime : 'application/octet-stream')
-        restoredFiles += 1
-      } catch {
-        logger.warn('backup_media_write_failed')
+      if (typeof sha !== 'string' || !/^[a-f0-9]{64}$/.test(sha)) {
+        skippedMedia += 1
+        continue
       }
+      if (typeof data !== 'string' || data.length > 40 * 1024 * 1024) {
+        skippedMedia += 1
+        continue
+      }
+      const buffer = Buffer.from(data, 'base64')
+      if (buffer.byteLength === 0) {
+        skippedMedia += 1
+        continue
+      }
+      const actualSha = createHash('sha256').update(buffer).digest('hex')
+      if (actualSha !== sha) {
+        skippedMedia += 1
+        logger.warn('backup_media_hash_mismatch')
+        continue
+      }
+      pendingMedia.push({
+        sha,
+        buffer,
+        mime: typeof entry.mime === 'string' ? entry.mime : 'application/octet-stream',
+      })
     }
-    restored.media_files = restoredFiles
   }
 
   const client = await pool.connect()
@@ -403,13 +473,16 @@ backupRoutes.post('/restore', async (c) => {
         if (table === 'messages') {
           next.content = encryptText(next.content as string | null)
         } else if (table === 'relationship_reports') {
-          next.content = encryptJson(next.content)
+          next.content = encryptJsonForRecordSet(next.content)
         } else if (table === 'archive_stages') {
-          next.report_content = encryptJson(next.report_content)
+          next.report_content = encryptJsonForRecordSet(next.report_content)
         } else if (table === 'analysis_sessions') {
           for (const key of ['messages', 'memory', 'report_draft', 'requests', 'last_error', 'focus']) {
             if (Object.prototype.hasOwnProperty.call(next, key)) {
-              next[key] = next[key] === null || next[key] === undefined ? next[key] : encryptJson(next[key])
+              next[key] =
+                next[key] === null || next[key] === undefined
+                  ? next[key]
+                  : encryptJsonForRecordSet(next[key])
             }
           }
         } else if (table === 'advisor_consultations') {
@@ -419,7 +492,7 @@ backupRoutes.post('/restore', async (c) => {
             }
           }
           if (next.messages !== null && next.messages !== undefined) {
-            next.messages = encryptJson(next.messages)
+            next.messages = encryptJsonForRecordSet(next.messages)
           }
         } else if (table === 'todos' || table === 'todo_scan_candidates') {
           for (const key of ['title', 'description', 'note']) {
@@ -433,7 +506,7 @@ backupRoutes.post('/restore', async (c) => {
           table === 'contact_legacy_styles'
         ) {
           if (next.profile !== null && next.profile !== undefined) {
-            next.profile = encryptJson(next.profile)
+            next.profile = encryptJsonForRecordSet(next.profile)
           }
         } else if (table === 'memory_entries' || table === 'memory_versions') {
           for (const key of ['content', 'detail']) {
@@ -443,7 +516,7 @@ backupRoutes.post('/restore', async (c) => {
           }
         } else if (table === 'memory_profiles') {
           if (next.profile !== null && next.profile !== undefined) {
-            next.profile = encryptJson(next.profile)
+            next.profile = encryptJsonForRecordSet(next.profile)
           }
         } else if (table === 'media_vision_cache') {
           next.summary = encryptText(next.summary as string | null)
@@ -500,17 +573,15 @@ backupRoutes.post('/restore', async (c) => {
       restored.user_settings = 1
     }
 
-    // 关联表：必须确认父记录属于当前用户后才能写入。
+    // 关联表：必须确认父记录属于当前用户（且基于当前事务视图）后才能写入。
     const coveredRows = body.tables.archive_covered_messages ?? []
     if (coveredRows.length > 0) {
       const archiveIds = [...new Set(coveredRows.map((row) => row.archive_id).filter(isString))]
       const messageIds = [...new Set(coveredRows.map((row) => row.message_id).filter(isString))]
       const stageIds = [...new Set(coveredRows.map((row) => row.stage_id).filter(isString))]
-      const [archives, messages, stages] = await Promise.all([
-        ownedIds('relationship_archives', userId, archiveIds),
-        ownedIds('messages', userId, messageIds),
-        ownedIds('archive_stages', userId, stageIds),
-      ])
+      const archives = await ownedIds(client, 'relationship_archives', userId, archiveIds)
+      const messages = await ownedIds(client, 'messages', userId, messageIds)
+      const stages = await ownedIds(client, 'archive_stages', userId, stageIds)
       const safeRows = coveredRows
         .filter((row) => isString(row.archive_id) && archives.has(row.archive_id))
         .filter((row) => isString(row.message_id) && messages.has(row.message_id))
@@ -532,10 +603,8 @@ backupRoutes.post('/restore', async (c) => {
     if (styleRows.length > 0) {
       const styleIds = [...new Set(styleRows.map((row) => row.style_id).filter(isString))]
       const messageIds = [...new Set(styleRows.map((row) => row.message_id).filter(isString))]
-      const [styles, messages] = await Promise.all([
-        ownedIds('contact_styles', userId, styleIds),
-        ownedIds('messages', userId, messageIds),
-      ])
+      const styles = await ownedIds(client, 'contact_styles', userId, styleIds)
+      const messages = await ownedIds(client, 'messages', userId, messageIds)
       const safeRows = styleRows
         .filter((row) => isString(row.style_id) && styles.has(row.style_id))
         .filter((row) => isString(row.message_id) && messages.has(row.message_id))
@@ -555,10 +624,8 @@ backupRoutes.post('/restore', async (c) => {
     if (memoryRows.length > 0) {
       const contactIds = [...new Set(memoryRows.map((row) => row.contact_id).filter(isString))]
       const messageIds = [...new Set(memoryRows.map((row) => row.message_id).filter(isString))]
-      const [contacts, messages] = await Promise.all([
-        ownedIds('contacts', userId, contactIds),
-        ownedIds('messages', userId, messageIds),
-      ])
+      const contacts = await ownedIds(client, 'contacts', userId, contactIds)
+      const messages = await ownedIds(client, 'messages', userId, messageIds)
       const safeRows = memoryRows
         .filter((row) => isString(row.contact_id) && contacts.has(row.contact_id))
         .filter((row) => isString(row.message_id) && messages.has(row.message_id))
@@ -574,8 +641,137 @@ backupRoutes.post('/restore', async (c) => {
       }
     }
 
+    // 分析复用与用量表（0020）：保持指纹、缓存结果、分段失效标记与变更追踪。
+    const callUsageRows = body.tables.analysis_call_usage ?? []
+    if (callUsageRows.length > 0) {
+      const columns = await columnsFor('analysis_call_usage')
+      const allowed = new Set(columns)
+      const contactIds = [...new Set(callUsageRows.map((row) => row.contact_id).filter(isString))]
+      const sessionIds = [...new Set(callUsageRows.map((row) => row.session_id).filter(isString))]
+      const contacts = await ownedIds(client, 'contacts', userId, contactIds)
+      const sessions = await ownedIds(client, 'analysis_sessions', userId, sessionIds)
+      const cleaned = callUsageRows.map((row) => {
+        const next: Record<string, unknown> = {}
+        for (const [key, value] of Object.entries(row)) {
+          if (allowed.has(key)) next[key] = value
+        }
+        if (typeof next.id !== 'string' || !z.string().uuid().safeParse(next.id).success) {
+          throw new AppError(errorCodes.validation, '备份表 analysis_call_usage 存在无效主键')
+        }
+        next.user_id = userId
+        if (isString(next.contact_id) && !contacts.has(next.contact_id)) next.contact_id = null
+        if (isString(next.session_id) && !sessions.has(next.session_id)) next.session_id = null
+        // 备份里的 pending 在恢复时不可能仍在执行，转为 unknown 避免唯一索引冲突与永久挂起。
+        if (next.status === 'pending') next.status = 'unknown'
+        if (next.local_hits === null || next.local_hits === undefined) next.local_hits = 0
+        return next
+      })
+      const updateColumns = columns.filter((column) => column !== 'id' && column !== 'user_id')
+      const updateSet = updateColumns
+        .map((column) => `${quoteIdent(column)} = EXCLUDED.${quoteIdent(column)}`)
+        .join(', ')
+      const result = await client.query(
+        `INSERT INTO analysis_call_usage
+         SELECT * FROM jsonb_populate_recordset(NULL::analysis_call_usage, $1::jsonb)
+         ON CONFLICT (id) DO UPDATE SET ${updateSet}
+         WHERE analysis_call_usage.user_id = EXCLUDED.user_id`,
+        [JSON.stringify(cleaned)],
+      )
+      restored.analysis_call_usage = result.rowCount ?? 0
+    }
+
+    const resultRows = body.tables.analysis_results ?? []
+    if (resultRows.length > 0) {
+      const callIds = [...new Set(resultRows.map((row) => row.call_id).filter(isString))]
+      const sessionIds = [...new Set(resultRows.map((row) => row.session_id).filter(isString))]
+      const calls = await ownedIds(client, 'analysis_call_usage', userId, callIds)
+      const sessions = await ownedIds(client, 'analysis_sessions', userId, sessionIds)
+      const safeRows = resultRows
+        .filter((row) => isString(row.call_id) && calls.has(row.call_id))
+        .map((row) => ({
+          call_id: row.call_id,
+          session_id: isString(row.session_id) && sessions.has(row.session_id) ? row.session_id : null,
+          result:
+            row.result !== null && row.result !== undefined
+              ? encryptJsonForRecordSet(row.result)
+              : row.result,
+        }))
+      if (safeRows.length > 0) {
+        const result = await client.query(
+          `INSERT INTO analysis_results (call_id, session_id, result)
+           SELECT call_id, session_id, result
+           FROM jsonb_populate_recordset(NULL::analysis_results, $1::jsonb)
+           ON CONFLICT (call_id) DO UPDATE SET
+             session_id = EXCLUDED.session_id,
+             result = EXCLUDED.result`,
+          [JSON.stringify(safeRows)],
+        )
+        restored.analysis_results = result.rowCount ?? 0
+      }
+    }
+
+    const unitRows = body.tables.analysis_units ?? []
+    if (unitRows.length > 0) {
+      const sessionIds = [...new Set(unitRows.map((row) => row.session_id).filter(isString))]
+      const sessions = await ownedIds(client, 'analysis_sessions', userId, sessionIds)
+      const safeRows = unitRows
+        .filter((row) => isString(row.session_id) && sessions.has(row.session_id))
+        .filter((row) => isString(row.first_id) && Array.isArray(row.ids))
+      if (safeRows.length > 0) {
+        const result = await client.query(
+          `INSERT INTO analysis_units (session_id, first_id, depends_on, ids, invalid)
+           SELECT session_id, first_id, depends_on, ids, COALESCE(invalid, false)
+           FROM jsonb_populate_recordset(NULL::analysis_units, $1::jsonb)
+           ON CONFLICT (session_id, first_id) DO UPDATE SET
+             depends_on = EXCLUDED.depends_on,
+             ids = EXCLUDED.ids,
+             invalid = EXCLUDED.invalid`,
+          [JSON.stringify(safeRows)],
+        )
+        restored.analysis_units = result.rowCount ?? 0
+      }
+    }
+
+    const changeRows = body.tables.analysis_changes ?? []
+    if (changeRows.length > 0) {
+      const messageIds = [...new Set(changeRows.map((row) => row.message_id).filter(isString))]
+      const messages = await ownedIds(client, 'messages', userId, messageIds)
+      const safeRows = changeRows.filter(
+        (row) => isString(row.message_id) && messages.has(row.message_id),
+      )
+      if (safeRows.length > 0) {
+        const result = await client.query(
+          `INSERT INTO analysis_changes (message_id, user_id, changed_at)
+           SELECT message_id, $1, COALESCE(changed_at, clock_timestamp())
+           FROM jsonb_populate_recordset(NULL::analysis_changes, $2::jsonb)
+           ON CONFLICT (message_id) DO UPDATE SET
+             changed_at = EXCLUDED.changed_at
+           WHERE analysis_changes.user_id = EXCLUDED.user_id`,
+          [userId, JSON.stringify(safeRows)],
+        )
+        restored.analysis_changes = result.rowCount ?? 0
+      }
+    }
+
     await client.query('COMMIT')
     settled = true
+
+    // 数据库事务提交后再写媒体文件，确保回滚或快照失败不留孤儿文件。
+    if (pendingMedia.length > 0 || skippedMedia > 0) {
+      let restoredFiles = 0
+      for (const item of pendingMedia) {
+        try {
+          await writeMediaFile(item.sha, item.buffer, item.mime)
+          restoredFiles += 1
+        } catch {
+          logger.warn('backup_media_write_failed')
+        }
+      }
+      restored.media_files = restoredFiles
+      if (skippedMedia > 0) {
+        logger.warn('backup_media_skipped', { count: skippedMedia })
+      }
+    }
     const totalRestored = Object.values(restored).reduce((sum, count) => sum + count, 0)
 
     // 恢复后校验：关键业务表的记录数与关联完整性（外键由数据库保证，这里补充可读的核对值）。

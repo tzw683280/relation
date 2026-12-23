@@ -11,6 +11,7 @@ import { closeDatabase, pool } from './db/pool.js'
 import { createPreMigrationSnapshot } from './features/backup/migration-snapshot.js'
 import { runPendingCleanupTasks } from './lib/data-deletion.js'
 import { isFieldEncryptionEnabled } from './lib/data-crypto.js'
+import { runStartupFieldEncryption } from './lib/field-encryption-migrate.js'
 import { ensureLocalUser } from './lib/local-user.js'
 import { logger, redactText } from './lib/logger.js'
 import { addStartupWarning } from './lib/startup-status.js'
@@ -90,6 +91,8 @@ async function main(): Promise<void> {
     (info) => {
       logger.info(`Relation API 已启动`, { port: info.port, localMode: config.localMode })
       console.log(`Relation API listening on http://localhost:${info.port}`)
+      // 历史明文加密放在监听之后，避免大批量消息拖过 Launcher 的启动等待。
+      if (isFieldEncryptionEnabled()) void runStartupFieldEncryption()
     },
   )
   let stopping = false

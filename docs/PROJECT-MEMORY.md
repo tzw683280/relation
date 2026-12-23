@@ -17,8 +17,9 @@
 
 | 业务 | 规则与代码入口 |
 | --- | --- |
-| 平台与联系人 | [平台状态](../web/src/store/usePlatformStore.ts) 与 [API 过滤](../api/src/lib/platform.ts) 共同约束。微信范围兼容旧 file 来源，QQ 按账号、会话类型和会话 ID 区分。无联系人通用记录另行处理。头像缺失用中性占位，按 [头像模块](../api/src/features/contacts/avatars.ts) 补全。 |
-| 导入 | [微信任务](../web/src/features/import/import-runner.ts) 和 [QQ 导入](../web/src/features/import/QqImportPanel.tsx) 选择会话和范围，预览后写入本机。QQ 全时间按账号与会话保存时间和 ID 游标，指定范围不推进全量游标。导出只覆盖已保存消息。文件解析见 [导入规范](IMPORT-SPEC.md)。 |
+| 平台与联系人 | [平台状态](../web/src/store/usePlatformStore.ts) 与 [API 过滤](../api/src/lib/platform.ts) 共同约束。微信范围兼容旧 file 来源，QQ 按账号、会话类型和会话 ID 区分。微信优先当前登录账号，换号后重新连接再读会话。源端删除的联系人保留本机档案并标记不可再提取。无联系人通用记录另行处理。头像缺失用中性占位，按 [头像模块](../api/src/features/contacts/avatars.ts) 补全。 |
+| 导入 | [微信任务](../web/src/features/import/import-runner.ts) 和 [QQ 导入](../web/src/features/import/QqImportPanel.tsx) 选择会话和范围，预览后写入本机。QQ 全时间增量按当前数据库时间和 ID 摘要核对可读前缀，不再信任浏览器历史游标。微信按实际分库编号关联消息和媒体，丢失副本标记不完整。新记录按 `wx:<账号>:<会话>` 隔离，旧记录在详情确认归属后保留原键。按 [资料同步](../api/src/features/contacts/sync.ts) 更新已有联系人。独立 [导出页](../web/src/pages/ExportPage.tsx) 只导出已保存消息。回导、快照、兼容限制见 [导入规范](IMPORT-SPEC.md)。 |
+| 刷新与缓存 | 导入页主动检测微信/QQ 会话，联系人页按平台同步已导入资料，联系人详情只刷新当前联系人；工作台、长期记忆、扫描记录与数据统计重新请求页面数据。刷新由生成序号丢弃过期响应、不调用模型、不清空现有数据、不做后台轮询。头像按内容、版本或资料更新时间失效，来源空值不覆盖有效头像。 |
 | 基线与增量 | [联系人分析](../web/src/features/analysis/ContactReportDialog.tsx) 调用 [覆盖查询](../api/src/features/analysis/routes.ts)，按配置、时间范围、消息 ID 和失效记录找待处理消息。无新增直接返回。analysis_sessions 游标用于续读，analyzed_message_ids 和已完成任务等用于判断覆盖，不能只看时间。有意全量重新分析保留原语义。 |
 | 报告与证据 | [执行器](../web/src/features/analysis/engine.ts) 保存阶段记忆、草稿和分析状态。[报告接口](../api/src/features/reports/routes.ts) 按任务关联报告。增量综合历史有效观察与本次证据，保留旧报告。事实须能核对来源、时间与原始消息，推断和未确定项分开。 |
 | 顾问 | [对话](../web/src/features/advisor/AdvisorWorkbench.tsx) 关联历史或上传报告，融合人物背景，保留用户目标与反馈。按用户、联系人和工作区版本隔离。历史对话共享本联系人记忆，保存重试使用已返回结果。 |
@@ -26,9 +27,9 @@
 
 ## 4. 安全与隐私
 
-[本地架构](LOCAL-FIRST.md) 与 [安全规范](SECURITY.md) 为入口。安装目录和用户数据分离。PGlite 目录不等于整库磁盘加密。Bridge 经 [凭据适配](../local-engine/credential_store.py) 使用 Windows Credential Manager，API Key、配对凭据不进入备份或日志。正式 API 使用启动令牌，Bridge 校验回环来源和对应授权。保持账号、联系人和证据归属，聊天资料仅在用户授权的指定功能中发给选定模型。
+[本地架构](LOCAL-FIRST.md) 与 [安全规范](SECURITY.md) 为入口。安装目录和用户数据分离。PGlite 目录不等于整库磁盘加密。敏感字段由 [data-crypto](../api/src/lib/data-crypto.ts) 做列级加密；本机 API 启动并开始监听后，[自动迁移](../api/src/lib/field-encryption-migrate.ts) 会先做 DPAPI 快照，再把历史明文转为密文，失败保留原文。Bridge 经 [凭据适配](../local-engine/credential_store.py) 使用 Windows Credential Manager，API Key、配对凭据不进入备份或日志。正式 API 使用启动令牌，Bridge 校验回环来源和对应授权。保持账号、联系人和证据归属，聊天资料仅在用户授权的指定功能中发给选定模型。
 
-可携带 RCBK 备份与当前 Windows 用户的 DPAPI 回退快照用途不同。[恢复接口](../api/src/features/backup/routes.ts) 先创建快照，失败则停止。同 ID 合并可能覆盖既有值，迁移与删除前核对归属、明确授权并保留回退路径。禁止用重建用户库排障。
+可携带 RCBK 备份与当前 Windows 用户的 DPAPI 回退快照用途不同。[恢复接口](../api/src/features/backup/routes.ts) 先创建快照，失败则停止；已纳入 `analysis_call_usage`、`analysis_results`（导出解密/恢复重加密）、`analysis_units`、`analysis_changes`，恢复时将 `pending` 用量转为 `unknown`，并基于当前事务视图校验父记录归属。恢复加密 JSONB 列经 `encryptJsonForRecordSet` 解开一层后再交 `jsonb_populate_recordset`，修复双重 JSON 编码导致 `decryptJson` 失效的问题。媒体写入在 [媒体存储](../api/src/lib/media-store.ts) 强校验 SHA-256，备份恢复在数据库提交后再落盘。`qq-assets` 旧兼容跳转已要求登录，头像令牌禁止 `..`。离线 HTML 导出模板 [offline-html.ts](../web/src/features/export/offline-html.ts) 自身负责标题转义、nonce 与 `data:image/` 校验。`wechat_cache.py` 的 `purge_all` 一并清理 `.pending-delete-*` 残留目录。同 ID 合并可能覆盖既有值，迁移与删除前核对归属、明确授权并保留回退路径。禁止用重建用户库排障。
 
 ## 5. AI 与成本
 
@@ -38,7 +39,7 @@
 
 ## 6. UI 与品牌
 
-温暖、专业、简洁，面向多种关系。当前 [样式入口](../web/src/index.css) 使用浅色，深色主题未作为现行切换能力，保留历史设计资料。微信和 QQ 各自管理，共享界面规范。画像、雷达和时间线按真实数据展示，保留已验收的探索和证据入口。减少重复提示和装饰操作，缺少数据时说明范围。
+温暖、专业、简洁，面向多种关系。[样式入口](../web/src/index.css) 统一使用温暖浅色。正文、聊天列表和报告采用暖白哑光实体表面，并叠约 3% 颗粒。画布使用低饱和灰蓝、暖杏和雾绿弥散底光，由 [AmbientMesh](../web/src/components/layout/AmbientMesh.tsx) 缓慢漂移；减少动效时静止。液态玻璃只用于悬浮顶栏、侧边栏、底部导航、Tab 胶囊、顾问输入条和浮层，带 1px 受光边与轻量大阴影。仅选中指示器使用 [SVG 位移镜片](../web/src/components/ui/LiquidIndicator.tsx)。下拉选项、模型选择、选项芯片、选项卡片和会话勾选行复用同一套玻璃材质，见 [Select](../web/src/components/ui/Input.tsx)、[ChoiceChip](../web/src/components/ui/ChoiceChip.tsx) 与 `.option-card` / `.session-row`。交互动效为 100–300ms 缓出，按下约 0.97，不做回弹。设置中的透明度偏好保存在浏览器本地，系统减少透明度、高对比度和减少动效优先。WebView2 视觉和缩放效果需实机验收。微信和 QQ 各自管理，共享界面规范。画像、雷达和时间线按真实数据展示，保留已验收的探索和证据入口。减少重复提示和装饰操作，缺少数据时说明范围。
 
 ## 7. 状态与验收
 

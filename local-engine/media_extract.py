@@ -191,6 +191,7 @@ def extract_session_media(data, session: str, start=None, end=None,
             continue
         base = {
             "localId": message.get("local_id"),
+            "shard": message.get("shard"),
             "serverId": message.get("server_id") or None,
             "type": mtype,
             "kind": kind,

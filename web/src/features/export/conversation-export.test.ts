@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { apiRequest } from '@/lib/api-client'
-import { exportConversation, type ExportFormat } from './conversation-export'
+import { readChatFile } from '../import/chat-file'
+import { exportMany, exportConversation, type ExportFormat } from './conversation-export'
+import { htmlStart } from './offline-html'
 
 vi.mock('@/lib/api-client', () => ({ apiRequest: vi.fn() }))
 
@@ -45,6 +47,36 @@ afterEach(() => {
 })
 
 describe('saved conversation export', () => {
+  it.each(['json', 'jsonl'] as const)(
+    'round trips %s and rejects mixed ownership',
+    async (format) => {
+      const file = mockPicker()
+      request.mockResolvedValueOnce({ contact: pageContact, items: [message], next: null })
+      await exportConversation({ token: 'fixture', contact, format })
+      const body = file.parts.join('')
+      const parsed = readChatFile(body, format === 'jsonl')
+      expect(parsed.head.conversationId).toBe(externalId)
+      expect(parsed.messages[0]).toMatchObject({
+        externalId: message.externalId,
+        senderId: message.senderId,
+      })
+      if (format === 'jsonl')
+        expect(() => readChatFile(body + body.replace('12345', '99999'), true)).toThrow()
+    },
+  )
+  it('writes independent files in ZIP and cancels before committing a changed snapshot', async () => {
+    const file = mockPicker()
+    request.mockResolvedValue({ contact: pageContact, items: [message], next: null })
+    const options = { token: 'fixture', contact, format: 'jsonl' as const }
+    await exportMany(options, [contact, { ...contact, id: 'second' }])
+    const end = new DataView((file.parts.at(-1) as unknown as Uint8Array).buffer)
+    expect(end.getUint32(0, true)).toEqual(0x06054b50)
+    expect(end.getUint16(10, true)).toBe(2)
+    await expect(
+      exportConversation({ ...options, contact: { ...contact, expected: 2 } }),
+    ).rejects.toThrow('消息数量')
+    expect(file.abort).toHaveBeenCalledOnce()
+  })
   it('writes each JSONL page before fetching the next and omits private media paths', async () => {
     const file = mockPicker()
     request.mockResolvedValueOnce({
@@ -111,5 +143,54 @@ describe('saved conversation export', () => {
     )
     expect(file.abort).toHaveBeenCalledOnce()
     expect(file.close).not.toHaveBeenCalled()
+  })
+
+  it('prevents CSV formula injection and removes identifiers when anonymous', async () => {
+    const file = mockPicker()
+    request.mockResolvedValueOnce({
+      contact: pageContact,
+      items: [{ ...message, kind: 'text', content: '=2+2', metadata: {} }],
+      next: null,
+    })
+    await exportConversation({ token: 'fixture', contact, format: 'csv' })
+    expect(file.parts.join('')).toContain(`"'=2+2"`)
+
+    const anon = mockPicker()
+    request.mockResolvedValueOnce({
+      contact: pageContact,
+      items: [{ ...message, kind: 'text', content: '正文' }],
+      next: null,
+    })
+    await exportConversation({
+      token: 'fixture',
+      contact,
+      format: 'json',
+      anonymous: true,
+    })
+    const exported = JSON.parse(anon.parts.join('')) as {
+      messages: Array<Record<string, unknown>>
+    }
+    expect(exported.messages[0]).toMatchObject({
+      sender: '成员 1',
+      senderId: null,
+      accountId: null,
+      conversationId: null,
+      messageId: null,
+    })
+  })
+
+  it('htmlStart escapes titles, validates nonce, and drops unsafe avatar URLs', () => {
+    const html = htmlStart('<img src=x onerror=1>', 'abcdef0123456789', 'javascript:alert(1)')
+    expect(html).toContain('&lt;img src=x onerror=1&gt;')
+    expect(html).not.toContain('<img src=x onerror=1>')
+    expect(html).not.toContain('javascript:')
+    expect(() => htmlStart('ok', 'bad"nonce', '')).toThrow()
+
+    const safeAvatar = 'data:image/png;base64,iVBORw0KGgo='
+    expect(htmlStart('甲 & 乙', 'abcdef0123456789', safeAvatar)).toContain(
+      `src="${safeAvatar}"`,
+    )
+    expect(htmlStart('甲 & 乙', 'abcdef0123456789', safeAvatar)).toContain('甲 &amp; 乙')
+    expect(htmlStart('甲 & 乙', 'abcdef0123456789', safeAvatar)).not.toContain('&amp;amp;')
   })
 })

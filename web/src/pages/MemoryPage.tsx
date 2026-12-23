@@ -5,6 +5,7 @@ import { ContactAvatar } from '@/components/common/ContactAvatar'
 import { PageHeader } from '@/components/common/PageHeader'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { ChoiceChip } from '@/components/ui/ChoiceChip'
 import { Dialog } from '@/components/ui/Dialog'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Icon } from '@/components/ui/Icon'
@@ -140,39 +141,48 @@ function MemoryContent() {
     }
   }, [token, platform])
 
-  const load = useCallback(async () => {
-    const request = ++generation.current
-    if (!token) return
-    setLoading(true)
-    setError(null)
-    try {
-      const [selfItems, contactItems, profileList, timelineItems] = await Promise.all([
-        listMemories(token, { scope: 'self', limit: 300 }),
-        selectedContactId
-          ? listMemories(token, { contactId: selectedContactId, limit: 400 })
-          : Promise.resolve({ items: [] as MemoryEntry[], total: 0 }),
-        fetchProfiles(token, selectedContactId),
-        tab === 'timeline'
-          ? fetchTimeline(token, selectedContactId, 160)
-          : Promise.resolve([] as MemoryEntry[]),
-      ])
-      if (generation.current !== request) return
-      setSelfMemories(selfItems.items)
-      setContactMemories(contactItems.items)
-      setTimeline(timelineItems)
-      const next: Record<string, MemoryProfile | null> = {}
-      for (const item of profileList) {
-        next[`${item.scope}:${item.scope === 'self' ? 'self' : (selectedContactId ?? '')}`] =
-          item.profile
+  const lastItems = useRef('')
+  const [refreshNote, setRefreshNote] = useState('')
+  const load = useCallback(
+    async (manual = false) => {
+      setRefreshNote('')
+      const request = ++generation.current
+      if (!token) return
+      setLoading(true)
+      setError(null)
+      try {
+        const [selfItems, contactItems, profileList, timelineItems] = await Promise.all([
+          listMemories(token, { scope: 'self', limit: 300 }),
+          selectedContactId
+            ? listMemories(token, { contactId: selectedContactId, limit: 400 })
+            : Promise.resolve({ items: [] as MemoryEntry[], total: 0 }),
+          fetchProfiles(token, selectedContactId),
+          tab === 'timeline'
+            ? fetchTimeline(token, selectedContactId, 160)
+            : Promise.resolve([] as MemoryEntry[]),
+        ])
+        if (generation.current !== request) return
+        const signature = JSON.stringify([selfItems, contactItems, profileList, timelineItems])
+        if (manual) setRefreshNote(signature === lastItems.current ? '记忆没有变化' : '记忆已更新')
+        lastItems.current = signature
+        setSelfMemories(selfItems.items)
+        setContactMemories(contactItems.items)
+        setTimeline(timelineItems)
+        const next: Record<string, MemoryProfile | null> = {}
+        for (const item of profileList) {
+          next[`${item.scope}:${item.scope === 'self' ? 'self' : (selectedContactId ?? '')}`] =
+            item.profile
+        }
+        setProfiles(next)
+      } catch (cause) {
+        if (generation.current === request)
+          setError(cause instanceof Error ? cause.message : '长期记忆加载失败')
+      } finally {
+        if (generation.current === request) setLoading(false)
       }
-      setProfiles(next)
-    } catch (cause) {
-      if (generation.current === request)
-        setError(cause instanceof Error ? cause.message : '长期记忆加载失败')
-    } finally {
-      if (generation.current === request) setLoading(false)
-    }
-  }, [token, selectedContactId, tab])
+    },
+    [token, selectedContactId, tab],
+  )
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -364,9 +374,17 @@ function MemoryContent() {
         description="关系不只是聊天记录。这里保存关于你、联系人和双方关系的长期理解，并由你确认、纠正或删除。"
         actions={
           <>
-            <Button variant="secondary" size="sm" onClick={() => void load()} disabled={loading}>
+            <span role="status" className="text-xs text-ink-muted">
+              {refreshNote}
+            </span>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void load(true)}
+              disabled={loading}
+            >
               <Icon name="database" size={14} />
-              刷新
+              {loading ? '刷新中…' : '刷新'}
             </Button>
             <Button
               variant="secondary"
@@ -418,7 +436,7 @@ function MemoryContent() {
               value={search}
               onChange={(event) => setSearch(event.target.value)}
               placeholder="搜索记忆内容"
-              className="h-8 w-44 rounded-full border border-line bg-surface pr-3 pl-8 text-[12px] text-ink placeholder:text-ink-muted/70 focus:border-accent focus:outline-none"
+              className="field-inset h-9 w-48 max-w-full rounded-md border border-line pr-3 pl-8 text-[13px] text-ink placeholder:text-ink-muted focus:border-accent"
             />
           </div>
           <Select
@@ -455,9 +473,9 @@ function MemoryContent() {
               {contacts.map((contact) => {
                 const active = contact.id === selectedContactId
                 return (
-                  <button
+                  <ChoiceChip
                     key={contact.id}
-                    type="button"
+                    pressed={active}
                     onClick={() => {
                       if (contact.id !== selectedContactId) {
                         generation.current++
@@ -466,11 +484,7 @@ function MemoryContent() {
                         setSelectedContactId(contact.id)
                       }
                     }}
-                    className={
-                      active
-                        ? 'flex shrink-0 items-center gap-2 rounded-full border border-accent-line bg-accent-soft px-3 py-1.5 text-left'
-                        : 'flex shrink-0 items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-left transition-colors hover:border-line-strong'
-                    }
+                    className="shrink-0 gap-2 px-3 py-1.5 text-left"
                   >
                     <ContactAvatar
                       name={contact.displayName}
@@ -487,7 +501,7 @@ function MemoryContent() {
                         {contact.reportCount > 0 ? `${contact.reportCount} 份报告` : '暂无报告'}
                       </span>
                     </span>
-                  </button>
+                  </ChoiceChip>
                 )
               })}
             </div>

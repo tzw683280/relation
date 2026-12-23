@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import type { AnalysisSourceMessage } from '@/features/analysis/cloud-analysis'
+import { ChoiceChip } from '@/components/ui/ChoiceChip'
 import { ModelSelect, ThinkingLevelSelect } from '@/features/analysis/AnalysisUi'
 import { resolveSelection, useModelOptions } from '@/features/analysis/models'
 import { useThinkingLevel } from '@/features/analysis/thinking-preference'
@@ -512,19 +513,14 @@ export function StylePanel({
                 {styleHistory.map((point) => {
                   const active = point.id === activeStylePoint.id
                   return (
-                    <button
+                    <ChoiceChip
                       key={point.id}
-                      type="button"
-                      aria-pressed={active}
+                      pressed={active}
                       onClick={() => setSelectedStylePointId(point.id)}
-                      className={`h-7 rounded-full border px-2.5 text-[11px] transition-colors ${
-                        active
-                          ? 'border-accent-line bg-accent-soft text-accent'
-                          : 'border-line text-ink-muted hover:text-ink'
-                      }`}
+                      className="h-7 px-2.5 text-[11px]"
                     >
                       {point.label}
-                    </button>
+                    </ChoiceChip>
                   )
                 })}
               </div>
@@ -606,7 +602,8 @@ export function StylePanel({
                     key={definition.key}
                     type="button"
                     onClick={() => setActiveStyleDimension(definition.key)}
-                    className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface p-3 text-left transition-colors hover:border-ink-muted/50 hover:bg-surface-muted/40"
+                    data-selected={activeStyleDimension === definition.key}
+                    className="option-card flex flex-col gap-1.5 p-3 text-left"
                   >
                     <span className="text-[12px] font-medium text-ink">{definition.label}</span>
                     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-[11px]">

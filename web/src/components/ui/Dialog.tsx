@@ -108,7 +108,7 @@ export function Dialog({
         tabIndex={-1}
         aria-label="点击背景关闭对话框"
         onClick={onClose}
-        className="absolute inset-0 cursor-default bg-scrim/30 animate-fade-in"
+        className="absolute inset-0 cursor-default bg-scrim/35 animate-fade-in"
       />
       <div
         ref={panelRef}
@@ -118,7 +118,7 @@ export function Dialog({
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
         className={cn(
-          'border border-line bg-surface shadow-[0_18px_65px_rgba(60,46,24,0.14)] relative flex max-h-[88vh] w-full flex-col overflow-hidden rounded-t-xl animate-scale-in sm:rounded-xl',
+          'glass-strong dialog-panel relative flex max-h-[88vh] w-full flex-col overflow-hidden rounded-t-xl sm:rounded-xl',
           size === 'sm' && 'sm:max-w-md',
           size === 'md' && 'sm:max-w-lg',
           size === 'lg' && 'sm:max-w-2xl',
@@ -145,7 +145,7 @@ export function Dialog({
           </button>
         </div>
         {children ? (
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">{children}</div>
         ) : null}
         {footer ? (
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3">

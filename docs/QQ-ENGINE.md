@@ -24,11 +24,17 @@ P0-P2 和 P4 已完成真实闭环；P3 的时间范围、`afterTs/afterId`、`l
 | [`QqImportPanel.tsx`](../web/src/features/import/QqImportPanel.tsx) | 与微信导入页一致的账号连接、会话选择/搜索/头像、真实消息预览、时间范围、逐会话导入进度和完成状态。 |
 | [`messages/routes.ts`](../api/src/features/messages/routes.ts) | 复用现有 QQ 导出接口；私聊和群聊外部标识均使用数字会话 ID。 |
 
+## 导入范围与进度
+
+- 普通全时间导入通过 `POST /api/v1/qq/coverage` 按用户、账号、会话及类型读取当前入库数量和 SHA-256。两端按时间和数字消息 ID 排序，每条以 ASCII 的 `秒:ID\n` 参与摘要。只比较消息身份与时间，不检测同 ID 正文编辑。仅在开头连续记录完全匹配时跳过该前缀，遇到补录、删除或恢复导致不匹配时重新分页核对，入库仍按唯一键去重。
+- [前端](../web/src/features/import/qq.ts) 每批最多 24 个会话，按预计消息量拆分，单批每页合计最多 5000 条。页内保持 64 位 ID 字符串，翻页按时间和 ID，完成写入后才继续。旧 localStorage 游标不再读取。指定范围和主动导入并分析不使用前缀跳过。
+- [Bridge](../local-engine/connectors/qq-selection.mjs) 对载荷和媒体请求要求明确的账号和会话。空、跨账号、重复、超长或超过 200 个会话的请求直接拒绝，不截取或转为全量。合成数据测试覆盖分页、摘要和批次边界，真实客户端、恢复备份及大型群仍需实机验收。
+
 ## 账号识别
 
 - 数据根目录：`Documents\Tencent Files`、`OneDrive\Documents\Tencent Files` 和各固定盘的 `Tencent Files`。
 - 只接受数字 UIN 目录，且必须存在 `nt_qq\nt_db\nt_msg.db`；跳过“迁移/搬家/backup/QQ聊天记录”等历史目录。
-- 每次读取都复用探针检查当前 Windows 用户、会话、签名和版本。只接受进程打开的唯一 nt_msg.db 与唯一候选路径匹配，若请求指定账号还需一致。读取后的 self-messages 仅为历史佐证，否则标记 open-database。
+- 每次读取都复用探针检查当前 Windows 用户、会话、签名和版本。只接受进程打开的唯一 nt_msg.db 与唯一候选路径匹配，若请求指定账号还需一致。导入页在重新可见时再次检测；账号变化后清空旧会话并读取新账号。读取后的 self-messages 仅为历史佐证，否则标记 open-database。
 - status 的 QQ_ACCOUNT_DETECTED 只表示本机库归属，login 保持 unknown。会话响应通过结构与账号校验后显示 QQ_CONNECTED。消息正文需单独预览验证。
 - 2026-12-16 在 QQNT 9.9.33.52230 上验证签名与单库匹配。开发页仅在 Vite codex 模式额外接受 http://localhost:5180。内置 Python 3.15.3 的 argparse 帮助文本需转义百分号，打包检查覆盖 format_help。
 

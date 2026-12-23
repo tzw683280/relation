@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 
+import { LiquidIndicator } from '@/components/ui/LiquidIndicator'
 import { cn } from '@/lib/cn'
 import { env } from '@/lib/env'
 import { metaForPath } from '@/constants/navigation'
@@ -21,8 +22,9 @@ export function PlatformSwitcher() {
     <div
       role="group"
       aria-label="切换平台"
-      className="inline-flex h-8 items-center rounded-full bg-surface-muted p-0.5"
+      className="segment-track inline-flex shrink-0 items-center p-1"
     >
+      <LiquidIndicator value={platform} />
       {platforms.map((item) => (
         <button
           key={item}
@@ -30,8 +32,8 @@ export function PlatformSwitcher() {
           aria-pressed={platform === item}
           onClick={() => setPlatform(item)}
           className={cn(
-            'inline-flex h-7 items-center rounded-full px-3 text-[12px] font-medium transition-colors duration-150',
-            platform === item ? 'bg-surface text-ink shadow-card' : 'text-ink-muted hover:text-ink',
+            'inline-flex h-7 items-center rounded-full px-3 text-[13px] font-medium transition-colors duration-150',
+            platform === item ? 'text-accent-hover' : 'text-ink-muted hover:text-ink',
           )}
         >
           {platformLabels[item]}
@@ -57,10 +59,10 @@ export function Topbar() {
   }, [platform])
 
   return (
-    <header className="glass-nav sticky top-0 z-30 border-b">
-      <div className="flex h-14 items-center justify-between gap-3 px-4 sm:px-6 lg:px-10">
+    <header className="glass-nav sticky top-3 z-30 mx-5 mt-3 rounded-[18px] sm:mx-8 lg:mx-9 xl:mx-12">
+      <div className="flex h-15 items-center justify-between gap-2 px-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-2.5">
-          <span className="text-[13px] font-medium text-ink lg:hidden">{meta.title}</span>
+          <span className="truncate text-[13px] font-medium text-ink lg:hidden">{meta.title}</span>
           <span className="hidden text-[11px] tracking-[0.16em] text-ink-muted uppercase lg:inline">
             {meta.subtitle}
           </span>
@@ -78,14 +80,14 @@ export function Topbar() {
 
           {authStatus === 'authenticated' && user ? (
             <span
-              className="inline-flex h-7 max-w-24 items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 text-[11px] font-medium text-ink-soft sm:max-w-40"
+              className="hidden sm:inline-flex h-7 max-w-24 items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 text-[11px] font-medium text-ink-soft sm:max-w-40"
               title="数据保存在本机"
             >
               <Icon name="users" size={13} className="text-ink-muted" />
               <span className="truncate">{user.username}</span>
             </span>
           ) : (
-            <span className="inline-flex h-7 items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 text-[11px] font-medium text-ink-muted">
+            <span className="hidden sm:inline-flex h-7 items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 text-[11px] font-medium text-ink-muted">
               <Icon name="lock" size={13} className="text-ink-muted" />
               本机数据
             </span>
@@ -97,7 +99,7 @@ export function Topbar() {
             aria-haspopup="dialog"
             aria-expanded={helpOpen}
             onClick={() => openHelp('usage')}
-            className="inline-flex size-8 items-center justify-center rounded-full border border-line bg-surface text-ink-muted transition-colors hover:border-line-strong hover:text-ink"
+            className="chrome-action"
           >
             <Icon name="help" size={15} />
           </button>

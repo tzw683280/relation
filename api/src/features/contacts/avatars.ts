@@ -69,6 +69,17 @@ export function normalizeQqAvatarUrl(url: string | null | undefined): string | n
   return qqAvatarUrl(match[1], match[2])
 }
 
+// Signing uses random nonces. A new token does not mean a new avatar.
+export function sameQqAvatar(a:unknown,b:unknown):boolean {
+  function ref(url:unknown){
+    if(typeof url!=='string')return null
+    const token=QQ_AVATAR_URL.exec(url)?.[1]
+    return token?verifyQqAvatar(token):null
+  }
+  const left=ref(a),right=ref(b)
+  return !!left && !!right && left.uin===right.uin && left.file===right.file
+}
+
 export function createAvatarResolver(options: { rootDir?: string } = {}): AvatarResolver {
   const rootDir = options.rootDir ?? config.qqAvatarDir
   const listings = new Map<string, Promise<string[]>>()
@@ -78,7 +89,23 @@ export function createAvatarResolver(options: { rootDir?: string } = {}): Avatar
     const cached = listings.get(uin)
     if (cached) return cached
     const task = readdir(path.join(rootDir, uin))
-      .then((files) => files.filter((file) => QQ_ASSET_FILE.test(file)))
+      .then(async (files) => {
+        const valid = files.filter((file) => QQ_ASSET_FILE.test(file))
+        const stamped = await Promise.all(
+          valid.map(async (file) => {
+            try {
+              const info = await stat(path.join(rootDir, uin, file))
+              return info.isFile() ? { file, mtime: info.mtimeMs } : null
+            } catch {
+              return null
+            }
+          }),
+        )
+        return stamped
+          .filter((item): item is { file: string; mtime: number } => item !== null)
+          .sort((a, b) => b.mtime - a.mtime || a.file.localeCompare(b.file))
+          .map((item) => item.file)
+      })
       .catch(() => [] as string[])
     listings.set(uin, task)
     return task
@@ -115,7 +142,12 @@ export function createAvatarResolver(options: { rootDir?: string } = {}): Avatar
 
   async function resolve(input: AvatarContactInput): Promise<string | null> {
     const provided = input.avatarUrl?.trim() || null
-    if (provided && (await isValid(provided))) return normalizeQqAvatarUrl(provided)
+    if (provided && (await isValid(provided))) {
+      if (input.source !== 'qq') return /^https?:\/\//i.test(provided) ? provided : null
+      const normalized = normalizeQqAvatarUrl(provided)
+      const signed = QQ_AVATAR_URL.exec(normalized ?? '')?.[1]
+      if (signed && verifyQqAvatar(signed)?.uin === QQ_EXTERNAL_ID.exec(input.externalId)?.[1]) return normalized
+    }
 
     if (input.source !== 'qq') return null
 
@@ -126,12 +158,19 @@ export function createAvatarResolver(options: { rootDir?: string } = {}): Avatar
     const uid = input.metadata?.uid
     if (typeof uid === 'string' && uid) keys.push(uid)
     // 群资料库没有稳定内部 UID 时，QQ 引擎按唯一会话名缓存群头像。
-    keys.push(`name:${input.displayName}`)
+    if(input.externalId.includes(':group:')){
+      keys.push('group:'+input.externalId.split(':')[3])
+      if(!input.metadata?.stableGroupAvatar) keys.push('name:'+input.displayName)
+    }
 
     const files = await listFiles(uin)
     for (const key of keys) {
       const prefix = `${md5(key)}-`
-      const file = files.find((item) => item.startsWith(prefix))
+      const matches = files.filter((item) => item.startsWith(prefix))
+      // 同一 UID 或群号可能保留上一版文件，按更新时间取最新；
+      // 仅按会话名兜底的历史键仍要求唯一，避免同名群串用头像。
+      const file =
+        matches.length === 1 ? matches[0] : key.startsWith('name:') ? undefined : matches[0]
       if (file && (await fileExists(uin, file))) {
         return qqAvatarUrl(uin, file)
       }

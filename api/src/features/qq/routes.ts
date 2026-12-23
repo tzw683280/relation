@@ -1,4 +1,5 @@
 import { platformKind } from '../conversations/identity.js'
+import { qqCoverage } from './coverage.js'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 
@@ -13,7 +14,7 @@ import { AppError, errorCodes } from '../../lib/errors.js'
 import { ok } from '../../lib/http.js'
 import { encryptText } from '../../lib/data-crypto.js'
 import { signQqAvatar, verifyQqAvatar } from '../../lib/asset-token.js'
-import { createAvatarResolver } from '../contacts/avatars.js'
+import { createAvatarResolver,sameQqAvatar } from '../contacts/avatars.js'
 
 /**
  * QQ 本机读取 → Relation 入库。
@@ -90,6 +91,15 @@ export const qqRoutes = new Hono<AppEnv>()
 
 qqRoutes.use('*', requireAuth)
 
+qqRoutes.post('/coverage', async (c) => {
+  const { accountUin, sessions } = z.object({
+    accountUin: accountUinSchema,
+    sessions: z.array(z.string().regex(/^qq:[1-9]\d{4,19}:(private|group):[\w-]{1,80}$/)).min(1).max(200),
+  }).parse(await c.req.json())
+  for (const id of sessions) assertScoped(id, `qq:${accountUin}:`, '会话')
+  return c.json(ok({ items: await qqCoverage(userIdOf(c), sessions) }))
+})
+
 qqRoutes.post('/import', async (c) => {
   const userId = userIdOf(c)
   const body = importBodySchema.parse(await c.req.json())
@@ -131,8 +141,12 @@ qqRoutes.post('/import', async (c) => {
     const contactIds = new Map<string, string>()
     const avatarResolver = createAvatarResolver()
 
+    const savedProfiles=await client.query<{external_id:string;avatar_url:string|null}>(
+      "SELECT external_id,avatar_url FROM contacts WHERE user_id=$1 AND source='qq' AND external_id=ANY($2::text[])",
+      [userId,contacts.map(c=>c.externalId)])
+    const previous=new Map(savedProfiles.rows.map(c=>[c.external_id,c.avatar_url]))
     for (const item of contacts) {
-      const metadata = { ...(item.metadata ?? {}), source: 'qq', accountUin: body.accountUin }
+      const metadata = { ...(item.metadata ?? {}), source: 'qq', accountUin: body.accountUin, ...(item.remark ? {sourceRemark:item.remark} : item.metadata?.remarkCleared===true?{sourceRemark:null}:{}) }
       // 与手动导入、联系人补全共用同一套头像解析：优先真实缓存文件，缺失时保留中性占位。
       const avatarUrl = await avatarResolver.resolve({
         source: 'qq',
@@ -145,9 +159,13 @@ qqRoutes.post('/import', async (c) => {
         `INSERT INTO contacts (user_id, external_id, display_name, remark, avatar_url, source, metadata)
          VALUES ($1, $2, $3, $4, $5, 'qq', $6)
          ON CONFLICT (user_id, external_id, source) DO UPDATE SET
-           display_name = EXCLUDED.display_name,
-           remark = COALESCE(EXCLUDED.remark, contacts.remark),
-           avatar_url = COALESCE(EXCLUDED.avatar_url, contacts.avatar_url),
+           display_name = CASE WHEN contacts.metadata->>'manualName'='true'
+             OR EXCLUDED.display_name IN (split_part(EXCLUDED.external_id,':',4), 'QQ群 '||split_part(EXCLUDED.external_id,':',4),EXCLUDED.metadata->>'uid')
+             THEN contacts.display_name ELSE EXCLUDED.display_name END,
+           remark = CASE WHEN contacts.metadata->>'manualRemark'='true' OR (contacts.remark IS NOT NULL AND contacts.metadata->>'sourceRemark' IS DISTINCT FROM contacts.remark)
+             THEN contacts.remark WHEN EXCLUDED.metadata->'sourceRemark'='null'::jsonb THEN NULL
+             ELSE COALESCE(NULLIF(EXCLUDED.remark,''), contacts.remark) END,
+           avatar_url = CASE WHEN contacts.metadata->>'manualAvatar'='true' THEN contacts.avatar_url ELSE COALESCE(EXCLUDED.avatar_url, contacts.avatar_url) END,
            metadata = contacts.metadata || EXCLUDED.metadata,
            updated_at = now()
          RETURNING id, (xmax = 0) AS inserted`,
@@ -156,7 +174,7 @@ qqRoutes.post('/import', async (c) => {
           item.externalId,
           item.displayName,
           item.remark ?? null,
-          avatarUrl,
+          sameQqAvatar(previous.get(item.externalId),avatarUrl)?previous.get(item.externalId):avatarUrl,
           JSON.stringify(metadata),
         ],
       )
@@ -185,8 +203,10 @@ qqRoutes.post('/import', async (c) => {
           `INSERT INTO contacts (user_id, external_id, display_name, remark, avatar_url, source, metadata)
            VALUES ($1, $2, $3, NULL, $4, 'qq', $5)
            ON CONFLICT (user_id, external_id, source) DO UPDATE SET
-             display_name = EXCLUDED.display_name,
-             avatar_url = COALESCE(EXCLUDED.avatar_url, contacts.avatar_url),
+             display_name = CASE WHEN contacts.metadata->>'manualName'='true'
+             OR EXCLUDED.display_name IN (split_part(EXCLUDED.external_id,':',4), 'QQ群 '||split_part(EXCLUDED.external_id,':',4),EXCLUDED.metadata->>'uid')
+             THEN contacts.display_name ELSE EXCLUDED.display_name END,
+             avatar_url = CASE WHEN contacts.metadata->>'manualAvatar'='true' THEN contacts.avatar_url ELSE COALESCE(EXCLUDED.avatar_url, contacts.avatar_url) END,
              metadata = contacts.metadata || EXCLUDED.metadata,
              updated_at = now()
            RETURNING id`,
@@ -373,7 +393,9 @@ qqAvatarRoutes.get('/:token', async (c) => {
  * 旧头像地址兼容：保留路径但不再直接读取文件，改为跳转到不透明地址。
  * 已入库的历史引用也会在 API 返回时转换，这里只兜底旧书签/缓存。
  */
-export const qqAssetRoutes = new Hono()
+export const qqAssetRoutes = new Hono<AppEnv>()
+
+qqAssetRoutes.use('*', requireAuth)
 
 qqAssetRoutes.get('/:uin/:file', (c) => {
   if (!config.localMode) return c.notFound()

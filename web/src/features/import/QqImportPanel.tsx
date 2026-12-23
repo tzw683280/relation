@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 
@@ -13,6 +14,7 @@ import { SectionHeading } from '@/components/ui/SectionHeading'
 import { Tabs, type TabItem } from '@/components/ui/Tabs'
 import { ImportMediaModeSelect, type ImportMediaMode } from '@/features/media/MediaOptions'
 import { describeMediaCounts, extractQqMedia, registerMedia } from '@/features/media/extract'
+import { markSourcePresence } from '@/features/contacts/source-presence'
 import {
   detectQqClient,
   importQqPayload,
@@ -21,7 +23,8 @@ import {
   readQqPayload,
   signQqAvatarUrls,
   type QqClientStatus,
-  type QqCursor,
+  qqBatches,
+  qqImportPages,
   type QqSession,
   type QqSessions,
 } from './qq'
@@ -85,6 +88,7 @@ interface ImportProgress {
 
 interface ImportResult {
   reportLink?: string
+  partial?: boolean
   sessions: number
   saved: number
   duplicates: number
@@ -129,54 +133,6 @@ function debugEnabled(): boolean {
   return window.localStorage.getItem('relation.qq.debug') === '1'
 }
 
-function cursorStorageKey(uin: string): string {
-  return `relation.qq.cursors.${uin}`
-}
-
-function loadCursors(uin: string): Record<string, QqCursor> {
-  try {
-    const raw = window.localStorage.getItem(cursorStorageKey(uin))
-    if (!raw) return {}
-    const parsed = JSON.parse(raw) as unknown
-    if (!parsed || typeof parsed !== 'object') return {}
-    return parsed as Record<string, QqCursor>
-  } catch {
-    return {}
-  }
-}
-
-function saveCursors(uin: string, cursors: Record<string, QqCursor>): void {
-  try {
-    window.localStorage.setItem(cursorStorageKey(uin), JSON.stringify(cursors))
-  } catch {
-    // 本地存储不可用时只影响增量优化，不影响导入正确性。
-  }
-}
-
-function maxCursor(messages: Array<Record<string, unknown>>): QqCursor | null {
-  let afterTs = 0
-  let afterId = '0'
-  for (const message of messages) {
-    const date = new Date(textOf(message.sentAt))
-    if (Number.isNaN(date.getTime())) continue
-    const seconds = Math.floor(date.getTime() / 1000)
-    const metadata = message.metadata
-    const rawId =
-      metadata && typeof metadata === 'object'
-        ? textOf((metadata as Record<string, unknown>).qqMsgId)
-        : ''
-    const msgId = /^\d+$/.test(rawId) ? rawId : '0'
-    if (
-      seconds > afterTs ||
-      (seconds === afterTs && msgId.length >= afterId.length && msgId > afterId)
-    ) {
-      afterTs = seconds
-      afterId = msgId
-    }
-  }
-  return afterTs > 0 ? { afterTs, afterId } : null
-}
-
 function toPreview(message: Record<string, unknown>, index: number): PreviewItem {
   return {
     key: `${textOf(message.externalId) || 'msg'}-${index}`,
@@ -190,6 +146,9 @@ function toPreview(message: Record<string, unknown>, index: number): PreviewItem
 
 export function QqImportPanel({ token }: { token: string | null }) {
   const navigate = useNavigate()
+  const previousAccount = useRef<string | undefined>(undefined)
+  const lastSessions = useRef('')
+  const [sessionNote, setSessionNote] = useState('')
   const [revision, setRevision] = useState(0)
   const [status, setStatus] = useState<QqClientStatus | null>(null)
   const [statusError, setStatusError] = useState<string | null>(null)
@@ -226,16 +185,12 @@ export function QqImportPanel({ token }: { token: string | null }) {
     const run = async () => {
       await Promise.resolve()
       if (controller.signal.aborted) return
-      setStatus(null)
-      setData(null)
-      setSelected([])
       setPreview(null)
-      setResult(null)
-      setImportError(null)
-      setProgress(null)
-      setMediaProgress(null)
-      setMediaSummary(null)
+      setSessionNote('')
       if (!token) {
+        setData(null)
+        setStatus(null)
+        setSelected([])
         setSessionsLoading(false)
         return
       }
@@ -245,8 +200,20 @@ export function QqImportPanel({ token }: { token: string | null }) {
       try {
         const next = await detectQqClient(token, controller.signal)
         if (controller.signal.aborted) return
+        if (previousAccount.current !== next.account?.uin) {
+          setData(null)
+          setSelected([])
+          setResult(null)
+          setProgress(null)
+          setImportError(null)
+          lastSessions.current = ''
+          if (previousAccount.current && next.account?.uin)
+            setSessionNote('QQ 账号已切换，正在重新读取当前账号的会话。')
+        }
+        previousAccount.current = next.account?.uin
         setStatus(next)
         if (!next.account || next.client !== 'verified' || next.login === 'not-logged-in') {
+          setSelected([])
           setData(null)
           setSessionsLoading(false)
           return
@@ -255,9 +222,43 @@ export function QqImportPanel({ token }: { token: string | null }) {
           const sessions = await listQqSessions(token, controller.signal, {
             account: next.account.uin,
           })
+          if (sessions.account.uin !== next.account.uin)
+            throw new Error('QQ 账号已变化，请重新检测')
           // 本机助手返回的头像仍是含完整 QQ 号的旧地址，渲染前统一换成不透明令牌地址。
           const signed = await signQqAvatarUrls(token, sessions.sessions)
-          if (!controller.signal.aborted) setData({ ...sessions, sessions: signed })
+          if (controller.signal.aborted) return
+          const ids = new Set(signed.map((s) => s.id))
+          setSelected((old) => old.filter((id) => ids.has(id)))
+          const summary = JSON.stringify(sessions.sessions)
+          const missingAvatar = signed.some(
+            (s, i) => sessions.sessions[i]?.avatarUrl && !s.avatarUrl,
+          )
+          if (missingAvatar) setSessionNote('部分头像暂时不可用，请重新检测 QQ。')
+          else if (revision)
+            setSessionNote(
+              lastSessions.current === summary ? '会话没有变化' : `已刷新 ${signed.length} 个会话`,
+            )
+          lastSessions.current = summary
+          try {
+            await markSourcePresence(
+              token,
+              'qq',
+              sessions.account.uin,
+              sessions.sessions.map((session) => session.externalId),
+            )
+          } catch {
+            // 标记失败不影响本次读取。
+          }
+          setData((old) => {
+            const existing = new Map(old?.sessions.map((s) => [s.id, s]))
+            return {
+              ...sessions,
+              sessions: signed.map((s) => ({
+                ...s,
+                avatarUrl: s.avatarUrl || existing.get(s.id)?.avatarUrl,
+              })),
+            }
+          })
         } catch (error) {
           if (!controller.signal.aborted) setSessionsError(errorText(error, '读取 QQ 会话失败。'))
         } finally {
@@ -270,19 +271,31 @@ export function QqImportPanel({ token }: { token: string | null }) {
       }
     }
     void run()
-    return () => controller.abort()
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') setRevision((value) => value + 1)
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      controller.abort()
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [token, revision])
 
   const range = useMemo(() => {
     const start = startText ? new Date(startText) : null
-    const end = endText ? new Date(endText) : null
+    const end = endText
+      ? new Date(new Date(endText).getTime() + (endText.length === 16 ? 59999 : 999))
+      : null
     return {
       start: start && !Number.isNaN(start.getTime()) ? start.toISOString() : undefined,
       end: end && !Number.isNaN(end.getTime()) ? end.toISOString() : undefined,
     }
   }, [startText, endText])
 
-  const allSessions = useMemo(() => data?.sessions ?? [], [data])
+  const allSessions = useMemo(
+    () => (data?.account.uin === account?.uin ? (data?.sessions ?? []) : []),
+    [data, account],
+  )
   const visibleSessions = useMemo(() => {
     const keyword = query.trim().toLowerCase()
     return allSessions.filter((session) => {
@@ -342,7 +355,8 @@ export function QqImportPanel({ token }: { token: string | null }) {
   }
 
   async function handleImport(analyze = false) {
-    if (!token || !account) {
+    if (importing || sessionsLoading) return
+    if (!token || !account || sessionsError || statusError) {
       setImportError('请先识别当前 QQ 账号。')
       return
     }
@@ -354,12 +368,6 @@ export function QqImportPanel({ token }: { token: string | null }) {
       return
     }
     const controller = new AbortController()
-    const cursors = allTime ? loadCursors(account.uin) : {}
-    const requestSessions = targets.map((session) =>
-      !analyze && allTime && cursors[session.id]
-        ? { externalId: session.id, ...cursors[session.id] }
-        : session.id,
-    )
     const counters: ImportProgress = {
       total: 0,
       read: 0,
@@ -376,94 +384,73 @@ export function QqImportPanel({ token }: { token: string | null }) {
     setMediaSummary(null)
     setMediaProgress(null)
     setProgress({ ...counters })
+    const failedSessions = new Set<string>()
+    let completed = 0
     try {
-      const payload = await readQqPayload(token, controller.signal, {
-        account: account.uin,
-        sessions: requestSessions,
-        start: range.start,
-        end: range.end,
-        limit: 50000,
-      })
-      counters.total = payload.messages.length
-      counters.read = payload.messages.length
-      setProgress({ ...counters })
-
-      const byConversation = new Map<string, Array<Record<string, unknown>>>()
-      for (const message of payload.messages) {
-        const key = textOf(message.conversationExternalId)
-        if (!key) continue
-        const list = byConversation.get(key) ?? []
-        list.push(message)
-        byConversation.set(key, list)
-      }
-      const contactById = new Map(payload.contacts.map((item) => [textOf(item.externalId), item]))
-      const conversationById = new Map(
-        payload.conversations.map((item) => [textOf(item.externalId), item]),
-      )
-      const nextCursors: Record<string, QqCursor> = { ...cursors }
-      let saved = 0
-      let duplicates = 0
-      let failed = 0
-      let sessionFailed = 0
-      let done = 0
       let analysisTarget: { id: string; contactId: string } | undefined
-
-      for (const session of targets) {
-        counters.current = session.displayName
-        setProgress({ ...counters })
-        const messages = byConversation.get(session.id) ?? []
-        const contact = contactById.get(session.id)
-        const conversation = conversationById.get(session.id)
-        if (!conversation) {
-          failed += 1
-          sessionFailed += 1
-          done += 1
-          counters.failed = failed
-          counters.done = done
+      for await (const { payload, sessions, groups, next } of qqImportPages(
+        token,
+        controller.signal,
+        account.uin,
+        targets,
+        range,
+        allTime && !analyze,
+      )) {
+        counters.total += payload.messages.length
+        counters.read += payload.messages.length
+        const contactById = new Map(payload.contacts.map((item) => [textOf(item.externalId), item]))
+        const conversationById = new Map(
+          payload.conversations.map((item) => [textOf(item.externalId), item]),
+        )
+        for (const session of sessions) {
+          counters.current = session.displayName
           setProgress({ ...counters })
-          continue
-        }
-        try {
-          const imported = await importQqPayload(token, {
-            account: payload.account,
-            contacts: contact ? [contact] : [],
-            conversations: [conversation],
-            messages,
-          })
-          saved += imported.messages.imported
-          duplicates += imported.messages.duplicates
-          failed += imported.messages.failed
-          if (targets.length === 1 && imported.messages.failed === 0) {
-            analysisTarget = imported.conversations.items?.[0]
+          const messages = groups.get(session.id) ?? []
+          const contact = contactById.get(session.id)
+          const conversation = conversationById.get(session.id)
+          try {
+            if (!contact || !conversation) throw new Error('所选会话已不可用，请刷新会话列表。')
+            // Zero messages still refresh the profile. Persist each chunk before advancing.
+            for (let i = 0; i < Math.max(1, messages.length); i += 1000) {
+              const batch = await importQqPayload(token, {
+                account: payload.account,
+                contacts: [contact],
+                conversations: [conversation],
+                messages: messages.slice(i, i + 1000),
+              })
+              counters.saved += batch.messages.imported
+              counters.duplicates += batch.messages.duplicates
+              counters.failed += batch.messages.failed
+              if (batch.messages.failed) failedSessions.add(session.id)
+              if (targets.length === 1) analysisTarget = batch.conversations.items?.[0]
+              setProgress({ ...counters })
+            }
+          } catch (error) {
+            counters.failed++
+            failedSessions.add(session.id)
+            setImportError(`${session.displayName}：${errorText(error, '导入失败')}`)
           }
-          if (allTime && !analyze && imported.messages.failed === 0) {
-            const cursor = maxCursor(messages)
-            if (cursor) nextCursors[session.id] = cursor
+          if (failedSessions.has(session.id)) next.delete(session.id)
+          if (!next.has(session.id)) {
+            counters.done++
+            if (!failedSessions.has(session.id)) completed++
           }
-        } catch (error) {
-          failed += 1
-          sessionFailed += 1
-          setImportError(`${session.displayName}：${errorText(error, '导入失败')}`)
+          setProgress({ ...counters })
         }
-        done += 1
-        counters.saved = saved
-        counters.duplicates = duplicates
-        counters.failed = failed
-        counters.done = done
-        setProgress({ ...counters })
       }
-
-      if (allTime && !analyze) saveCursors(account.uin, nextCursors)
+      const { saved, duplicates, failed } = counters
+      const sessionFailed = failedSessions.size
       setResult({
+        partial: !!failed || !!sessionFailed,
         reportLink:
-          analysisTarget && !failed && !sessionFailed && payload.messages.length < 50_000
+          analysisTarget && !failed && !sessionFailed
             ? contactAnalysisLink(analysisTarget.contactId, {
                 conversationId: analysisTarget.id,
                 start: range.start,
                 end: range.end,
               })
             : undefined,
-        sessions: done - sessionFailed,
+        sessions: completed,
         saved,
         duplicates,
         failed,
@@ -477,32 +464,48 @@ export function QqImportPanel({ token }: { token: string | null }) {
           current: targets[0]?.displayName ?? null,
         })
         try {
-          const outcome = await extractQqMedia(token, {
-            sessions: targets.map((session) => session.id),
-            account: account.uin,
-            start: range.start,
-            end: range.end,
-            signal: controller.signal,
-          })
           let linked = 0
           let unmatched = 0
-          for (const [contactExternalId, items] of Object.entries(outcome.groups ?? {})) {
-            try {
-              const saved = await registerMedia({
-                token,
-                source: 'qq',
-                contactExternalId,
-                items,
-              })
-              linked += saved.linked
-              unmatched += saved.unmatched
-            } catch {
-              unmatched += items.length
+          let processed = 0
+          let counts: Awaited<ReturnType<typeof extractQqMedia>>['counts'] | undefined
+          for (const batch of qqBatches(targets)) {
+            const ids = batch.map((session) => session.id)
+            setMediaProgress({
+              done: processed,
+              total: targets.length,
+              current: batch[0]!.displayName,
+            })
+            const outcome = await extractQqMedia(token, {
+              sessions: ids,
+              account: account.uin,
+              start: range.start,
+              end: range.end,
+              signal: controller.signal,
+            })
+            if (!counts) counts = { ...outcome.counts }
+            else
+              for (const key of Object.keys(counts) as Array<keyof typeof counts>)
+                counts[key] += outcome.counts[key]
+            for (const [contactExternalId, items] of Object.entries(outcome.groups ?? {})) {
+              if (!ids.includes(contactExternalId)) throw new Error('QQ 媒体与所选会话不一致。')
+              try {
+                const registered = await registerMedia({
+                  token,
+                  source: 'qq',
+                  contactExternalId,
+                  items,
+                })
+                linked += registered.linked
+                unmatched += registered.unmatched
+              } catch {
+                unmatched += items.length
+              }
             }
+            processed += batch.length
           }
           setMediaProgress({ done: targets.length, total: targets.length, current: null })
           setMediaSummary(
-            `媒体提取完成：${describeMediaCounts(outcome.counts)} · 关联消息 ${linked} 条${
+            `媒体提取完成：${describeMediaCounts(counts!)} · 关联消息 ${linked} 条${
               unmatched > 0 ? ` · 未能关联 ${unmatched} 条` : ''
             }`,
           )
@@ -511,22 +514,27 @@ export function QqImportPanel({ token }: { token: string | null }) {
           setImportError(errorText(error, 'QQ 媒体提取失败'))
         }
       }
-      setSelected([])
-      setRevision((value) => value + 1)
-      if (analyze && analysisTarget && failed === 0 && !sessionFailed) {
-        if (payload.messages.length >= 50_000) {
-          setImportError('本次达到 QQ 读取上限。请缩小时间范围后分批读取，再进行分析。')
-        } else {
-          void navigate(
-            contactAnalysisLink(analysisTarget.contactId, {
-              conversationId: analysisTarget.id,
-              start: range.start,
-              end: range.end,
-            }),
-          )
-        }
+      setSelected([...failedSessions])
+      if (analyze && analysisTarget && !failed && !sessionFailed) {
+        void navigate(
+          contactAnalysisLink(analysisTarget.contactId, {
+            conversationId: analysisTarget.id,
+            start: range.start,
+            end: range.end,
+          }),
+        )
       }
     } catch (error) {
+      if (counters.saved || counters.duplicates) {
+        setResult({
+          partial: true,
+          sessions: completed,
+          saved: counters.saved,
+          duplicates: counters.duplicates,
+          failed: counters.failed,
+          range: allTime ? '全部时间' : `${startText || '最早'} 至 ${endText || '现在'}`,
+        })
+      }
       setImportError(errorText(error, '读取或导入 QQ 数据失败。'))
     } finally {
       setImporting(false)
@@ -565,7 +573,7 @@ export function QqImportPanel({ token }: { token: string | null }) {
           title="QQ 连接"
           description="只读读取本机已登录的官方 QQNT 数据，不修改 QQ。"
         />
-        <div className="surface-plain flex flex-col gap-3 rounded-lg p-4">
+        <div className="surface-plain flex min-w-0 flex-col gap-4 rounded-lg p-4 sm:p-5">
           {statusError ? (
             <p role="alert" className="flex items-start gap-1.5 text-[13px] text-danger">
               <Icon name="alert" size={15} className="mt-0.5" />
@@ -648,6 +656,11 @@ export function QqImportPanel({ token }: { token: string | null }) {
                   : ''}
               </Badge>
             ) : null}
+            {sessionNote && (
+              <span role="status" className="text-sm text-ink-muted">
+                {sessionNote}
+              </span>
+            )}
             {sessionsError ? (
               <span role="alert" className="text-[12px] text-danger">
                 {sessionsError}
@@ -668,9 +681,9 @@ export function QqImportPanel({ token }: { token: string | null }) {
           title="选择会话"
           description="仅显示好友与群聊，消息数来自本机 QQ 数据库。"
         />
-        <div className="surface-plain flex flex-col gap-3 rounded-lg p-4">
+        <div className="surface-plain flex min-w-0 flex-col gap-4 rounded-lg p-4 sm:p-5">
           <div className="flex flex-wrap items-end gap-3">
-            <div className="min-w-56 flex-1">
+            <div className="min-w-0 basis-52 flex-1">
               <Input
                 label="搜索"
                 placeholder="按好友昵称或群名搜索"
@@ -716,7 +729,10 @@ export function QqImportPanel({ token }: { token: string | null }) {
                   const checked = selected.includes(session.id)
                   const disabled = session.messageCount === 0
                   return (
-                    <li key={session.id} className="flex items-center gap-3 px-3 py-2">
+                    <li
+                      key={session.id}
+                      className="session-row flex items-center gap-3 px-3 py-2.5"
+                    >
                       <input
                         type="checkbox"
                         id={`qq-session-${session.id}`}
@@ -858,12 +874,12 @@ export function QqImportPanel({ token }: { token: string | null }) {
       {/* 确认导入 */}
       <section aria-label="导入确认" className="flex flex-col gap-3">
         <SectionHeading title="确认导入" description="只导入选中的会话，重复消息自动跳过。" />
-        <div className="surface-plain flex flex-col gap-3 rounded-lg p-4">
+        <div className="surface-plain flex min-w-0 flex-col gap-4 rounded-lg p-4 sm:p-5">
           <ImportMediaModeSelect value={mediaMode} onChange={setMediaMode} disabled={importing} />
           <div className="flex flex-wrap items-center gap-2">
             <Button
               onClick={() => void handleImport()}
-              disabled={!token || !account || selected.length === 0 || importing}
+              disabled={!token || sessionsLoading || !account || selected.length === 0 || importing}
               leadingIcon="upload"
             >
               {importing
@@ -876,7 +892,7 @@ export function QqImportPanel({ token }: { token: string | null }) {
               <Button
                 variant="secondary"
                 onClick={() => void handleImport(true)}
-                disabled={!token || !account || importing}
+                disabled={!token || sessionsLoading || !account || importing}
               >
                 全部导入并分析
               </Button>
@@ -940,11 +956,11 @@ export function QqImportPanel({ token }: { token: string | null }) {
           {result ? (
             <div
               role="status"
-              className="flex flex-col gap-1 rounded-md border border-success/30 bg-success-soft/30 px-3 py-2 text-[13px] text-ink-soft"
+              className="flex flex-col gap-1 rounded-md border border-line bg-surface px-3 py-2 text-[13px] text-ink-soft"
             >
-              <span className="flex items-center gap-1.5 font-medium text-success">
-                <Icon name="check" size={14} />
-                读取完成
+              <span className={result.partial ? 'text-danger' : 'text-success'}>
+                <Icon name={result.partial ? 'alert' : 'check'} size={14} />
+                {result.partial ? '部分会话未完成，请核对后重试' : '读取完成'}
               </span>
               <span>
                 成功导入 {result.sessions} 个会话，保存 {result.saved} 条消息，重复跳过{' '}

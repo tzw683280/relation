@@ -26,7 +26,7 @@ export function Card({ interactive, tone = 'default', className, children, ...re
         'rounded-lg border shadow-card',
         toneClass[tone],
         interactive &&
-          'transition-[border-color,box-shadow,transform] duration-200 ease-[var(--ease-soft)] hover:-translate-y-px hover:border-line-strong hover:shadow-raised',
+          'transition-[border-color,box-shadow] duration-200 ease-[var(--ease-soft)] hover:border-line-strong hover:shadow-raised',
         className,
       )}
       {...rest}

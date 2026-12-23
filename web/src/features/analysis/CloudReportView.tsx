@@ -205,14 +205,14 @@ function resolveFocusKeys(
 
 function EvidenceCard({ item }: { item: ReportEvidence }) {
   return (
-    <div className="rounded-md border border-line bg-surface p-2.5">
+    <div className="evidence-quote rounded-md bg-surface-muted p-3">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-ink-muted">
         <span className="font-medium text-ink-soft">{item.sender}</span>
         <span>{item.timeLabel}</span>
         <span className="font-mono">#{item.messageId.slice(0, 8)}</span>
         {item.externalId ? <span className="font-mono">原始ID {item.externalId}</span> : null}
       </div>
-      <p className="mt-1 text-[12px] leading-relaxed whitespace-pre-wrap break-words text-ink-soft">
+      <p className="mt-1 text-[13px] leading-6 whitespace-pre-wrap break-words text-ink-soft">
         {item.text || '（无文本内容）'}
       </p>
     </div>
@@ -232,10 +232,10 @@ function ClaimCard({
   const hidden = showEvidencePreview ? claim.evidence.length - preview.length : 0
 
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-line bg-surface-muted/40 p-3">
+    <div className="report-claim flex flex-col gap-2 py-2">
       <div className="flex flex-wrap items-start gap-2">
         <Badge tone={judgementTones[claim.judgement]}>{judgementLabels[claim.judgement]}</Badge>
-        <p className="min-w-0 flex-1 text-[13px] leading-relaxed text-ink text-pretty">
+        <p className="min-w-0 flex-1 text-[15px] leading-7 text-ink text-pretty">
           {claim.conclusion}
         </p>
       </div>
@@ -321,12 +321,12 @@ function TurningTimeline({
 }) {
   const last = section.claims.length - 1
   return (
-    <ol className="flex flex-col">
+    <ol className="report-timeline flex flex-col">
       {section.claims.map((claim, index) => (
         <li key={claim.id} className="relative flex gap-3 pb-4 last:pb-0">
           <span aria-hidden="true" className="relative flex w-2 shrink-0 justify-center">
             {index < last ? <span className="absolute top-4 bottom-[-16px] w-px bg-line" /> : null}
-            <span className="mt-1.5 size-2 rounded-full bg-accent" />
+            <span className="timeline-node mt-3 size-2 rounded-full bg-accent" />
           </span>
           <div className="min-w-0 flex-1">
             <ClaimCard claim={claim} onViewEvidence={onViewEvidence} />
@@ -576,7 +576,7 @@ export function CloudReportView({
         </p>
       )}
       {/* 身份区：这是谁、什么时候生成、覆盖哪段时间 */}
-      <header className="flex flex-col gap-4 border-b border-line px-1 pb-4">
+      <header className="surface-plain flex flex-col gap-4 rounded-lg p-5">
         <div className="flex flex-wrap items-center gap-4">
           <ContactAvatar
             name={name}
@@ -639,12 +639,10 @@ export function CloudReportView({
       {/* 1 核心关系结论 */}
       <Card className="flex flex-col gap-4 p-4 sm:p-5">
         <SectionHeading level={2} title="报告概览" description={CONCLUSION_GROUP.description} />
-        <p className="text-[17px] leading-snug font-semibold text-ink text-pretty">
+        <p className="text-lg leading-relaxed font-semibold text-ink text-pretty">
           {report.headline}
         </p>
-        <p className="text-[13px] leading-relaxed whitespace-pre-wrap text-ink-soft">
-          {report.overview}
-        </p>
+        <p className="text-[15px] leading-7 whitespace-pre-wrap text-ink-soft">{report.overview}</p>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <StatTile
             label="分析消息"

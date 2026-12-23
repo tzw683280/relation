@@ -48,15 +48,17 @@ export function PageHeader({
               {eyebrow}
             </span>
           ) : null}
-          <h1 className="text-[26px] leading-tight font-semibold tracking-tight text-ink sm:text-[30px]">
+          <h1 className="text-[25px] leading-tight font-semibold tracking-tight text-ink sm:text-[29px]">
             {title}
           </h1>
           {description ? (
-            <p className="max-w-2xl text-sm text-ink-muted text-pretty">{description}</p>
+            <p className="max-w-2xl text-sm leading-relaxed text-ink-muted text-pretty">
+              {description}
+            </p>
           ) : null}
         </div>
         {actions ? (
-          <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{actions}</div>
         ) : null}
       </div>
       {meta ? <div className="flex flex-wrap items-center gap-2">{meta}</div> : null}

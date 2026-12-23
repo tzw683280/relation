@@ -452,7 +452,7 @@ export function ContactReportDialog({
         size="md"
       >
         {contactIdentity ? (
-          <div className="glass mb-4 flex items-center gap-3 rounded-lg p-3">
+          <div className="surface-plain mb-4 flex items-center gap-3 rounded-lg p-3">
             <ContactAvatar
               name={contactIdentity.name}
               avatarUrl={contactIdentity.avatarUrl ?? null}

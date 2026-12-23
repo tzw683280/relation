@@ -6,7 +6,7 @@ import { cn } from '@/lib/cn'
 import { Icon, type IconName } from '@/components/ui/Icon'
 
 const controlBase =
-  'w-full rounded-md border bg-surface text-ink placeholder:text-ink-muted/70 transition-[border-color,box-shadow,background-color] duration-150 ease-[var(--ease-soft)] focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/12 disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-ink-muted'
+  'field-inset w-full rounded-md border text-ink placeholder:text-ink-muted transition-[border-color,box-shadow,background-color] duration-150 ease-[var(--ease-soft)] focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/12 disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-ink-muted'
 
 interface FieldChromeProps {
   label?: string
@@ -229,9 +229,8 @@ export function Select({
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy}
           className={cn(
-            controlBase,
-            'h-10 cursor-pointer appearance-none truncate pr-9 pl-3 text-sm enabled:hover:border-accent/50',
-            error ? 'border-danger' : 'border-line',
+            'select-glass h-10 w-full cursor-pointer appearance-none truncate rounded-md pr-9 pl-3 text-sm text-ink transition-[border-color,box-shadow,background-color] duration-150 ease-[var(--ease-soft)] focus:outline-none disabled:cursor-not-allowed disabled:text-ink-muted enabled:hover:border-accent/50',
+            error ? 'border-danger' : undefined,
             className,
           )}
           {...rest}
@@ -293,6 +292,7 @@ export function Select({
                 onMouseDown={(e) => e.preventDefault()}
                 style={{
                   width,
+                  transformOrigin: above ? 'bottom' : 'top',
                   left: Math.max(10, Math.min(rect.left, window.innerWidth - width - 10)),
                   top: above ? undefined : rect.bottom + 5,
                   bottom: above ? window.innerHeight - rect.top + 5 : undefined,
@@ -301,7 +301,7 @@ export function Select({
                     (above ? rect.top : window.innerHeight - rect.bottom) - 12,
                   ),
                 }}
-                className="fixed z-[120] overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface p-1.5 text-sm text-ink shadow-[0_10px_36px_rgba(60,46,24,0.12)]"
+                className="fixed z-[120] overflow-y-auto overscroll-contain glass-strong pop-panel rounded-lg p-1.5 text-sm text-ink"
               >
                 {options.map((opt, i) => {
                   const disabled = opt.matches(':disabled')
@@ -329,12 +329,11 @@ export function Select({
                           choose(i)
                         }}
                         className={cn(
-                          'flex items-center justify-between gap-2 rounded-md px-3 py-2.5 break-words transition-colors',
+                          'option-row flex items-center justify-between gap-2 px-3 py-2.5 break-words transition-colors',
                           disabled
                             ? 'cursor-not-allowed text-ink-muted opacity-60'
-                            : 'cursor-pointer hover:bg-surface-muted',
-                          opt.selected && 'bg-accent-soft font-medium text-accent',
-                          menu.active === i && 'ring-1 ring-accent-line ring-inset',
+                            : 'cursor-pointer',
+                          opt.selected && 'font-medium',
                         )}
                       >
                         <span className="min-w-0 break-all">{opt.label}</span>

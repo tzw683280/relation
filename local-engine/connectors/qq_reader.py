@@ -372,22 +372,20 @@ def ensure_avatar(account: dict, uid: str, source_path=None, source_url=None) ->
     uin = account['uin']
     directory = AVATAR_ROOT / uin
     base = hashlib.md5(uid.encode()).hexdigest()
-    existing = sorted(directory.glob(base + '-*')) if directory.is_dir() else []
+    try:
+        existing = sorted((f for f in directory.glob(base + '-*')
+                           if f.suffix in {'.jpg', '.jpeg', '.png', '.webp'} and f.is_file()),
+                          key=lambda f: f.stat().st_mtime_ns, reverse=True)
+    except OSError:
+        existing = []
     data = None
-    source_key = ''
     local = _avatar_source_path(account, source_path) if source_path else None
     if local is not None:
-        try:
-            stat = local.stat()
-            source_key = 'file:%s:%s:%s' % (local, stat.st_mtime_ns, stat.st_size)
-        except OSError:
-            source_key = 'file:%s' % local
         data = _read_limited(local)
     if data is None and source_url:
         # QQ 资料库保存的头像地址可能不带尺寸，补齐后才能返回图片。
         if re.search(r'[?&]s=$', source_url):
             source_url = source_url + '100'
-        source_key = 'url:%s' % source_url
         data = _fetch_avatar(source_url)
     if data is None:
         # 拉取失败时沿用上次成功缓存，避免页面每次重新请求。
@@ -395,9 +393,7 @@ def ensure_avatar(account: dict, uid: str, source_path=None, source_url=None) ->
     ext = _image_ext(data)
     if ext is None:
         return _avatar_public_path(uin, existing[0].name) if existing else None
-    if not source_key:
-        source_key = 'bytes:%s' % hashlib.md5(data).hexdigest()
-    version = hashlib.md5((uid + '|' + source_key).encode()).hexdigest()[:16]
+    version = hashlib.sha256(data).hexdigest()[:24]
     name = '%s-%s%s' % (base, version, ext)
     target = directory / name
     try:
@@ -406,7 +402,13 @@ def ensure_avatar(account: dict, uid: str, source_path=None, source_url=None) ->
             temp = directory / (name + '.tmp')
             temp.write_bytes(data)
             os.replace(temp, target)
-        for old in directory.glob(base + '-*'):
+        else:
+            # Re-selected content (for example switching back to a previous
+            # avatar) must become the newest cache version again.
+            with contextlib.suppress(OSError):
+                os.utime(target, None)
+        # Retain one last known-good version for in-flight UI and failed imports.
+        for old in [f for f in existing if f != target][1:]:
             if old.name != name:
                 with contextlib.suppress(OSError):
                     old.unlink()
@@ -645,21 +647,22 @@ class QQReader:
         except Exception:
             pass
 
-    def avatar_for(self, uid: str, name: str | None = None,
-                   allow_name_fallback: bool = False) -> str | None:
-        if not uid and not (allow_name_fallback and name):
+    def group_avatar(self, gid, group):
+        # Never use a display name as the cache identity. Only consider a
+        # legacy source path when exactly one group has that name.
+        key = 'group:' + gid
+        path = self.avatar_paths.get(group.get('uid')) or self.avatar_paths.get(gid)
+        if not path and group.get('uniqueName'):
+            path = self.avatar_name_paths.get(group['name'])
+        return ensure_avatar(self.account, key, path)
+
+    def avatar_for(self, uid: str) -> str | None:
+        if not uid:
             return None
-        cache_key = uid or ('name:' + (name or ''))
-        if cache_key in self._avatars:
-            return self._avatars[cache_key]
-        source_path = self.avatar_paths.get(uid) if uid else None
-        if not source_path and allow_name_fallback and name:
-            source_path = self.avatar_name_paths.get(name)
-        avatar = ensure_avatar(
-            self.account, uid or ('name:' + (name or '')),
-            source_path, self.avatar_urls.get(uid) if uid else None,
-        )
-        self._avatars[cache_key] = avatar
+        if uid in self._avatars:
+            return self._avatars[uid]
+        avatar = ensure_avatar(self.account, uid, self.avatar_paths.get(uid), self.avatar_urls.get(uid))
+        self._avatars[uid] = avatar
         return avatar
 
     def _snapshot(self, src: Path, dst: Path) -> None:
@@ -672,6 +675,7 @@ class QQReader:
                 shutil.copy2(side, Path(str(dst) + suffix))
 
     def _load_friends(self) -> dict:
+        self.empty_remarks = set()
         result = {}
         if not self.profile:
             return result
@@ -681,6 +685,8 @@ class QQReader:
                 uid_s, uin_s = str(uid or ''), str(uin or '')
                 if not uid_s:
                     continue
+                if remark == '':
+                    self.empty_remarks.add(uid_s)
                 self.profiles[uid_s] = (uin_s, (nick or '').strip(), (remark or '').strip())
                 if uin_s == self.uin:
                     self.self_uid = uid_s
@@ -889,35 +895,66 @@ def _all_groups(reader: QQReader) -> dict:
         groups.setdefault(gid, {
             'groupId': gid, 'uid': '', 'name': 'QQ群 ' + gid, 'memberCount': 0,
         })
+    names = {}
+    for group in groups.values():
+        name = group['name']
+        names[name] = names.get(name, 0) + 1
+    for group in groups.values():
+        group['uniqueName'] = names[group['name']] == 1
     return groups
 
 
-def _parse_selection(reader: QQReader, raw) -> dict | None:
-    """把前端传入的会话标识转换成 {externalId: {afterTs, afterId}}；None 表示全量。"""
-    if not raw:
-        return None
+def _verified_cursor(reader, kind, chat_id, coverage):
+    """Skip only an exact prefix of the readable QQ rows, never just a matching count."""
+    table = 'group_msg_table' if kind == 'group' else 'c2c_msg_table'
+    rows = reader.msg.execute(
+        f'SELECT [40050],[40001] FROM {table} WHERE [40021]=? '
+        'AND [40050]>0 AND length([40800])>0 ORDER BY [40050],[40001] LIMIT ?',
+        (chat_id, coverage['count']))
+    digest = hashlib.sha256()
+    count = 0
+    for ts, mid in rows:
+        if not isinstance(ts, int) or not isinstance(mid, int):
+            return None, None
+        digest.update(f'{ts}:{mid}\n'.encode('ascii'))
+        count += 1
+    if count and count == coverage['count'] and digest.hexdigest() == coverage['digest']:
+        return ts, mid
+    return None, None
+
+
+def _parse_selection(reader: QQReader, raw) -> dict:
+    """An explicit empty, mixed-account or invalid selection must never mean all."""
+    if not isinstance(raw, list) or not 1 <= len(raw) <= 200:
+        raise ValueError('QQ_INVALID_SELECTION')
     selection: dict[str, dict] = {}
     for item in raw:
-        if isinstance(item, str):
-            external, after_ts, after_id = item, None, None
-        elif isinstance(item, dict):
-            external = item.get('externalId')
-            after_ts = item.get('afterTs')
-            after_id = item.get('afterId')
-        else:
-            continue
-        if not isinstance(external, str) or not external.startswith('qq:%s:' % reader.uin):
-            continue
-        try:
-            after_ts = int(after_ts) if after_ts is not None else None
-        except (TypeError, ValueError):
-            after_ts = None
-        try:
-            after_id = int(after_id) if after_id is not None else None
-        except (TypeError, ValueError):
-            after_id = None
-        selection[external] = {'afterTs': after_ts, 'afterId': after_id}
-    return selection or None
+        spec = item if isinstance(item, dict) else {'externalId': item}
+        external = spec.get('externalId')
+        if (not isinstance(external, str) or not external.startswith(f'qq:{reader.uin}:')
+                or not re.fullmatch(r'qq:[1-9]\d{4,19}:(private|group):[\w-]{1,80}', external, re.ASCII)
+                or external in selection):
+            raise ValueError('QQ_INVALID_SELECTION')
+        coverage = spec.get('coverage')
+        if coverage is not None:
+            if (not isinstance(coverage, dict) or type(coverage.get('count')) is not int
+                    or not 0 < coverage['count'] <= 2**53 - 1
+                    or not re.fullmatch('[0-9a-f]{64}', str(coverage.get('digest')))
+                    or 'afterTs' in spec or 'afterId' in spec):
+                raise ValueError('QQ_INVALID_SELECTION')
+        elif 'afterTs' in spec or 'afterId' in spec:
+            if (type(spec.get('afterTs')) is not int or spec['afterTs'] <= 0
+                    or not re.fullmatch(r'-?[0-9]{1,19}', str(spec.get('afterId')))):
+                raise ValueError('QQ_INVALID_SELECTION')
+        selection[external] = spec
+    return selection
+
+
+def _selected_rows(reader, kind, chat_id, spec, start, end, limit):
+    ts, mid = spec.get('afterTs'), spec.get('afterId')
+    if spec.get('coverage') and not start and not end:
+        ts, mid = _verified_cursor(reader, kind, chat_id, spec['coverage'])
+    return _read_rows(reader, kind, chat_id, start, end, ts, mid, limit)
 
 
 def build_payload(account: dict, key: str, start: str | None = None, end: str | None = None,
@@ -929,7 +966,7 @@ def build_payload(account: dict, key: str, start: str | None = None, end: str | 
         self_sent = _self_sent_count(reader)
         private_chats = _private_chats(reader)
         groups = _all_groups(reader)
-        selection = _parse_selection(reader, sessions)
+        selection = _parse_selection(reader, sessions) if sessions is not None else None
 
         peer_to_uid: dict[str, str] = {}
         for uid, friend in sorted(private_chats.items()):
@@ -964,7 +1001,7 @@ def build_payload(account: dict, key: str, start: str | None = None, end: str | 
                 'qqUin': peer, 'remark': friend['remark'] or None,
                 'avatarUrl': reader.avatar_for(uid),
                 'metadata': {'source': 'qq', 'accountUin': reader.uin, 'uid': uid,
-                             'qqUin': peer},
+                             'qqUin': peer, 'remarkCleared': uid in reader.empty_remarks},
             })
             conversations.append({
                 'externalId': external, 'contactExternalId': external,
@@ -977,14 +1014,14 @@ def build_payload(account: dict, key: str, start: str | None = None, end: str | 
             contacts.append({
                 'externalId': external, 'displayName': group['name'], 'kind': 'group',
                 'groupId': gid, 'memberCount': group['memberCount'],
-                'avatarUrl': reader.avatar_for('', group['name'], True),
-                'metadata': {'source': 'qq', 'accountUin': reader.uin, 'groupId': gid,
+                'avatarUrl': reader.group_avatar(gid, group),
+                'metadata': {'source': 'qq', 'accountUin': reader.uin, 'groupId': gid, 'stableGroupAvatar': True,
                              'memberCount': group['memberCount']},
             })
             conversations.append({
                 'externalId': external, 'contactExternalId': external,
                 'title': group['name'], 'kind': 'group',
-                'metadata': {'source': 'qq', 'accountUin': reader.uin, 'groupId': gid,
+                'metadata': {'source': 'qq', 'accountUin': reader.uin, 'groupId': gid, 'stableGroupAvatar': True,
                              'memberCount': group['memberCount']},
             })
 
@@ -997,15 +1034,9 @@ def build_payload(account: dict, key: str, start: str | None = None, end: str | 
             messages = private + group
         else:
             for external, uid in selected_private:
-                cursor = selection.get(external, {})
-                messages += _read_rows(
-                    reader, 'private', uid, start, end,
-                    cursor.get('afterTs'), cursor.get('afterId'), limit)
+                messages += _selected_rows(reader, 'private', uid, selection[external], start, end, limit)
             for external, gid in selected_group:
-                cursor = selection.get(external, {})
-                messages += _read_rows(
-                    reader, 'group', gid, start, end,
-                    cursor.get('afterTs'), cursor.get('afterId'), limit)
+                messages += _selected_rows(reader, 'group', gid, selection[external], start, end, limit)
         messages.sort(key=lambda item: (item['sentAt'], int(item['seq'] or 0)))
         return {
             'ok': True, 'account': {
@@ -1015,8 +1046,8 @@ def build_payload(account: dict, key: str, start: str | None = None, end: str | 
             'contacts': contacts, 'conversations': conversations, 'messages': messages,
             'counts': {
                 'friends': len(reader.friends), 'privateChats': len(private_chats),
-                'groups': len(groups), 'privateMessages': len(messages),
-                'groupMessages': 0,
+                'groups': len(groups), 'privateMessages': sum(':private:' in m['conversationExternalId'] for m in messages),
+                'groupMessages': sum(':group:' in m['conversationExternalId'] for m in messages),
                 'selectedSessions': 0 if selection is None else len(selected_private) + len(selected_group),
             },
         }
@@ -1047,7 +1078,8 @@ def build_sessions(account: dict, key: str) -> dict:
             sessions.append({
                 'id': external, 'externalId': external, 'contactExternalId': external,
                 'kind': 'friend', 'displayName': friend['name'],
-                'avatarUrl': reader.avatar_for(uid), 'peerUin': peer,
+                'cleared': ['remark'] if uid in reader.empty_remarks else [],
+                'avatarUrl': reader.avatar_for(uid), 'peerUin': peer, 'remark': friend.get('remark') or None,
                 'messageCount': count,
                 'lastMessageAt': _iso(last) if last else None,
             })
@@ -1057,7 +1089,7 @@ def build_sessions(account: dict, key: str) -> dict:
             sessions.append({
                 'id': external, 'externalId': external, 'contactExternalId': external,
                 'kind': 'group', 'displayName': group['name'],
-                'avatarUrl': reader.avatar_for('', group['name'], True),
+                'avatarUrl': reader.group_avatar(gid, group),
                 'groupId': gid, 'memberCount': group['memberCount'],
                 'messageCount': count,
                 'lastMessageAt': _iso(last) if last else None,
@@ -1211,7 +1243,7 @@ def build_media(account: dict, key: str, sessions: list[str], media_dir: str | N
             peer_to_uid.setdefault(peer, uid)
 
         targets: list[tuple[str, str, str]] = []
-        for external in sessions[:200]:
+        for external in _parse_selection(reader, sessions):
             match = re.fullmatch(r'qq:\d+:(private|group):(.+)', external)
             if not match:
                 continue
@@ -1344,14 +1376,14 @@ def main() -> int:
         sessions = json.loads(args.sessions) if args.sessions else []
         if not isinstance(sessions, list) or not sessions:
             raise RuntimeError('缺少导出的会话标识')
-        cleaned = [item if isinstance(item, str) else str(item.get('externalId', ''))
-                   for item in sessions]
-        payload = build_media(account, key, [item for item in cleaned if item],
+        payload = build_media(account, key, sessions,
                               args.media_dir, args.start, args.end, args.limit)
         print(json.dumps({'ok': True, 'account': {'uin': account['uin']},
                           'media': payload}, ensure_ascii=False))
         return 0
-    sessions = json.loads(args.sessions) if args.sessions else None
+    sessions = json.loads(args.sessions) if args.sessions is not None else None
+    if args.sessions is not None and sessions is None:
+        raise ValueError('QQ_INVALID_SELECTION')
     payload = build_payload(account, key, args.start, args.end, args.after_ts,
                             args.after_id, args.limit, sessions)
     print(json.dumps(payload, ensure_ascii=False))

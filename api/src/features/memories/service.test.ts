@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 /**
  * 长期记忆服务测试：使用临时 PGlite 数据库与临时数据目录，
  * 不连接、不修改开发者真实数据库。测试关闭字段加密以保持速度，
- * 加密迁移本身由 encrypt-data 专项验证覆盖。
+ * 加密迁移本身由 field-encryption-migrate 专项验证覆盖。
  */
 
 const USER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'

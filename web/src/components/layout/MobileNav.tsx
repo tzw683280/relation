@@ -1,5 +1,6 @@
 import { Link, useLocation } from 'react-router-dom'
 
+import { LiquidIndicator } from '@/components/ui/LiquidIndicator'
 import { Icon } from '@/components/ui/Icon'
 import { mobilePrimaryNav, primaryNavForPath, routes } from '@/constants/navigation'
 import { useTodoBadgeStore } from '@/features/todos/store'
@@ -11,8 +12,9 @@ export function MobileNav() {
   return (
     <nav
       aria-label="移动端主导航"
-      className="glass-nav fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t pb-[env(safe-area-inset-bottom)] lg:hidden"
+      className="glass-nav mobile-track fixed inset-x-3 bottom-3 z-40 grid grid-cols-7 rounded-[22px] pb-[env(safe-area-inset-bottom)] lg:hidden"
     >
+      <LiquidIndicator value={path} />
       {mobilePrimaryNav.map((item) => {
         const active = path === item.to || (!item.end && path.startsWith(`${item.to}/`))
         return (
@@ -21,7 +23,7 @@ export function MobileNav() {
             to={item.to}
             aria-current={active ? 'page' : undefined}
             className={cn(
-              'flex flex-col items-center gap-1 py-2.5 text-[11px] transition-colors',
+              'relative flex flex-col items-center gap-1 py-2.5 text-[10px] sm:text-[11px] transition-colors',
               active ? 'font-semibold text-accent' : 'text-ink-muted',
             )}
           >
@@ -29,7 +31,7 @@ export function MobileNav() {
               <Icon name={item.icon} size={19} />
               {item.to === routes.contacts && uncompleted > 0 ? (
                 <span
-                  className="absolute -top-0.5 -right-1 size-1.5 rounded-full bg-accent"
+                  className="absolute -top-0.5 -right-1 size-1.5 rounded-full bg-danger"
                   aria-label="有未完成待办"
                 />
               ) : null}

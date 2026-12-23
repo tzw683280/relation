@@ -5,6 +5,9 @@ import { AppShell } from '@/components/layout/AppShell'
 import { WorkbenchPage } from '@/pages/WorkbenchPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 
+const ExportPage = lazy(() =>
+  import('@/pages/ExportPage').then(({ ExportPage }) => ({ default: ExportPage })),
+)
 const ImportPage = lazy(() =>
   import('@/pages/ImportPage').then(({ ImportPage }) => ({ default: ImportPage })),
 )
@@ -44,6 +47,7 @@ export function AppRoutes() {
     <Routes>
       <Route element={<AppShell />}>
         <Route index element={<WorkbenchPage />} />
+        <Route path="export" element={<ExportPage />} />
         <Route path="import" element={<ImportPage />} />
         <Route path="contacts" element={<ContactsPage />} />
         <Route path="contacts/:contactId" element={<ContactDetailPage />} />

@@ -24,7 +24,7 @@ import { config } from '../config.js'
  * - 非 Windows 环境（开发/CI）回退为 0600 权限的裸密钥文件，仅作权限保护，
  *   报告中必须如实标注为「部分实现」。
  *
- * 兼容：未加密的历史值原样返回，因此无需停机即可逐步迁移。
+ * 兼容：未加密的历史值原样返回。本机 API 启动后会自动把历史明文转为密文。
  */
 
 const KEY_FILE = 'keys/data-keys.json'
@@ -176,6 +176,16 @@ export function isFieldEncryptionEnabled(): boolean {
   return encryptionEnabled()
 }
 
+export function dataKeyFileExists(): boolean {
+  return fs.existsSync(keyFilePath())
+}
+
+/** 仅供测试重置内存中的密钥缓存，不读写磁盘。 */
+export function resetDataKeyCache(): void {
+  keyFileCache = null
+  keyCache.clear()
+}
+
 export function isEncryptedField(value: unknown): boolean {
   return typeof value === 'string' && value.startsWith(CIPHER_PREFIX)
 }
@@ -209,7 +219,8 @@ export function decryptText(value: string | null | undefined): string | null {
     const id = ciphertextKeyId(value)
     const key = keyFor(id)
     const payload = Buffer.from(value.slice(CIPHER_PREFIX.length + id.length + 1), 'base64')
-    if (payload.length <= IV_LENGTH + TAG_LENGTH) throw new Error('密文长度异常')
+    // 空字符串加密后只有 IV+TAG，没有密文体；长度不足才视为损坏。
+    if (payload.length < IV_LENGTH + TAG_LENGTH) throw new Error('密文长度异常')
     const iv = payload.subarray(0, IV_LENGTH)
     const tag = payload.subarray(IV_LENGTH, IV_LENGTH + TAG_LENGTH)
     const ciphertext = payload.subarray(IV_LENGTH + TAG_LENGTH)

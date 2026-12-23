@@ -1,6 +1,7 @@
 import { requireToken } from '@/features/auth/store'
 import { repairContactAvatars } from '@/features/import/cloud'
 import { listWechatSessions } from '@/features/import/wechat'
+import { useWechatStore } from '@/features/import/wechat-store'
 import type { Platform } from '@/store/usePlatformStore'
 
 /** 同一平台在每个页面会话中只自动补全一次，避免反复请求本机助手。 */
@@ -11,12 +12,14 @@ async function wechatAvatarHints(): Promise<
 > {
   try {
     // 复用微信引擎已有的会话头像映射；助手未配对或微信未连接时静默跳过。
-    const sessions = await listWechatSessions(requireToken())
+    const account = useWechatStore.getState().account
+    if (!account) return []
+    const sessions = await listWechatSessions(requireToken(), account)
     return sessions
       .filter((session) => Boolean(session.avatarUrl))
       .map((session) => ({
         source: 'wechat',
-        externalId: session.username,
+        externalId: `wx:${account}:${session.username}`,
         avatarUrl: session.avatarUrl as string,
       }))
   } catch {

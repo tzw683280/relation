@@ -47,7 +47,9 @@ const NON_FRIEND_SUFFIXES = [
 
 /** 是否是允许导入的微信会话标识（好友私聊或微信群）。 */
 export function isWechatImportableExternalId(externalId: string): boolean {
-  const id = externalId.trim()
+  const scoped = /^wx:([A-Za-z0-9_-]{1,100}):([^:]+)$/.exec(externalId)
+  if (externalId.startsWith('wx:') && !scoped) return false
+  const id = (scoped?.[2] ?? externalId).trim()
   if (!id) return false
   const low = id.toLowerCase()
   if (low.endsWith('@chatroom')) return true

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import { Icon } from '@/components/ui/Icon'
+import { LiquidIndicator } from '@/components/ui/LiquidIndicator'
 import { SectionHeading } from '@/components/ui/SectionHeading'
 import { fetchMediaBlob, getMediaStats, listMedia, type MediaItem, type MediaStats } from './api'
 
@@ -137,16 +138,16 @@ export function ContactMediaPanel({ token, contactId }: { token: string; contact
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <SectionHeading level={3} title="图片与表情" />
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="segment-track inline-flex items-center gap-0.5 p-1" role="group" aria-label="媒体类型">
+          <LiquidIndicator value={filter} />
           {filters.map((option) => (
             <button
               key={option.value}
               type="button"
+              aria-pressed={filter === option.value}
               onClick={() => setFilter(option.value)}
-              className={`rounded-full border px-2.5 py-1 text-[11px] transition-colors ${
-                filter === option.value
-                  ? 'border-accent/60 bg-accent-soft/40 text-ink'
-                  : 'border-line text-ink-muted hover:border-line-strong'
+              className={`h-7 rounded-full px-2.5 text-[11px] font-medium ${
+                filter === option.value ? 'text-accent-hover' : 'text-ink-muted hover:text-ink'
               }`}
             >
               {option.label}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { env } from '@/lib/env'
 import { toAppError } from '@/lib/errors'
@@ -80,18 +80,35 @@ export function DataManagementPanel() {
   const [checking, setChecking] = useState(false)
   const [seeding, setSeeding] = useState(false)
 
-  const refreshCounts = useCallback(async () => {
-    if (!unlocked) {
-      setCounts(null)
-      return
-    }
-    try {
-      setCounts(await getDataCounts())
-    } catch (error) {
-      setCounts(null)
-      toast.show({ title: '读取数据统计失败', description: messageOf(error), tone: 'danger' })
-    }
-  }, [unlocked, toast])
+  const revision = useRef(0)
+  const [refreshing, setRefreshing] = useState(false)
+  const refreshCounts = useCallback(
+    async (previous?: DataCounts | null) => {
+      const request = ++revision.current
+      if (!unlocked) {
+        setCounts(null)
+        setRefreshing(false)
+        return
+      }
+      try {
+        setRefreshing(true)
+        const next = await getDataCounts()
+        if (request !== revision.current) return
+        setCounts(next)
+        if (previous !== undefined)
+          toast.show({
+            title:
+              JSON.stringify(next) === JSON.stringify(previous) ? '统计没有变化' : '统计已更新',
+          })
+      } catch (error) {
+        if (request !== revision.current) return
+        toast.show({ title: '读取数据统计失败', description: messageOf(error), tone: 'danger' })
+      } finally {
+        if (request === revision.current) setRefreshing(false)
+      }
+    },
+    [unlocked, toast],
+  )
 
   useEffect(() => {
     // 放到下一轮事件循环，避免 effect 内同步 setState 造成级联渲染。
@@ -479,10 +496,10 @@ export function DataManagementPanel() {
             <Button
               size="sm"
               variant="secondary"
-              onClick={() => void refreshCounts()}
-              disabled={!unlocked}
+              onClick={() => void refreshCounts(counts)}
+              disabled={!unlocked || refreshing}
             >
-              刷新统计
+              {refreshing ? '刷新中…' : '刷新统计'}
             </Button>
             <Button
               size="sm"

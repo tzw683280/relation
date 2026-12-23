@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { useAuthStore } from '@/features/auth/store'
 import { getAssistantStatus } from '@/lib/local-assistant/client'
@@ -19,7 +19,9 @@ export function useLocalEngineStatus() {
   const [accountEmail, setAccountEmail] = useState<string | null>(null)
   const [detail, setDetail] = useState<string | null>(null)
 
+  const revision = useRef(0)
   const check = useCallback(async () => {
+    const request = ++revision.current
     // 先让出一次事件循环，避免在 effect 内同步触发状态更新。
     await Promise.resolve()
     if (authStatus !== 'authenticated') {
@@ -29,6 +31,7 @@ export function useLocalEngineStatus() {
       return
     }
     const info = await getAssistantStatus()
+    if (request !== revision.current) return
     setAccountEmail(info.accountEmail)
     setDetail(info.error ?? null)
     if (!info.reachable) {

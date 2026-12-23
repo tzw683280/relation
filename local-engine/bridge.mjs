@@ -14,6 +14,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { qqSelection } from './connectors/qq-selection.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ENGINE_SCRIPT = path.join(HERE, 'engine_cli.py')
@@ -527,8 +528,7 @@ const server = createServer(async (req, res) => {
   const allowedOrigin = origin && isAllowedOrigin(origin) ? origin : undefined
 
   // 拒绝非本机来源的 Host，防止 DNS rebinding。
-  const host = (req.headers.host || '').split(':')[0]
-  if (host !== '127.0.0.1' && host !== 'localhost' && host !== '[::1]') {
+  if (!/^(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/i.test(req.headers.host || '')) {
     fail(res, 403, 'FORBIDDEN_HOST', '只接受本机访问')
     return
   }
@@ -908,7 +908,7 @@ const server = createServer(async (req, res) => {
           (url.pathname === '/qq/payload' || url.pathname === '/qq/read')) {
         let body = {}
         try {
-          const raw = await readBody(req)
+          const raw = await readBody(req, 64 * 1024)
           body = raw ? JSON.parse(raw) : {}
         } catch {
           return fail(res, 400, 'VALIDATION', '请求体格式不正确', allowedOrigin)
@@ -931,19 +931,12 @@ const server = createServer(async (req, res) => {
         if (typeof body?.account === 'string' && /^[1-9]\d{4,19}$/.test(body.account)) {
           args.push('--account', body.account)
         }
-        if (Array.isArray(body?.sessions) && body.sessions.length > 0) {
-          const externalPattern = /^qq:\d{5,20}:(private|group):[\w-]{1,80}$/
-          const cleaned = body.sessions.slice(0, 200).map((item) => {
-            if (typeof item === 'string') return externalPattern.test(item) ? item : null
-            if (!item || typeof item !== 'object') return null
-            if (typeof item.externalId !== 'string' || !externalPattern.test(item.externalId)) return null
-            const entry = { externalId: item.externalId }
-            if (Number.isInteger(item.afterTs)) entry.afterTs = item.afterTs
-            if (typeof item.afterId === 'string' && /^\d+$/.test(item.afterId)) entry.afterId = item.afterId
-            else if (Number.isInteger(item.afterId)) entry.afterId = item.afterId
-            return entry
-          }).filter(Boolean)
-          if (cleaned.length > 0) args.push('--sessions', JSON.stringify(cleaned))
+        if (url.pathname === '/qq/payload') {
+          const sessions = qqSelection(body)
+          if (!sessions) return fail(res, 400, 'VALIDATION', 'QQ 会话选择无效或过多，请重新选择或分批读取。', allowedOrigin)
+          args.push('--sessions', JSON.stringify(sessions))
+        } else if (body?.sessions !== undefined) {
+          return fail(res, 400, 'VALIDATION', '批量选择会话请使用 QQ 导入接口。', allowedOrigin)
         }
         const result = await runQqReader(args, 300_000)
         if (!result.ok) {
@@ -964,12 +957,9 @@ const server = createServer(async (req, res) => {
         } catch {
           return fail(res, 400, 'VALIDATION', '请求体格式不正确', allowedOrigin)
         }
-        const externalPattern = /^qq:\d{5,20}:(private|group):[\w-]{1,80}$/
-        const sessions = Array.isArray(body?.sessions)
-          ? body.sessions.filter((item) => typeof item === 'string' && externalPattern.test(item)).slice(0, 200)
-          : []
-        if (sessions.length === 0) {
-          return fail(res, 400, 'VALIDATION', '请至少选择一个有效的会话', allowedOrigin)
+        const sessions = qqSelection(body, true)
+        if (!sessions) {
+          return fail(res, 400, 'VALIDATION', 'QQ 媒体会话选择无效或过多，请重新选择或分批读取。', allowedOrigin)
         }
         const args = ['media', '--sessions', JSON.stringify(sessions)]
         if (typeof body?.account === 'string' && /^[1-9]\d{4,19}$/.test(body.account)) {

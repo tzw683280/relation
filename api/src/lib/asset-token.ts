@@ -16,7 +16,7 @@ import {
  */
 
 const UIN_PATTERN = /^[1-9]\d{4,19}$/
-const FILE_PATTERN = /^[A-Za-z0-9._-]+\.(?:jpg|jpeg|png|webp)$/
+const FILE_PATTERN = /^(?!.*\.\.)[A-Za-z0-9._-]+\.(?:jpg|jpeg|png|webp)$/
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{16,4096}$/
 
 export interface QqAvatarRef {

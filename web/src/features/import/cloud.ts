@@ -8,6 +8,8 @@ export interface CloudContact {
   remark: string | null
   avatarUrl: string | null
   source: string
+  updatedAt?: string
+  metadata?: Record<string, unknown>
 }
 
 export interface CloudConversation {
@@ -59,6 +61,7 @@ export interface CloudImportInput {
     externalId: string
     displayName: string
     remark?: string | null
+    metadata?: Record<string, unknown>
     avatarUrl?: string | null
   } | null
   messages: NormalizedMessage[]
@@ -77,6 +80,7 @@ const CHUNK_SIZE = 500
 export async function upsertContact(
   token: string,
   contact: NonNullable<CloudImportInput['contact']>,
+  source: CloudImportInput['source'] = 'wechat',
 ): Promise<string> {
   const data = await apiRequest<{ item: CloudContact }>('/api/v1/contacts', {
     method: 'POST',
@@ -86,7 +90,8 @@ export async function upsertContact(
       displayName: contact.displayName,
       remark: contact.remark ?? null,
       avatarUrl: contact.avatarUrl ?? null,
-      source: 'wechat',
+      source,
+      metadata: contact.metadata,
     },
   })
   return data.item.id
@@ -162,7 +167,7 @@ export async function importConversation(
   let contactId: string | null = null
   if (input.contact) {
     onProgress?.('contact', 0, input.messages.length)
-    contactId = await upsertContact(token, input.contact)
+    contactId = await upsertContact(token, input.contact, input.source)
   }
   onProgress?.('conversation', 0, input.messages.length)
   const conversationId = await upsertConversation(token, input.conversation, contactId)
@@ -209,8 +214,10 @@ export async function listCloudConversations(
 export async function listContactOverview(
   token: string,
   platform?: 'wechat' | 'qq',
+  contactId?: string,
 ): Promise<CloudContactOverview[]> {
   const search = new URLSearchParams()
+  if (contactId) search.set('contactId', contactId)
   if (platform) search.set('platform', platform)
   const query = search.toString()
   const data = await apiRequest<{ items: CloudContactOverview[] }>(

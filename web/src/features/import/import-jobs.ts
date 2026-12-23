@@ -23,6 +23,12 @@ export type ImportJobStatus =
 
 export interface ImportJob {
   id: string
+  account?: string
+  externalKey?: string
+  partial?: boolean
+  snapshot?: string
+  remarkCleared?: boolean
+  remark?: string | null
   sessionId: string
   displayName: string
   kind: 'friend' | 'group'
@@ -220,13 +226,22 @@ export const useImportJobStore = create<ImportJobState>((set, get) => {
     if (get().scope !== targetScope) return
     const merged = new Map(get().jobs.map((job) => [job.id, job]))
     for (const item of remote) {
+      if (!item.account || !targetScope.endsWith(':' + item.account)) continue
       const local = merged.get(item.id)
       if (!local) {
         merged.set(item.id, item)
         continue
       }
       if (isJobActive(local.id)) continue
-      if (item.updatedAt > local.updatedAt) merged.set(item.id, item)
+      if (item.updatedAt > local.updatedAt)
+        merged.set(item.id, {
+          ...item,
+          externalKey: local.externalKey ?? item.externalKey,
+          avatarUrl: local.avatarUrl,
+          remark: local.remark,
+          snapshot: local.snapshot,
+          partial: local.partial,
+        })
     }
     const jobs = [...merged.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, MAX_JOBS)
     writeJobs(targetScope, jobs)

@@ -425,7 +425,7 @@ function PersonaRow({
           </label>
           <Select
             id={`legacy-target-${record.legacyId}`}
-            className="min-w-48 rounded-md border border-line bg-surface px-2 py-1 text-[11px] text-ink"
+            className="h-auto min-w-48 px-2 py-1 text-[11px]"
             value={value}
             disabled={disabled}
             onChange={(event) => onTarget(event.target.value)}
@@ -493,7 +493,7 @@ function AdvisorRow({
           </label>
           <Select
             id={`legacy-target-${record.legacyId}`}
-            className="min-w-48 rounded-md border border-line bg-surface px-2 py-1 text-[11px] text-ink"
+            className="h-auto min-w-48 px-2 py-1 text-[11px]"
             value={target}
             disabled={disabled}
             onChange={(event) => onTarget(event.target.value)}
