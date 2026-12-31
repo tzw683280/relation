@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Dialog } from '@/components/ui/Dialog'
 import { Input, Select } from '@/components/ui/Input'
+import { LiquidIndicator } from '@/components/ui/LiquidIndicator'
 import { Spinner } from '@/components/ui/Spinner'
 import { useToast } from '@/components/ui/Toast'
 import { sourceLabel, splitByModality, type ModelMeta } from '@/constants/model-catalog'
@@ -472,71 +473,74 @@ export function ProviderConfigCard({ provider }: ProviderConfigCardProps) {
               {filtered.length === 0 ? (
                 <p className="px-3 py-6 text-center text-sm text-ink-muted">没有匹配的模型</p>
               ) : (
-                <ul className="divide-y divide-line">
-                  {filtered.map((model) => {
-                    const checked = selected.includes(model.modelId)
-                    const check = access[model.modelId] ?? untestedAccess
-                    return (
-                      <li
-                        key={model.modelId}
-                        data-selected={checked}
-                        className={`option-card mx-1 my-1 flex items-start gap-3 px-3 py-2.5 ${
-                          checked ? '' : 'border-transparent bg-transparent shadow-none'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          className="mt-1 accent-accent"
-                          aria-label={`选择模型 ${model.displayName}`}
-                          checked={checked}
-                          onChange={(event) => toggleModel(model.modelId, event.target.checked)}
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm text-ink">{model.displayName}</span>
-                            <Badge tone="outline">官方模型</Badge>
-                          </div>
-                          <p className="font-mono text-[11px] text-ink-muted">{model.modelId}</p>
-                          <p className="mt-1 text-xs text-ink-muted">
-                            {sourceLabel[model.source]} · {model.description}
-                          </p>
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {capabilityTags(model).map((tag) => (
-                              <Badge key={tag} tone="neutral">
-                                {tag}
-                              </Badge>
-                            ))}
-                          </div>
-                          <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                            <Badge tone={accessTone(check.status)} dot>
-                              {modelAccessLabels[check.status]}
-                            </Badge>
-                            <button
-                              type="button"
-                              disabled={!summary || !user || checkingModel !== null}
-                              onClick={() => setCheckTarget(model.modelId)}
-                              className="text-[11px] text-accent transition-colors hover:text-accent-hover disabled:text-ink-muted disabled:no-underline"
-                            >
-                              {checkingModel === model.modelId ? '测试中…' : '测试当前账号'}
-                            </button>
-                          </div>
-                        </div>
-                        <label className="flex shrink-0 items-center gap-1 text-xs text-ink-muted">
+                <div className="option-group">
+                  <LiquidIndicator value={selected.join(',')} />
+                  <ul className="divide-y divide-line">
+                    {filtered.map((model) => {
+                      const checked = selected.includes(model.modelId)
+                      const check = access[model.modelId] ?? untestedAccess
+                      return (
+                        <li
+                          key={model.modelId}
+                          data-selected={checked}
+                          className={`option-card mx-1 my-1 flex items-start gap-3 px-3 py-2.5 ${
+                            checked ? '' : 'border-transparent bg-transparent shadow-none'
+                          }`}
+                        >
                           <input
-                            type="radio"
-                            className="accent-accent"
-                            name={`default-model-${provider.id}`}
-                            aria-label={`设为默认 ${model.displayName}`}
-                            checked={defaultModel === model.modelId}
-                            disabled={!checked}
-                            onChange={() => setDefaultModel(model.modelId)}
+                            type="checkbox"
+                            className="mt-1 accent-accent"
+                            aria-label={`选择模型 ${model.displayName}`}
+                            checked={checked}
+                            onChange={(event) => toggleModel(model.modelId, event.target.checked)}
                           />
-                          默认
-                        </label>
-                      </li>
-                    )
-                  })}
-                </ul>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm text-ink">{model.displayName}</span>
+                              <Badge tone="outline">官方模型</Badge>
+                            </div>
+                            <p className="font-mono text-[11px] text-ink-muted">{model.modelId}</p>
+                            <p className="mt-1 text-xs text-ink-muted">
+                              {sourceLabel[model.source]} · {model.description}
+                            </p>
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {capabilityTags(model).map((tag) => (
+                                <Badge key={tag} tone="neutral">
+                                  {tag}
+                                </Badge>
+                              ))}
+                            </div>
+                            <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                              <Badge tone={accessTone(check.status)} dot>
+                                {modelAccessLabels[check.status]}
+                              </Badge>
+                              <button
+                                type="button"
+                                disabled={!summary || !user || checkingModel !== null}
+                                onClick={() => setCheckTarget(model.modelId)}
+                                className="text-[11px] text-accent transition-colors hover:text-accent-hover disabled:text-ink-muted disabled:no-underline"
+                              >
+                                {checkingModel === model.modelId ? '测试中…' : '测试当前账号'}
+                              </button>
+                            </div>
+                          </div>
+                          <label className="flex shrink-0 items-center gap-1 text-xs text-ink-muted">
+                            <input
+                              type="radio"
+                              className="accent-accent"
+                              name={`default-model-${provider.id}`}
+                              aria-label={`设为默认 ${model.displayName}`}
+                              checked={defaultModel === model.modelId}
+                              disabled={!checked}
+                              onChange={() => setDefaultModel(model.modelId)}
+                            />
+                            默认
+                          </label>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
               )}
             </div>
 

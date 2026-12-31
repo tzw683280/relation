@@ -194,10 +194,11 @@ describe('单份报告的证据降级', () => {
     expect(result.report.sections.find((item) => item.key === 'interaction')?.claims).toMatchObject(
       [
         { id: 'pattern', judgement: 'inference', evidence: [] },
-        { id: 'unknown', judgement: 'insufficient_evidence', evidence: [] },
+        { id: 'unknown', judgement: 'inference', evidence: [] },
+        { id: 'fact', judgement: 'inference', evidence: [] },
       ],
     )
-    expect(result.report.droppedClaims).toBe(1)
+    expect(result.report.droppedClaims).toBe(0)
     expect(JSON.stringify(fetchMock.mock.calls)).not.toContain(message.text)
   })
 
@@ -224,7 +225,7 @@ describe('单份报告的证据降级', () => {
       memories: [],
     })
     expect(fetchMock).toHaveBeenCalledOnce()
-    expect(result.report.overview).toContain('不足以确认')
+    expect(result.report.overview).toContain('这次分析已经完成')
     expect(result.report.limitations).toContain('当前无法确认长期趋势')
   })
 })

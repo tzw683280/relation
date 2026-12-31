@@ -835,8 +835,10 @@ const server = createServer(async (req, res) => {
 
       const target = endpoint === 'chat' ? `${base}/chat/completions` : `${base}/models`
       const controller = new AbortController()
-      const onClose = () => controller.abort()
-      req.on('close', onClose)
+      // IncomingMessage.close also fires on a normally consumed request body.
+      const onClose = () => { if (!res.writableEnded) controller.abort() }
+      if (res.destroyed) return
+      res.on('close', onClose)
       try {
         const upstream = await fetch(target, {
           method: endpoint === 'chat' ? 'POST' : 'GET',
@@ -856,19 +858,24 @@ const server = createServer(async (req, res) => {
             ok: true,
             data: {
               status: upstream.status,
+              retryAfter: upstream.headers.get('retry-after'),
               contentType: upstream.headers.get('content-type'),
               body: text,
             },
           },
           allowedOrigin,
         )
-      } catch {
+      } catch (error) {
         if (controller.signal.aborted) {
           return fail(res, 499, 'ABORTED', '请求已取消', allowedOrigin)
         }
+        // Only failures before establishing a connection are safe to resend.
+        if (['EAI_AGAIN','ECONNREFUSED','ENETUNREACH','UND_ERR_CONNECT_TIMEOUT'].includes(error?.cause?.code)) {
+          return fail(res, 503, 'PROVIDER_NOT_SENT', '尚未连接到模型服务', allowedOrigin)
+        }
         return fail(res, 502, 'PROVIDER_UNREACHABLE', '无法连接模型供应商', allowedOrigin)
       } finally {
-        req.off('close', onClose)
+        res.off('close', onClose)
       }
     }
 

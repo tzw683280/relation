@@ -3,11 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apiRequest } from '@/lib/api-client'
 import { readChatFile } from '../import/chat-file'
 import { exportMany, exportConversation, type ExportFormat } from './conversation-export'
+import { saveNativeFile } from './native-save'
 import { htmlStart } from './offline-html'
 
 vi.mock('@/lib/api-client', () => ({ apiRequest: vi.fn() }))
+vi.mock('./native-save', () => ({ saveNativeFile: vi.fn() }))
 
 const request = vi.mocked(apiRequest)
+const save = vi.mocked(saveNativeFile)
 const contact = { id: 'contact', displayName: '群聊', kind: 'group' as const }
 const externalId = 'qq:12345:group:23456'
 const pageContact = { name: contact.displayName, source: 'qq', externalId }
@@ -26,34 +29,82 @@ const message = {
 }
 
 function mockPicker() {
-  const parts: string[] = []
-  const write = vi.fn((part: string) => {
+  const parts: Array<string | Uint8Array> = []
+  const write = vi.fn((part: string | Uint8Array) => {
     parts.push(part)
     return Promise.resolve()
   })
   const close = vi.fn(() => Promise.resolve())
   const abort = vi.fn(() => Promise.resolve())
-  const createWritable = () => Promise.resolve({ write, close, abort })
-  vi.stubGlobal(
-    'showSaveFilePicker',
-    vi.fn(() => Promise.resolve({ createWritable })),
-  )
+  save.mockImplementation(async ({ produce }) => {
+    try {
+      await produce(write)
+      await close()
+    } catch (error) {
+      await abort()
+      throw error
+    }
+    return {
+      fileName: 'out',
+      directory: 'D:\\Exports',
+      grantId: 'grant',
+      openFile: () => Promise.resolve(),
+      openFolder: () => Promise.resolve(),
+    }
+  })
   return { parts, write, close, abort }
 }
 
 afterEach(() => {
-  vi.unstubAllGlobals()
   request.mockReset()
+  save.mockReset()
 })
 
 describe('saved conversation export', () => {
+  it('retries just the missing page before committing once', async () => {
+    const file = mockPicker()
+    request
+      .mockResolvedValueOnce({
+        contact: pageContact,
+        items: [message],
+        next: { afterId: 'page-2' },
+      })
+      .mockRejectedValueOnce(new DOMException('timeout', 'TimeoutError'))
+      .mockResolvedValueOnce({
+        contact: pageContact,
+        items: [{ ...message, externalId: 'second' }],
+        next: null,
+      })
+    await exportConversation({ token: 'fixture', contact, format: 'jsonl' })
+    expect(request.mock.calls[1]?.[0]).toEqual(request.mock.calls[2]?.[0])
+    expect(
+      file.parts
+        .map((part) => (typeof part === 'string' ? part : new TextDecoder().decode(part)))
+        .join('')
+        .trim()
+        .split('\n'),
+    ).toHaveLength(2)
+    expect(file.close).toHaveBeenCalledOnce()
+  })
+  it('does not report success or restart on a failed close', async () => {
+    const file = mockPicker()
+    file.close.mockRejectedValueOnce(new DOMException('disk full', 'QuotaExceededError'))
+    request.mockResolvedValueOnce({ contact: pageContact, items: [message], next: null })
+    await expect(exportConversation({ token: 'fixture', contact, format: 'txt' })).rejects.toThrow(
+      'disk full',
+    )
+    expect(file.abort).toHaveBeenCalledOnce()
+    expect(file.close).toHaveBeenCalledOnce()
+  })
   it.each(['json', 'jsonl'] as const)(
     'round trips %s and rejects mixed ownership',
     async (format) => {
       const file = mockPicker()
       request.mockResolvedValueOnce({ contact: pageContact, items: [message], next: null })
       await exportConversation({ token: 'fixture', contact, format })
-      const body = file.parts.join('')
+      const body = file.parts
+        .map((part) => (typeof part === 'string' ? part : new TextDecoder().decode(part)))
+        .join('')
       const parsed = readChatFile(body, format === 'jsonl')
       expect(parsed.head.conversationId).toBe(externalId)
       expect(parsed.messages[0]).toMatchObject({
@@ -97,6 +148,7 @@ describe('saved conversation export', () => {
       request.mock.invocationCallOrder[1] ?? -Infinity,
     )
     const lines = file.parts
+      .map((part) => (typeof part === 'string' ? part : new TextDecoder().decode(part)))
       .join('')
       .trimEnd()
       .split('\n')
@@ -123,7 +175,9 @@ describe('saved conversation export', () => {
     const file = mockPicker()
     request.mockResolvedValueOnce({ contact: pageContact, items: [message], next: null })
     await exportConversation({ token: 'fixture', contact, format })
-    const output = file.parts.join('')
+    const output = file.parts
+      .map((part) => (typeof part === 'string' ? part : new TextDecoder().decode(part)))
+      .join('')
     expect(output).toContain(sample)
     expect(output).not.toContain('private.png')
     if (format === 'json') expect(JSON.parse(output)).toMatchObject({ count: 1 })
@@ -153,7 +207,11 @@ describe('saved conversation export', () => {
       next: null,
     })
     await exportConversation({ token: 'fixture', contact, format: 'csv' })
-    expect(file.parts.join('')).toContain(`"'=2+2"`)
+    expect(
+      file.parts
+        .map((part) => (typeof part === 'string' ? part : new TextDecoder().decode(part)))
+        .join(''),
+    ).toContain(`"'=2+2"`)
 
     const anon = mockPicker()
     request.mockResolvedValueOnce({
@@ -167,7 +225,11 @@ describe('saved conversation export', () => {
       format: 'json',
       anonymous: true,
     })
-    const exported = JSON.parse(anon.parts.join('')) as {
+    const exported = JSON.parse(
+      anon.parts
+        .map((part) => (typeof part === 'string' ? part : new TextDecoder().decode(part)))
+        .join(''),
+    ) as {
       messages: Array<Record<string, unknown>>
     }
     expect(exported.messages[0]).toMatchObject({
@@ -187,9 +249,7 @@ describe('saved conversation export', () => {
     expect(() => htmlStart('ok', 'bad"nonce', '')).toThrow()
 
     const safeAvatar = 'data:image/png;base64,iVBORw0KGgo='
-    expect(htmlStart('甲 & 乙', 'abcdef0123456789', safeAvatar)).toContain(
-      `src="${safeAvatar}"`,
-    )
+    expect(htmlStart('甲 & 乙', 'abcdef0123456789', safeAvatar)).toContain(`src="${safeAvatar}"`)
     expect(htmlStart('甲 & 乙', 'abcdef0123456789', safeAvatar)).toContain('甲 &amp; 乙')
     expect(htmlStart('甲 & 乙', 'abcdef0123456789', safeAvatar)).not.toContain('&amp;amp;')
   })

@@ -310,7 +310,7 @@ WebView2 用户数据：`%LOCALAPPDATA%\Relation\Launcher\WebView2`
 - 暂存内容：338.76 MiB，3601 个文件。
 - SHA-256：`7b6735645118caec85de4d6e8036ec71cd6989076b2424d125cfe4157a7d9e3b`，同时写入 `dist\Relation-Setup-x64.exe.sha256`。
 - 安装内文件清单：`SHA256SUMS.txt`（3600 条，清单文件本身不列入）。
-- 品牌图标：源图 `assets\branding\relation-icon-source.jpg`，透明方形 PNG `assets\branding\relation-icon.png`，多尺寸 ICO `assets\branding\relation.ico`（16–256）。Launcher 通过 `ApplicationIcon` 嵌入，安装器通过 `SetupIconFile` 使用，桌面/开始菜单快捷方式通过 `IconFilename` 指向 Launcher，Web 使用 `web\public\favicon.ico` 等。
+- 品牌图标使用同一张产品图：源图 `assets\branding\relation-icon-source.jpg`，方形 PNG `assets\branding\relation-icon.png`，多尺寸 ICO `assets\branding\relation.ico`（16–256）。Launcher 通过 `ApplicationIcon` 嵌入，安装器通过 `SetupIconFile` 使用，桌面和开始菜单快捷方式指向 Launcher。界面左上角、浏览器图标分别使用 `web\public\relation-mark.png` 与 `web\public\favicon.ico`。
 - 构建脚本：`installer\build.ps1`；脚本：`installer\Relation.iss`。
 
 ### 安装目录
@@ -367,7 +367,7 @@ WebView2 用户数据：`%LOCALAPPDATA%\Relation\Launcher\WebView2`
 
 ### 尚未解决
 
-- 安装包未签名，SmartScreen 会提示。
+- 安装包未签名。Windows 若提示无法运行，点开「详细信息」，再选择「保留」或「仍要运行」。
 - 未在未安装 .NET/Node/Python 的干净 Windows 虚拟机完成安装与运行验证。
 - WebView2 缺失安装依赖网络与 UAC，未实测。
 - 未实现自动更新、代码签名、卸载时可选删除用户数据。

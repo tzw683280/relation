@@ -1,3 +1,4 @@
+import { retryAfterMs } from './retry'
 import { env } from '@/lib/env'
 import { AppError, errorCodes, type ErrorCode } from '@/lib/errors'
 
@@ -56,6 +57,7 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
   try {
     payload = (await response.json()) as ApiEnvelope<T>
   } catch {
+    signal?.throwIfAborted()
     payload = null
   }
 
@@ -66,11 +68,20 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
       code:
         response.status === 401 || response.status === 403 ? errorCodes.authRequired : fallbackCode,
       message: serverMessage || undefined,
-      context: { status: response.status },
+      context: {
+        status: response.status,
+        retryAfterMs: retryAfterMs(response.headers?.get('retry-after') ?? null),
+      },
       retryable: response.status >= 500,
     })
   }
 
+  if (response.status !== 204 && payload?.ok !== true)
+    throw new AppError({
+      code: errorCodes.networkFailed,
+      message: '本机响应不完整，请核对操作结果后重试',
+      retryable: true,
+    })
   return payload?.data as T
 }
 

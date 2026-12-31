@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import type { AnalysisSourceMessage } from '@/features/analysis/cloud-analysis'
 import { ChoiceChip } from '@/components/ui/ChoiceChip'
+import { OptionGroup } from '@/components/ui/OptionGroup'
 import { ModelSelect, ThinkingLevelSelect } from '@/features/analysis/AnalysisUi'
 import { resolveSelection, useModelOptions } from '@/features/analysis/models'
 import { useThinkingLevel } from '@/features/analysis/thinking-preference'
@@ -505,10 +506,11 @@ export function StylePanel({
         {activeStylePoint && activeStyleComparison ? (
           <>
             <div className="flex flex-col gap-2">
-              <div
+              <OptionGroup
                 className="flex flex-wrap items-center gap-1.5"
                 role="group"
                 aria-label="选择要查看的时期"
+                value={activeStylePoint.id}
               >
                 {styleHistory.map((point) => {
                   const active = point.id === activeStylePoint.id
@@ -523,7 +525,7 @@ export function StylePanel({
                     </ChoiceChip>
                   )
                 })}
-              </div>
+              </OptionGroup>
               <p className="text-[11px] text-ink-muted">
                 {activeStylePoint.comparison.window.label} · 文本消息{' '}
                 {activeStylePoint.comparison.window.textMessages} 条 ·{' '}
@@ -589,7 +591,10 @@ export function StylePanel({
               ))}
             </div>
 
-            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            <OptionGroup
+              className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3"
+              value={activeStyleDimension ?? ''}
+            >
               {STYLE_DIMENSION_DEFINITIONS.map((definition) => {
                 const selfMetric = activeStyleComparison.self.metrics.find(
                   (metric) => metric.key === definition.key,
@@ -625,7 +630,7 @@ export function StylePanel({
                   </button>
                 )
               })}
-            </div>
+            </OptionGroup>
 
             <p className="text-[11px] leading-relaxed text-ink-muted">
               指标口径见各维度说明：主动性 = 该方先开口的对话段占比；直接度 =

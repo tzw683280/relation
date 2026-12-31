@@ -5,7 +5,7 @@
 ## 安装
 
 - Windows 11 25H2 或更新版本，x64，内部版本 26200 起。需要 WebView2 Evergreen Runtime。
-- 下载 Relation-Setup-x64.exe 和同版 .sha256 文件。安装包为 96,855,859 字节（92.37 MiB），**未签名**，Windows 可能提示发布者未知。请从本仓库下载并核对 SHA-256。
+- 下载 Relation-Setup-x64.exe 和同版 .sha256 文件。安装包为 96,855,859 字节（92.37 MiB），**未签名**。Windows 若提示无法运行，点开「详细信息」，再选择「保留」或「仍要运行」。请从本仓库下载并核对 SHA-256。
 - 升级前请导出加密备份并退出 Relation。
 
 ```text

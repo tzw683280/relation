@@ -18,13 +18,13 @@ const storageCopy = {
 export function BrandMark({ className }: { className?: string }) {
   return (
     <img
-      src="/relation-mark.png"
+      src="/relation-mark.png?v=4"
       alt=""
-      width={30}
-      height={30}
+      width={34}
+      height={34}
       draggable={false}
       aria-hidden="true"
-      className={cn('size-[30px] shrink-0 select-none', className)}
+      className={cn('size-[34px] shrink-0 rounded-[9px] object-cover select-none', className)}
     />
   )
 }
@@ -60,10 +60,8 @@ export function Sidebar() {
               to={item.to}
               aria-current={active ? 'page' : undefined}
               className={cn(
-                'relative flex shrink-0 items-center gap-3 rounded-full px-4 py-3 text-sm transition-colors',
-                active
-                  ? 'text-accent-hover font-semibold'
-                  : 'text-ink-soft hover:bg-surface/50 hover:text-ink',
+                'relative z-[1] flex shrink-0 items-center gap-3 rounded-full px-4 py-3 text-sm transition-colors',
+                active ? 'text-accent-hover font-semibold' : 'text-ink-soft hover:text-ink',
               )}
             >
               <Icon name={item.icon} size={19} />

@@ -288,6 +288,7 @@ export function SessionStatusCard({
   error,
   control,
   canPause = true,
+  canStop = true,
   onPause,
   onStop,
   onContinue,
@@ -304,6 +305,7 @@ export function SessionStatusCard({
   control?: 'pausing' | 'stopping' | null
   /** 当前阶段是否允许中途暂停；单次模型请求为 false。 */
   canPause?: boolean
+  canStop?: boolean
   onPause?: () => void
   onStop: () => void
   onContinue: () => void
@@ -316,7 +318,11 @@ export function SessionStatusCard({
   contact?: ContactIdentity | null
 }) {
   const total = Math.max(session.messageTotal, session.cursor, 1)
-  const percent = Math.min(100, Math.round((session.cursor / total) * 100))
+  const processed =
+    session.memory.length || session.status === 'completed' || session.status === 'saving'
+      ? session.cursor
+      : 0
+  const percent = Math.min(100, Math.round((processed / total) * 100))
   const finishedReading = session.messageTotal > 0 && session.cursor >= session.messageTotal
   const completed = session.status === 'completed'
   const saving = session.status === 'saving'
@@ -358,13 +364,11 @@ export function SessionStatusCard({
         </div>
         <div className="rounded border border-line bg-surface/70 px-2 py-1.5">
           <p className="text-[10px] text-ink-muted">已阅读</p>
-          <p className="text-ink tabular-nums">{session.cursor}</p>
+          <p className="text-ink tabular-nums">{processed}</p>
         </div>
         <div className="rounded border border-line bg-surface/70 px-2 py-1.5">
           <p className="text-[10px] text-ink-muted">剩余</p>
-          <p className="text-ink tabular-nums">
-            {Math.max(session.messageTotal - session.cursor, 0)}
-          </p>
+          <p className="text-ink tabular-nums">{Math.max(session.messageTotal - processed, 0)}</p>
         </div>
         <div className="rounded border border-line bg-surface/70 px-2 py-1.5">
           <p className="text-[10px] text-ink-muted">已阅读比例</p>
@@ -403,7 +407,7 @@ export function SessionStatusCard({
       ) : null}
       {running && phase?.kind === 'report' ? (
         <p className="text-[10px] leading-relaxed text-ink-muted">
-          单次综合请求最长等待约 3 分钟，超时会明确提示并停止；关闭窗口不会取消本次请求。
+          单次综合请求最长等待约 5 分钟。可切换页面，在任务中心查看进度。
         </p>
       ) : null}
 
@@ -420,9 +424,11 @@ export function SessionStatusCard({
                 {control === 'pausing' ? '正在暂停…' : '暂停'}
               </Button>
             ) : null}
-            <Button size="sm" variant="danger" onClick={onStop} disabled={control === 'stopping'}>
-              {control === 'stopping' ? '正在停止…' : '停止'}
-            </Button>
+            {canStop && (
+              <Button size="sm" variant="danger" onClick={onStop} disabled={control === 'stopping'}>
+                {control === 'stopping' ? '正在停止…' : '停止'}
+              </Button>
+            )}
           </>
         ) : null}
         {!running && saving && onResumeSave ? (
@@ -457,7 +463,7 @@ export function SessionStatusCard({
         ) : null}
       </div>
 
-      {running ? (
+      {running && canStop ? (
         <p className="text-[10px] leading-relaxed text-ink-muted">
           {canPause
             ? '暂停会在当前阅读批次结束后生效，已完成的批次继续保留；停止会立即取消当前请求，并保留已有结果。'

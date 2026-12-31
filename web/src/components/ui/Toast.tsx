@@ -10,6 +10,8 @@ export type ToastTone = 'info' | 'success' | 'warn' | 'danger'
 export interface ToastInput {
   title: string
   description?: string
+  taskId?: string
+  action?: { label: string; run: () => void }
   tone?: ToastTone
 }
 
@@ -47,6 +49,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         [
           ...prev.filter(
             (item) =>
+              item.taskId !== input.taskId ||
               item.title !== input.title ||
               item.description !== input.description ||
               (item.tone ?? 'info') !== (input.tone ?? 'info'),
@@ -85,6 +88,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 {item.description ? (
                   <p className="text-xs text-ink-muted text-pretty">{item.description}</p>
                 ) : null}
+                {item.action && (
+                  <button
+                    type="button"
+                    className="self-start text-sm font-medium text-accent hover:underline"
+                    onClick={() => {
+                      dismiss(item.id)
+                      item.action?.run()
+                    }}
+                  >
+                    {item.action.label}
+                  </button>
+                )}
               </div>
               <button
                 type="button"

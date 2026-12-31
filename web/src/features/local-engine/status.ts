@@ -61,8 +61,11 @@ export function useLocalEngineStatus() {
     const initial = window.setTimeout(() => {
       void check()
     }, 0)
+    const quiet = () =>
+      document.visibilityState === 'hidden' ||
+      document.documentElement.dataset.hostPaused === 'true'
     const onFocus = () => {
-      void check()
+      if (!quiet()) void check()
     }
     window.addEventListener('focus', onFocus)
     document.addEventListener('visibilitychange', onFocus)

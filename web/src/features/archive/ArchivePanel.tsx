@@ -6,11 +6,14 @@ import type { CloudContactOverview } from '@/features/import/cloud'
 import type { AnalysisSourceMessage, CloudReportContent } from '@/features/analysis/cloud-analysis'
 import {
   judgementLabels,
+  relationRadarAxes,
   toSourceMessage,
   integrateReports,
 } from '@/features/analysis/cloud-analysis'
+import { radarSeriesOf, restoreReportForDisplay } from '@/features/analysis/report-restore'
 import { fetchAllContactMessages } from '@/features/analysis/engine'
 import { ChoiceChip } from '@/components/ui/ChoiceChip'
+import { OptionGroup } from '@/components/ui/OptionGroup'
 import { ModelSelect, ThinkingLevelSelect } from '@/features/analysis/AnalysisUi'
 import { resolveSelection, useModelOptions } from '@/features/analysis/models'
 import { useThinkingLevel } from '@/features/analysis/thinking-preference'
@@ -64,6 +67,7 @@ import {
 import { StylePanel } from '@/features/style/StylePanel'
 import { FeedbackPanel } from '@/features/feedback/FeedbackPanel'
 import { EvidenceDialog } from '@/features/evidence/EvidenceDialog'
+import { beginTask } from '@/features/tasks/tasks'
 import { routes } from '@/constants/navigation'
 import { ContactAvatar } from '@/components/common/ContactAvatar'
 import { Badge } from '@/components/ui/Badge'
@@ -75,6 +79,8 @@ import { Icon } from '@/components/ui/Icon'
 import { SectionHeading } from '@/components/ui/SectionHeading'
 import { Tabs, tabPanelProps } from '@/components/ui/Tabs'
 import { useToast } from '@/components/ui/Toast'
+import { ReportExportDialog } from '@/features/export/ReportExportDialog'
+import type { ExportableReport } from '@/features/export/report-export-model'
 
 const levelTone: Record<string, 'success' | 'accent' | 'warn' | 'neutral'> = {
   none: 'neutral',
@@ -90,13 +96,10 @@ const compactDirectionLabels = {
   unknown: '无法比较',
 } as const
 
-type ArchiveTab = 'overview' | 'radar' | 'timeline' | 'mismatch' | 'style' | 'stages' | 'feedback'
+type ArchiveTab = 'overview' | 'style' | 'stages' | 'feedback'
 
 const archiveTabs = [
   { value: 'overview' as const, label: '概览' },
-  { value: 'radar' as const, label: '变化雷达' },
-  { value: 'timeline' as const, label: '时间线' },
-  { value: 'mismatch' as const, label: '需求错位' },
   { value: 'style' as const, label: '人物风格' },
   { value: 'stages' as const, label: '阶段与报告' },
   { value: 'feedback' as const, label: '现实反馈' },
@@ -323,6 +326,8 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
   const [integrating, setIntegrating] = useState(false)
   const [viewing, setViewing] = useState<CloudReportContent | null>(null)
   const [viewingTitle, setViewingTitle] = useState('阶段关系报告')
+  const [viewingExport, setViewingExport] = useState<ExportableReport | null>(null)
+  const [exportingReport, setExportingReport] = useState<ExportableReport[] | null>(null)
   const [evidence, setEvidence] = useState<string[] | null>(null)
   const [rawReport, setRawReport] = useState<{ title: string; content: unknown } | null>(null)
   const [retryConsent, setRetryConsent] = useState(false)
@@ -553,20 +558,77 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
     setEvidence(ids)
   }
 
-  function openReportContent(content: CloudReportContent, title: string) {
+  function openReportContent(
+    content: CloudReportContent,
+    title: string,
+    exportable?: ExportableReport,
+  ) {
     setViewingTitle(title)
     setViewing(content)
+    setViewingExport(
+      exportable ?? {
+        id: title,
+        title,
+        kind: 'history',
+        createdAt: new Date().toISOString(),
+        contactId: contact.id,
+        content,
+      },
+    )
   }
 
+  function startArchive(kind: '关系档案' | '报告整合', count: number, resuming = false) {
+    const controller = new AbortController()
+    const { signal } = controller
+    const path = routes.contactDetail(contact.id) + '?tab=archive'
+    const task = beginTask(
+      {
+        key: 'archive:' + contact.id,
+        kind,
+        name: contact.displayName,
+        contactId: contact.id,
+        path,
+        platform: contact.source === 'qq' ? 'qq' : 'wechat',
+        stage: '核对分析范围',
+        progress: count + (kind === '关系档案' ? ' 条消息' : ' 份报告'),
+        stop: () => {
+          task?.patch({ control: 'stopping' })
+          controller.abort()
+        },
+      },
+      resuming,
+    )
+    if (!task) {
+      setError('该联系人已有档案任务，请在任务中心查看。')
+      return
+    }
+    return {
+      ...task,
+      signal,
+      done: (id?: string | null) =>
+        task.finish('completed', {
+          path: id ? '/analysis?report=' + encodeURIComponent(id) : path,
+          stage: id ? '报告已保存' : '已保存阶段变化',
+        }),
+      fail: (e: unknown) =>
+        task.finish(
+          signal.aborted ? 'cancelled' : 'failed',
+          { detail: signal.aborted ? '已停止' : e instanceof Error ? e.message : '档案处理失败' },
+          e,
+        ),
+    }
+  }
   async function handleIntegrate() {
     if (stageReports.length < 2) return
+    const task = startArchive('报告整合', stageReports.length)
+    if (!task) return
     setIntegrating(true)
     setError(null)
     try {
+      await task.wait(task.signal)
       const resolved = await resolveSelection(selection)
       if (!resolved) {
-        setError('所选模型不可用，请先在模型管理中确认已保存 API Key 并选择受支持的模型')
-        return
+        throw new Error('所选模型不可用，请先在模型管理中确认已保存 API Key 并选择受支持的模型')
       }
       const memoryContext = await fetchMemoryContext(token, {
         kind: 'analysis',
@@ -575,7 +637,13 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
       })
         .then((context) => context.text || null)
         .catch(() => null)
+      task.patch({ model: resolved.model, stage: '整合历史报告' })
       const generated = await integrateReports({
+        signal: task.signal,
+        onPhase: (phase, n, total) =>
+          task.patch({
+            stage: phase === 'merge' ? '合并分组 ' + (n + 1) + ' / ' + total : '生成整合报告',
+          }),
         reuseScope: { token, contactId: contact.id, context: ['archive', contact.source] },
         provider: resolved,
         thinkingLevel,
@@ -588,7 +656,9 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
           createdAt: report.createdAt,
         })),
       })
-      await saveReport(token, {
+      task.signal.throwIfAborted()
+      task.patch({ stage: '保存整合报告', stop: undefined })
+      const saved = await saveReport(token, {
         contactId: contact.id,
         conversationId: contact.conversationIds[0] ?? null,
         title: `${contact.displayName} · 长期关系报告`,
@@ -598,11 +668,12 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
         reportKind: 'integrated',
         sourceReportIds: stageReports.map((report) => report.id),
       })
-      toast.show({ title: '长期关系报告已生成', tone: 'success' })
+      task.done(saved.id)
       setIntegrateConsent(false)
-      openReportContent(generated.report, '长期关系报告')
-      await reload()
+      void reload().catch(() => setError('报告已保存，请重新打开档案刷新。'))
     } catch (cause) {
+      task.fail(cause)
+      if (task.signal.aborted) return
       setError(cause instanceof Error ? cause.message : '整合长期报告失败')
     } finally {
       setIntegrating(false)
@@ -648,15 +719,18 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
   async function handleAnalyze() {
     const batch = analysisBatch
     if (!archive?.baseline || batch.length === 0) return
+    const task = startArchive('关系档案', batch.length)
+    if (!task) return
     setRunning(true)
     setError(null)
     let stageId: string | null = null
     try {
+      await task.wait(task.signal)
       const resolved = await resolveSelection(selection)
       if (!resolved) {
-        setError('所选模型不可用，请先在模型管理中确认已保存 API Key 并选择受支持的模型')
-        return
+        throw new Error('所选模型不可用，请先在模型管理中确认已保存 API Key 并选择受支持的模型')
       }
+      task.patch({ model: resolved.model, stage: '登记阶段' })
       const timestamps = batch
         .map((message) => message.timestamp)
         .filter((value): value is number => value !== null)
@@ -671,8 +745,8 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
       })
       stageId = prepared.item.id
       if (prepared.item.status === 'completed') {
-        toast.show({ title: '这批消息已经分析完成，无需重复提交', tone: 'info' })
-        await reload()
+        task.done(prepared.item.reportId)
+        void reload().catch(() => setError('已完成，请重新打开档案刷新。'))
         return
       }
 
@@ -687,7 +761,10 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
         })
           .then((context) => context.text || null)
           .catch(() => null)
+        task.signal.throwIfAborted()
+        task.patch({ stage: '分析阶段变化', model: resolved.model })
         const detected = await detectChange({
+          signal: task.signal,
           scope: { token, contactId: contact.id, context: [contact.source, batch] },
           resolved,
           thinkingLevel,
@@ -719,8 +796,10 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
             usage: result.meta?.usage ?? null,
           })
         : null
+      task.signal.throwIfAborted()
+      task.patch({ stage: '保存阶段结果', stop: undefined })
       await saveStageSnapshots(stageId, batch, result, prepared.item.stageIndex)
-      await completeStage(token, contact.id, stageId, {
+      const saved = await completeStage(token, contact.id, stageId, {
         reportTitle: `${contact.displayName} · 阶段关系报告`,
         reportContent: reportContent ?? undefined,
         currentState: {
@@ -741,17 +820,12 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
         sourceId: prepared.item.id,
         thinkingLevel,
       }).catch(() => undefined)
-      toast.show({
-        title: `已处理 ${batch.length} 条消息：${changeLevelLabels[result.level]}`,
-        description: reportContent
-          ? '已生成阶段报告，历史报告保持不变。'
-          : '本次变化较小，只记录轻量结果。',
-        tone: 'success',
-      })
+      task.done(saved.reportId)
       setConsent(false)
-      if (reportContent) openReportContent(reportContent, '阶段关系报告')
-      await reload()
+      void reload().catch(() => setError('已保存，请重新打开档案刷新。'))
     } catch (cause) {
+      task.fail(cause)
+      if (task.signal.aborted) return
       const message = cause instanceof Error ? cause.message : '分析新增消息失败'
       setError(message)
       if (stageId) {
@@ -769,11 +843,25 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
   function openStageReport(stage: ArchiveStageRecord) {
     const report = stage.reportId ? reports.find((item) => item.id === stage.reportId) : undefined
     if (report && isReportContent(report.content)) {
-      openReportContent(report.content, report.title)
+      openReportContent(report.content, report.title, {
+        id: report.id,
+        title: report.title,
+        kind: report.reportKind === 'integrated' ? 'integrated' : 'stage',
+        createdAt: report.createdAt,
+        contactId: report.contactId,
+        content: report.content,
+      })
       return
     }
     if (isReportContent(stage.reportContent)) {
-      openReportContent(stage.reportContent, '阶段关系报告')
+      openReportContent(stage.reportContent, '阶段关系报告', {
+        id: `stage:${stage.id}`,
+        title: '阶段关系报告',
+        kind: stage.kind === 'integrated' ? 'integrated' : 'stage',
+        createdAt: stage.createdAt,
+        contactId: stage.contactId,
+        content: stage.reportContent,
+      })
       return
     }
     toast.show({ title: '没有找到对应的阶段报告', tone: 'warn' })
@@ -792,17 +880,18 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
       toast.show({ title: '这批消息已不存在，无法恢复分析', tone: 'warn' })
       return
     }
+    const task = startArchive('关系档案', batch.length, true)
+    if (!task) return
     setRetryingStageId(stage.id)
     setError(null)
-    let completed = false
     try {
+      await task.wait(task.signal)
       let result = persistedResultOf(stage)
       let resolved: Awaited<ReturnType<typeof resolveSelection>> = null
       if (!result) {
         resolved = await resolveSelection(selection)
         if (!resolved) {
-          setError('所选模型不可用，请先在模型管理中确认已保存 API Key 并选择受支持的模型')
-          return
+          throw new Error('所选模型不可用，请先在模型管理中确认已保存 API Key 并选择受支持的模型')
         }
         const memoryContext = await fetchMemoryContext(token, {
           kind: 'analysis',
@@ -811,7 +900,10 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
         })
           .then((context) => context.text || null)
           .catch(() => null)
+        task.signal.throwIfAborted()
+        task.patch({ stage: '分析阶段变化', model: resolved.model })
         const detected = await detectChange({
+          signal: task.signal,
           scope: { token, contactId: contact.id, context: [contact.source, batch] },
           resolved,
           thinkingLevel,
@@ -834,8 +926,7 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
       if (!reportContent && result.stageReport) {
         resolved = resolved ?? (await resolveSelection(selection))
         if (!resolved) {
-          setError('所选模型不可用，无法重建阶段报告')
-          return
+          throw new Error('所选模型不可用，无法重建阶段报告')
         }
         reportContent = buildStageReportContent({
           result,
@@ -853,8 +944,10 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
         })
       }
 
+      task.signal.throwIfAborted()
+      task.patch({ stage: '保存阶段结果', stop: undefined })
       await saveStageSnapshots(stage.id, batch, result, stage.stageIndex)
-      await completeStage(token, contact.id, stage.id, {
+      const saved = await completeStage(token, contact.id, stage.id, {
         reportTitle: `${contact.displayName} · 阶段关系报告`,
         reportContent: reportContent ?? undefined,
         currentState: {
@@ -877,19 +970,15 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
           thinkingLevel,
         }).catch(() => undefined)
       }
-      completed = true
-      toast.show({
-        title: `阶段 ${stage.stageIndex} 已恢复完成`,
-        description: reportContent ? '复用了已保存的结果，没有重复调用模型。' : '已记录轻量结果。',
-        tone: 'success',
-      })
-      if (reportContent) openReportContent(reportContent, '阶段关系报告')
-      await reload()
+      task.done(saved.reportId)
+      void reload().catch(() => setError('已保存，请重新打开档案刷新。'))
     } catch (cause) {
+      task.fail(cause)
+      if (task.signal.aborted) return
       const message = cause instanceof Error ? cause.message : '恢复分析失败'
       setError(message)
       // 阶段已经完成时，刷新等后续失败不能再把它改回失败状态。
-      if (!completed) {
+      if (!task.signal.aborted) {
         await patchStage(token, contact.id, stage.id, {
           status: 'failed',
           lastError: message,
@@ -965,6 +1054,17 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
   const baselineReport = archive.baselineReportId
     ? (reports.find((report) => report.id === archive.baselineReportId) ?? null)
     : null
+  const latestReadableReport = [...reports]
+    .filter((report) => report.contactId === contact.id && isReportContent(report.content))
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0]
+  const latestReportContent =
+    latestReadableReport && isReportContent(latestReadableReport.content)
+      ? restoreReportForDisplay(latestReadableReport.content)
+      : null
+  const latestRadarValues = latestReportContent ? radarSeriesOf(latestReportContent) : null
+  const latestRadarHasValue = Boolean(
+    latestRadarValues && relationRadarAxes.some((axis) => latestRadarValues[axis.key] !== null),
+  )
   const pendingTasks: Array<{ key: string; label: string; action: () => void }> = []
   if (unfinishedStages.length > 0) {
     pendingTasks.push({
@@ -1059,6 +1159,48 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
             </Card>
           ) : null}
 
+          {latestReportContent ? (
+            <Card className="flex flex-col gap-3 p-5">
+              <h3 className="text-sm font-semibold text-ink">最近一次关系分析</h3>
+              <p className="text-[15px] font-medium leading-relaxed text-ink">
+                {latestReportContent.headline}
+              </p>
+              <p className="text-[13px] leading-relaxed whitespace-pre-wrap text-ink-soft">
+                {latestReportContent.overview}
+              </p>
+              {latestReportContent.changeSummary ? (
+                <p className="text-[13px] leading-relaxed text-ink-soft">
+                  相比之前：{latestReportContent.changeSummary}
+                </p>
+              ) : null}
+              {latestReportContent.highlights ? (
+                <p className="text-[13px] leading-relaxed text-ink-soft">
+                  最值得关注：{latestReportContent.highlights}
+                </p>
+              ) : null}
+              {latestRadarHasValue && latestRadarValues ? (
+                <DimensionRadar
+                  className="mx-auto"
+                  axes={[...relationRadarAxes]}
+                  series={[
+                    {
+                      id: 'latest',
+                      label: '当前关系状态',
+                      color: 'var(--color-accent)',
+                      values: latestRadarValues,
+                    },
+                  ]}
+                  ariaLabel="最近一次关系雷达"
+                />
+              ) : null}
+              {latestReportContent.advice ? (
+                <p className="text-[13px] leading-relaxed text-ink-soft">
+                  近期建议：{latestReportContent.advice}
+                </p>
+              ) : null}
+            </Card>
+          ) : null}
+
           <Card className="flex flex-col gap-3 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-semibold text-ink">初始基线与最近阶段</h3>
@@ -1106,6 +1248,14 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                     openReportContent(
                       baselineReport.content as CloudReportContent,
                       baselineReport.title,
+                      {
+                        id: baselineReport.id,
+                        title: baselineReport.title,
+                        kind: 'stage',
+                        createdAt: baselineReport.createdAt,
+                        contactId: baselineReport.contactId,
+                        content: baselineReport.content as CloudReportContent,
+                      },
                     )
                   }
                 >
@@ -1118,11 +1268,8 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
               >
                 打开沟通顾问
               </Link>
-              <Button size="sm" variant="ghost" onClick={() => setTab('radar')}>
-                查看变化雷达
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setTab('timeline')}>
-                查看时间线
+              <Button size="sm" variant="ghost" onClick={() => setTab('stages')}>
+                查看阶段与报告
               </Button>
             </div>
           </Card>
@@ -1228,9 +1375,9 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
               size="sm"
               variant="ghost"
               className="self-start"
-              onClick={() => setTab('timeline')}
+              onClick={() => setTab('stages')}
             >
-              在时间线中回看
+              在阶段与报告中回看
             </Button>
           </Card>
 
@@ -1239,14 +1386,17 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
               <h3 className="text-sm font-semibold text-ink">关键维度</h3>
               <span className="text-[11px] text-ink-muted">行为指标，不是关系好坏评分</span>
             </div>
-            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            <OptionGroup
+              className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3"
+              value={selectedDimension ?? ''}
+            >
               {(activeRelationPoint?.metrics ?? []).map((metric) => (
                 <button
                   key={metric.key}
                   type="button"
                   onClick={() => {
                     setSelectedDimension(metric.key)
-                    setTab('radar')
+                    setTab('overview')
                   }}
                   data-selected={selectedDimension === metric.key}
                   className="option-card flex items-center justify-between gap-2 px-3 py-2 text-left"
@@ -1267,7 +1417,7 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                   </span>
                 </button>
               ))}
-            </div>
+            </OptionGroup>
           </Card>
 
           <Card className="flex flex-col gap-2 p-5">
@@ -1298,7 +1448,7 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
         </div>
       ) : null}
 
-      {tab === 'radar' ? (
+      {tab === 'overview' ? (
         <div
           {...tabPanelProps('archive-detail', 'radar')}
           className="flex flex-col gap-3 animate-fade-in"
@@ -1312,10 +1462,11 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
             {activeRelationPoint && relationBaselinePoint ? (
               <>
                 <div className="flex flex-col gap-2">
-                  <div
+                  <OptionGroup
                     className="flex flex-wrap items-center gap-1.5"
                     role="group"
                     aria-label="选择要查看的阶段"
+                    value={activeRelationPoint.id}
                   >
                     {relationHistory.map((point) => {
                       const active = point.id === activeRelationPoint.id
@@ -1330,7 +1481,7 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                         </ChoiceChip>
                       )
                     })}
-                  </div>
+                  </OptionGroup>
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-ink-muted">
                     <span>
                       {relationBaselinePoint.window.label} · 文本消息{' '}
@@ -1371,7 +1522,10 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                   </p>
                 ) : null}
 
-                <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                <OptionGroup
+                  className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3"
+                  value={selectedDimension ?? ''}
+                >
                   {activeRelationPoint.metrics.map((metric) => {
                     const statusRow = radarStatusByKey.get(metric.key)
                     const baseValue =
@@ -1418,7 +1572,7 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                       </button>
                     )
                   })}
-                </div>
+                </OptionGroup>
 
                 <div className="flex flex-col gap-1.5">
                   <h4 className="text-[12px] font-medium text-ink">历史阶段趋势</h4>
@@ -1498,7 +1652,7 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
         </div>
       ) : null}
 
-      {tab === 'timeline' ? (
+      {tab === 'stages' ? (
         <div
           {...tabPanelProps('archive-detail', 'timeline')}
           className="flex flex-col gap-3 animate-fade-in"
@@ -1510,7 +1664,12 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
               description="阶段事件与从真实消息聚合的事件。"
             />
             {timelineTypes.length > 0 ? (
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="事件类型筛选">
+              <OptionGroup
+                className="flex flex-wrap gap-1.5"
+                role="group"
+                aria-label="事件类型筛选"
+                value={timelineFilter}
+              >
                 <ChoiceChip
                   pressed={timelineFilter === 'all'}
                   onClick={() => setTimelineFilter('all')}
@@ -1528,7 +1687,7 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                     {timelineTypeLabels[type]}
                   </ChoiceChip>
                 ))}
-              </div>
+              </OptionGroup>
             ) : null}
             {filteredTimeline.length === 0 ? (
               <EmptyState
@@ -1618,7 +1777,7 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
         </div>
       ) : null}
 
-      {tab === 'mismatch' ? (
+      {tab === 'overview' ? (
         <div
           {...tabPanelProps('archive-detail', 'mismatch')}
           className="flex flex-col gap-3 animate-fade-in"
@@ -1745,7 +1904,14 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                   className="ml-auto"
                   onClick={() =>
                     isReportContent(baselineReport.content)
-                      ? openReportContent(baselineReport.content, baselineReport.title)
+                      ? openReportContent(baselineReport.content, baselineReport.title, {
+                          id: baselineReport.id,
+                          title: baselineReport.title,
+                          kind: 'stage',
+                          createdAt: baselineReport.createdAt,
+                          contactId: baselineReport.contactId,
+                          content: baselineReport.content,
+                        })
                       : toast.show({ title: '初始报告内容暂时无法展示', tone: 'warn' })
                   }
                 >
@@ -1908,7 +2074,14 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                       variant="ghost"
                       onClick={() =>
                         isReportContent(report.content)
-                          ? openReportContent(report.content, report.title)
+                          ? openReportContent(report.content, report.title, {
+                              id: report.id,
+                              title: report.title,
+                              kind: report.reportKind === 'integrated' ? 'integrated' : 'stage',
+                              createdAt: report.createdAt,
+                              contactId: report.contactId,
+                              content: report.content,
+                            })
                           : toast.show({ title: '这份报告内容无法展示', tone: 'warn' })
                       }
                     >
@@ -1955,7 +2128,15 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
                           variant="ghost"
                           onClick={() =>
                             isReportContent(report.content)
-                              ? openReportContent(report.content, report.title)
+                              ? openReportContent(report.content, report.title, {
+                                  id: report.id,
+                                  title: report.title,
+                                  kind:
+                                    report.reportKind === 'integrated' ? 'integrated' : 'history',
+                                  createdAt: report.createdAt,
+                                  contactId: contact.id,
+                                  content: report.content,
+                                })
                               : setRawReport({ title: report.title, content: report.content })
                           }
                         >
@@ -2168,28 +2349,51 @@ export function ArchivePanel({ contact }: { contact: CloudContactOverview }) {
 
       <Dialog
         open={viewing !== null}
-        onClose={() => setViewing(null)}
+        onClose={() => {
+          setViewing(null)
+          setViewingExport(null)
+        }}
         title={viewingTitle}
         size="lg"
       >
         {viewing ? (
-          <CloudReportView
-            content={viewing}
-            ownerId={contact.id}
-            // 身份区头像只取该联系人自身地址，不做同名或跨平台匹配。
-            identity={{
-              name: contact.displayName,
-              avatarUrl: contact.avatarUrl,
-              platform: contact.source,
-              isGroup: contact.kind === 'group',
-            }}
-            onViewEvidence={(ids) => {
-              setViewing(null)
-              openEvidence(ids)
-            }}
-          />
+          <div className="flex flex-col gap-3">
+            <div className="flex justify-end">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!viewingExport?.content}
+                onClick={() => viewingExport && setExportingReport([viewingExport])}
+              >
+                导出报告
+              </Button>
+            </div>
+            <CloudReportView
+              content={viewing}
+              ownerId={contact.id}
+              // 身份区头像只取该联系人自身地址，不做同名或跨平台匹配。
+              identity={{
+                name: contact.displayName,
+                avatarUrl: contact.avatarUrl,
+                platform: contact.source,
+                isGroup: contact.kind === 'group',
+              }}
+              onViewEvidence={(ids) => {
+                setViewing(null)
+                setViewingExport(null)
+                openEvidence(ids)
+              }}
+            />
+          </div>
         ) : null}
       </Dialog>
+      <ReportExportDialog
+        key={exportingReport?.map((item) => item.id).join(',') ?? 'closed'}
+        open={exportingReport !== null}
+        onClose={() => setExportingReport(null)}
+        contact={contact}
+        reports={exportingReport ?? []}
+      />
 
       <Dialog
         open={rawReport !== null}

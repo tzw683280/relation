@@ -16,6 +16,7 @@ export async function refreshProfiles(
   source: 'wechat' | 'qq',
   contacts: CloudContactOverview[],
   bindAccount?: string,
+  expectedAccount = bindAccount,
 ) {
   let account: string
   let partial = false
@@ -34,7 +35,7 @@ export async function refreshProfiles(
     if (
       !current.account ||
       current.status !== 'connected' ||
-      (bindAccount && bindAccount !== current.account)
+      (expectedAccount && expectedAccount !== current.account)
     )
       throw new Error('微信账号变化，请核对后重试')
     account = current.account
@@ -57,6 +58,7 @@ export async function refreshProfiles(
     if (!status.account || status.client !== 'verified' || status.login === 'not-logged-in')
       throw new Error('请先登录 QQ 后重试')
     account = status.account.uin
+    if (expectedAccount && account !== expectedAccount) throw new Error('QQ 账号变化，请重新检测')
     const sessions = await listQqSessions(token, signal, { account })
     for (const s of sessions.sessions)
       lookup.set(s.externalId, {

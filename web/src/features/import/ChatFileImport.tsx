@@ -1,3 +1,4 @@
+import { beginTask } from '@/features/tasks/tasks'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/Button'
@@ -27,13 +28,32 @@ export function ChatFileImport() {
   }
   async function save() {
     if (!data || busy) return
+    const task = beginTask({
+      key: 'chat-file',
+      kind: '文件导入',
+      stage: '核对来源并分批保存',
+      path: '/import?source=file',
+    })
+    if (!task) {
+      setNote('文件导入正在执行，请在任务中心查看。')
+      return
+    }
     setBusy(true)
     setNote('')
     try {
       const r = await saveChatFile(requireToken(), data)
+      task.finish('completed', {
+        stage: '已保存',
+        detail: '新增 ' + r.imported + ' 条，跳过重复 ' + r.duplicates + ' 条',
+      })
       setNote('已保存 ' + r.imported + ' 条，跳过重复 ' + r.duplicates + ' 条。')
       setData(undefined)
     } catch (e) {
+      task.finish(
+        'failed',
+        { detail: e instanceof Error ? e.message : '请重新选择文件，已写入消息会去重。' },
+        e,
+      )
       setNote((e instanceof Error ? e.message : '保存失败') + ' 已写入消息保留，可重新尝试。')
     } finally {
       setBusy(false)

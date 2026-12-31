@@ -3,6 +3,7 @@ import { Component, useEffect, useMemo, useRef, useState, type ReactNode } from 
 import { ContactAvatar } from '@/components/common/ContactAvatar'
 import { Button } from '@/components/ui/Button'
 import { ChoiceChip } from '@/components/ui/ChoiceChip'
+import { OptionGroup } from '@/components/ui/OptionGroup'
 import { Icon } from '@/components/ui/Icon'
 import { loadArchive } from '@/features/archive/cloud'
 import { fetchMessagesByIds } from '@/features/evidence/cloud'
@@ -410,7 +411,11 @@ function PortraitWorkspace({
               ) : null}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap gap-x-2 gap-y-1" aria-label="选择画像维度">
+              <OptionGroup
+                className="flex flex-wrap gap-x-2 gap-y-1"
+                aria-label="选择画像维度"
+                value={expanded ?? ''}
+              >
                 {roots.map((node) => (
                   <ChoiceChip
                     key={node.id}
@@ -427,7 +432,7 @@ function PortraitWorkspace({
                     {node.title}
                   </ChoiceChip>
                 ))}
-              </div>
+              </OptionGroup>
               {portrait.report ? (
                 <Button
                   variant="ghost"

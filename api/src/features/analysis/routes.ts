@@ -471,7 +471,7 @@ analysisRoutes.patch('/:id', async (c) => {
   if (recordUnit) params.push(body.dependsOn ?? null, unit)
   const result = await pool.query(
     `WITH updated AS (UPDATE analysis_sessions SET ${sets.join(', ')}, updated_at = now()
-     WHERE id = $1 AND user_id = $2 RETURNING ${SELECT_COLS})
+     WHERE id = $1 AND user_id = $2 ${body.status && body.status !== 'completed' ? "AND status <> 'completed'" : ''} RETURNING ${SELECT_COLS})
     ${recordUnit ? `, unit AS (
       INSERT INTO analysis_units(session_id,first_id,depends_on,ids)
       SELECT id, ($${params.length}::uuid[])[pos], $${params.length - 1}::uuid, ($${params.length}::uuid[])[pos:pos+step-1]

@@ -1,9 +1,10 @@
+import { randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { Pool } from 'pg'
 
 /**
@@ -142,5 +143,72 @@ describe('历史明文自动加密', () => {
     expect(result).toMatchObject({ skipped: false, converted: 0, failed: 0, remainingPlain: 0 })
     const after = await pool.query<{ content: string }>(`SELECT content FROM messages WHERE id = $1`, [MESSAGE])
     expect(after.rows[0]?.content).toBe(before.rows[0]?.content)
+  })
+
+  it('超过 1 MiB 的快照可落盘、回读和恢复，原有密文不会重复写入', async () => {
+    const { restoreEncryptionSnapshot, listAvailableFields } = await import('./field-encryption-migrate.js')
+    const text = randomBytes(1200 * 1024).toString('base64')
+    const existing = await pool.query('SELECT content FROM relationship_reports WHERE id = $1', [REPORT])
+    await pool.query('UPDATE messages SET content = $1 WHERE id = $2', [text, MESSAGE])
+    const result = await encryptHistoricalPlaintext()
+    expect(result).toMatchObject({ converted: 1, failed: 0, remainingPlain: 0 })
+    const file = path.join(tempRoot, 'data', 'backups', result.snapshot!)
+    expect((await stat(file)).size).toBeGreaterThan(1024 * 1024)
+    const message = await pool.query('SELECT content FROM messages WHERE id = $1', [MESSAGE])
+    expect(isEncryptedField(message.rows[0].content)).toBe(true)
+    expect(decryptText(message.rows[0].content) === text).toBe(true)
+    const kept = await pool.query('SELECT content FROM relationship_reports WHERE id = $1', [REPORT])
+    expect(kept.rows).toEqual(existing.rows)
+    await restoreEncryptionSnapshot(file, await listAvailableFields())
+    const restored = await pool.query('SELECT content FROM messages WHERE id = $1', [MESSAGE])
+    expect(restored.rows[0].content === text).toBe(true)
+    const report = await pool.query('SELECT content FROM relationship_reports WHERE id = $1', [REPORT])
+    expect(report.rows[0].content).toEqual(PLAIN_REPORT)
+  }, 30_000)
+
+  it.runIf(process.platform === 'win32')('快照被截断时不发布、不迁移，保留已有快照', async () => {
+    const backup = await import('../features/backup/protect-snapshot.js')
+    const dir = path.join(tempRoot, 'data', 'backups')
+    const files = await readdir(dir)
+    await pool.query('UPDATE messages SET content = $1 WHERE id = $2', [PLAIN_MESSAGE, MESSAGE])
+    const spy = vi.spyOn(backup, 'protectSnapshot').mockImplementationOnce(async (_, file) => {
+      await writeFile(file, Buffer.from([1, 2, 3]))
+    })
+    try {
+      await expect(encryptHistoricalPlaintext()).rejects.toThrow(/DPAPI/)
+      expect(await readdir(dir)).toEqual(files)
+      const row = await pool.query('SELECT content FROM messages WHERE id = $1', [MESSAGE])
+      expect(row.rows[0].content).toBe(PLAIN_MESSAGE)
+    } finally {
+      spy.mockRestore()
+    }
+  }, 15_000)
+
+  it('回读不一致时回滚同批写入，恢复后可继续且不重复迁移', async () => {
+    const { migrateField } = await import('./field-encryption-migrate.js')
+    const field = { table: 'messages', column: 'content', kind: 'text', idColumn: 'id' } as const
+    const second = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaf'
+    await pool.query('UPDATE messages SET content = $1 WHERE id = $2', [PLAIN_MESSAGE, MESSAGE])
+    await pool.query(
+      'INSERT INTO messages (id, user_id, conversation_id, content, sent_at) VALUES ($1,$2,$3,$4,now())',
+      [second, USER, CONVERSATION, '第二条'],
+    )
+    await pool.query(`
+      CREATE FUNCTION simulate_bad_write() RETURNS trigger AS $$
+      BEGIN
+        IF OLD.content = '第二条' THEN NEW.content := '错误写入'; END IF;
+        RETURN NEW;
+      END; $$ LANGUAGE plpgsql;
+      CREATE TRIGGER bad_write BEFORE UPDATE ON messages FOR EACH ROW EXECUTE FUNCTION simulate_bad_write();
+    `)
+    try {
+      await expect(migrateField(field, { plaintextOnly: true })).rejects.toThrow(/回读校验失败/)
+      const rows = await pool.query('SELECT content FROM messages ORDER BY id')
+      expect(rows.rows.map(row => row.content)).toEqual([PLAIN_MESSAGE, '第二条'])
+    } finally {
+      await pool.query('DROP TRIGGER bad_write ON messages; DROP FUNCTION simulate_bad_write()')
+    }
+    expect((await migrateField(field, { plaintextOnly: true, batch: 1 })).converted).toBe(2)
+    expect((await migrateField(field, { plaintextOnly: true })).converted).toBe(0)
   })
 })

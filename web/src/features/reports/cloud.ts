@@ -1,3 +1,4 @@
+import { retryLocal } from '@/lib/retry'
 import { apiRequest } from '@/lib/api-client'
 
 export interface CloudReport {
@@ -23,8 +24,9 @@ export async function listReports(
   projectId?: string,
   platform?: 'wechat' | 'qq',
   contactId?: string,
+  view?: string,
 ): Promise<CloudReport[]> {
-  return (await reportPage(token, limit, projectId, platform, contactId)).items
+  return (await reportPage(token, limit, projectId, platform, contactId, 0, view)).items
 }
 
 export async function reportPage(
@@ -34,16 +36,21 @@ export async function reportPage(
   platform?: 'wechat' | 'qq',
   contactId?: string,
   offset = 0,
+  view?: string,
+  reportId?: string,
 ) {
   const search = new URLSearchParams({ limit: String(Math.min(Math.max(limit, 1), 500)) })
+  if (view) search.set('view', view)
+  if (reportId) search.set('reportId', reportId)
   if (offset) search.set('offset', String(offset))
   if (projectId) search.set('projectId', projectId)
   if (platform) search.set('platform', platform)
   if (contactId) search.set('contactId', contactId)
-  const data = await apiRequest<{ items: CloudReport[]; total?: number }>(
+  const data = await apiRequest<{ items: CloudReport[]; total?: number; scoped?: boolean }>(
     `/api/v1/reports?${search.toString()}`,
     { token },
   )
+  if (view && !data.scoped) throw new Error('请重启本机 API 以启用账号隔离')
   return data
 }
 
@@ -69,10 +76,13 @@ export interface SaveReportInput {
 
 /** 保存整合报告；原始批次报告保持独立，不会被删除或覆盖。 */
 export async function saveReport(token: string, input: SaveReportInput): Promise<CloudReport> {
-  const data = await apiRequest<{ item: CloudReport }>('/api/v1/reports', {
-    method: 'POST',
-    token,
-    body: { status: 'completed', ...input },
-  })
+  const operationId = input.reportKind === 'integrated' ? crypto.randomUUID() : undefined
+  const save = () =>
+    apiRequest<{ item: CloudReport }>('/api/v1/reports', {
+      method: 'POST',
+      token,
+      body: { status: 'completed', ...input, operationId },
+    })
+  const data = await (operationId ? retryLocal(save) : save())
   return data.item
 }

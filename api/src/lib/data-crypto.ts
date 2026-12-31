@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import {
   createCipheriv,
   createDecipheriv,
@@ -9,6 +9,7 @@ import path from 'node:path'
 import process from 'node:process'
 
 import { config } from '../config.js'
+import { dpapiCommand } from './dpapi.js'
 
 /**
  * 敏感字段应用层加密（AES-256-GCM）。
@@ -63,25 +64,21 @@ function dpapiAvailable(): boolean {
 }
 
 function dpapiTransform(payload: Buffer, protect: boolean): Buffer {
-  const method = protect ? 'Protect' : 'Unprotect'
-  const script = [
-    'Add-Type -AssemblyName System.Security',
-    '$raw = [Console]::In.ReadToEnd().Trim()',
-    '$bytes = [Convert]::FromBase64String($raw)',
-    `$out = [Security.Cryptography.ProtectedData]::${method}($bytes, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)`,
-    '[Console]::Out.Write([Convert]::ToBase64String($out))',
-  ].join('; ')
-  const output = execFileSync(
-    'powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-Command', script],
-    {
-      input: payload.toString('base64'),
-      timeout: 30_000,
-      windowsHide: true,
-      encoding: 'utf8',
-    },
-  )
-  return Buffer.from(String(output).trim(), 'base64')
+  // 密钥及旧快照仍为同一 DPAPI 二进制格式。按输入大小预留封装余量，
+  // 避免 Base64 膨胀和 Node 同步子进程默认的 1 MiB 输出上限。
+  const { program, args } = dpapiCommand(protect ? 'Protect' : 'Unprotect')
+  const result = spawnSync(program, args, {
+    input: payload,
+    maxBuffer: payload.length + 1024 * 1024,
+    timeout: 120_000,
+    windowsHide: true,
+    stdio: ['pipe', 'pipe', 'ignore'],
+  })
+  if (result.error || result.status !== 0 || !result.stdout?.length) {
+    const code = (result.error as NodeJS.ErrnoException | undefined)?.code ?? result.status
+    throw new Error(`DPAPI ${protect ? '保护' : '还原'}失败（${code ?? '中断'}）`)
+  }
+  return result.stdout
 }
 
 function wrapKey(raw: Buffer): string {
@@ -211,23 +208,28 @@ export function encryptText(plain: string | null | undefined): string | null {
   return `${CIPHER_PREFIX}${id}:${payload.toString('base64')}`
 }
 
+/** 迁移与快照必须严格还原，不能将界面占位符写入备份。 */
+export function decryptFieldStrict(value: string): string {
+  const id = ciphertextKeyId(value)
+  const key = keyFor(id)
+  const payload = Buffer.from(value.slice(CIPHER_PREFIX.length + id.length + 1), 'base64')
+  // 空字符串加密后只有 IV+TAG，没有密文体；长度不足才视为损坏。
+  if (payload.length < IV_LENGTH + TAG_LENGTH) throw new Error('密文长度异常')
+  const iv = payload.subarray(0, IV_LENGTH)
+  const tag = payload.subarray(IV_LENGTH, IV_LENGTH + TAG_LENGTH)
+  const ciphertext = payload.subarray(IV_LENGTH + TAG_LENGTH)
+  const decipher = createDecipheriv('aes-256-gcm', key, iv)
+  decipher.setAAD(AAD)
+  decipher.setAuthTag(tag)
+  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8')
+}
+
 /** 解密文本；历史明文与空值原样返回；密钥不匹配时返回占位符并告警。 */
 export function decryptText(value: string | null | undefined): string | null {
   if (value === null || value === undefined) return null
   if (!isEncryptedField(value)) return value
   try {
-    const id = ciphertextKeyId(value)
-    const key = keyFor(id)
-    const payload = Buffer.from(value.slice(CIPHER_PREFIX.length + id.length + 1), 'base64')
-    // 空字符串加密后只有 IV+TAG，没有密文体；长度不足才视为损坏。
-    if (payload.length < IV_LENGTH + TAG_LENGTH) throw new Error('密文长度异常')
-    const iv = payload.subarray(0, IV_LENGTH)
-    const tag = payload.subarray(IV_LENGTH, IV_LENGTH + TAG_LENGTH)
-    const ciphertext = payload.subarray(IV_LENGTH + TAG_LENGTH)
-    const decipher = createDecipheriv('aes-256-gcm', key, iv)
-    decipher.setAAD(AAD)
-    decipher.setAuthTag(tag)
-    return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8')
+    return decryptFieldStrict(value)
   } catch {
     warn('字段解密失败：密钥缺失或不匹配，已返回占位内容（原始数据未被修改）')
     return '[内容无法解密]'

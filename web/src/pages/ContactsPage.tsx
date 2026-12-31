@@ -14,10 +14,11 @@ import { Button } from '@/components/ui/Button'
 import { Icon } from '@/components/ui/Icon'
 import { Input } from '@/components/ui/Input'
 import { Tabs } from '@/components/ui/Tabs'
-import { PlatformSwitcher } from '@/components/layout/Topbar'
+import { useAccountView } from '@/features/contacts/account-view'
 import { ContactAvatar } from '@/components/common/ContactAvatar'
 import { PageHeader } from '@/components/common/PageHeader'
 import { EmptyState } from '@/components/ui/EmptyState'
+import { LiquidIndicator } from '@/components/ui/LiquidIndicator'
 import { usePlatformStore, platformLabels } from '@/store/usePlatformStore'
 
 type Filter = 'all' | 'direct' | 'group'
@@ -62,6 +63,7 @@ function formatTime(iso: string | null): string {
 }
 
 export function ContactsPage() {
+  const scope = useAccountView()
   const authenticated = useAuthStore((state) => state.status === 'authenticated')
   const platform = usePlatformStore((state) => state.platform)
   const [query, setQuery] = useState('')
@@ -76,14 +78,21 @@ export function ContactsPage() {
   const load = useCallback(
     async (sync?: CloudContactOverview[]) => {
       const request = ++requestId.current
-      if (!authenticated) return
+      if (!authenticated || !scope?.view) return
       setLoading(true)
       setError(null)
       try {
-        if (sync) {
+        if (sync && !(await scope.verify())) return
+        if (sync && scope.live) {
           setNotice('')
           try {
-            const summary = await refreshProfiles(requireToken(), platform, sync)
+            const summary = await refreshProfiles(
+              requireToken(),
+              platform,
+              sync,
+              undefined,
+              scope.view.slice(8),
+            )
             if (request === requestId.current) setNotice(summary)
           } catch (cause) {
             if (request === requestId.current)
@@ -92,14 +101,20 @@ export function ContactsPage() {
               )
           }
         } else setNotice('')
-        const nextItems = await listContactOverview(requireToken(), platform)
+        const nextItems = await listContactOverview(requireToken(), platform, undefined, scope.view)
         // 快速来回切换平台时，丢弃已经过期的请求结果。
         if (request !== requestId.current || usePlatformStore.getState().platform !== platform)
           return
         setItems(nextItems)
+        if (sync && !scope.live)
+          setNotice(
+            JSON.stringify(sync) === JSON.stringify(nextItems)
+              ? '本机资料没有变化'
+              : '本机资料已更新',
+          )
         // 历史联系人缺头像时静默补全，无需重新导入。
-        if (nextItems.some((contact) => !contact.avatarUrl)) {
-          void maybeRepairContactAvatars(platform).then((repaired) => {
+        if (scope.live && nextItems.some((contact) => !contact.avatarUrl)) {
+          void maybeRepairContactAvatars(platform, scope.view).then((repaired) => {
             if (repaired > 0 && usePlatformStore.getState().platform === platform) {
               setReloadKey((value) => value + 1)
             }
@@ -113,7 +128,7 @@ export function ContactsPage() {
         if (request === requestId.current) setLoading(false)
       }
     },
-    [authenticated, platform],
+    [authenticated, platform, scope],
   )
 
   useEffect(() => {
@@ -170,7 +185,6 @@ export function ContactsPage() {
           </div>
         }
       />
-      <PlatformSwitcher />
       {error && items.length === 0 && (
         <p role="alert" className="text-danger">
           {error}{' '}
@@ -189,8 +203,16 @@ export function ContactsPage() {
       ) : items.length === 0 && !loading ? (
         <EmptyState
           icon="users"
-          title={`${platformLabels[platform]}还没有联系人`}
-          description={`导入${platformLabels[platform]}聊天记录后即可查看。`}
+          title={
+            scope?.view === 'local'
+              ? '暂无文件或未绑定联系人'
+              : `此${platformLabels[platform]}账号还没有联系人`
+          }
+          description={
+            scope?.view === 'local'
+              ? '旧微信记录可在详情中确认归属。'
+              : `导入${platformLabels[platform]}聊天记录后即可查看。`
+          }
           action={
             <Link to={routes.import} className={linkButtonClass('primary', 'sm')}>
               去导入{platformLabels[platform]}聊天记录
@@ -269,56 +291,59 @@ export function ContactsPage() {
               />
             )
           ) : (
-            <ul className="surface-plain divide-y divide-line overflow-hidden rounded-lg">
-              {contacts.map((contact) => {
-                const statusKey = statusOf(contact)
-                const status = statusCopy[statusKey]
-                return (
-                  <li key={contact.id}>
-                    <Link
-                      to={routes.contactDetail(contact.id)}
-                      className="contact-row flex items-center gap-4 px-4 py-3.5"
-                    >
-                      <ContactAvatar
-                        name={contact.displayName}
-                        avatarUrl={contact.avatarUrl}
-                        platform={contact.source}
-                        size="lg"
-                        isGroup={contact.kind === 'group'}
-                        showPlatformBadge
-                      />
-                      <div className="flex min-w-0 flex-1 flex-col gap-1">
-                        <div className="flex min-w-0 flex-wrap items-center gap-2">
-                          <span className="truncate text-sm font-semibold text-ink">
-                            {contact.displayName}
-                          </span>
-                          <Badge tone={contact.kind === 'group' ? 'sage' : 'mist'}>
-                            {contact.kind === 'group' ? '群聊' : '单聊'}
-                          </Badge>
-                          {contact.source !== platform ? (
-                            <Badge tone="outline">
-                              {platformLabelsBySource[contact.source] ?? contact.source}
+            <div className="option-group surface-plain overflow-hidden rounded-lg">
+              <LiquidIndicator value={platform} />
+              <ul className="divide-y divide-line">
+                {contacts.map((contact) => {
+                  const statusKey = statusOf(contact)
+                  const status = statusCopy[statusKey]
+                  return (
+                    <li key={contact.id}>
+                      <Link
+                        to={routes.contactDetail(contact.id)}
+                        className="contact-row flex items-center gap-4 px-4 py-3.5"
+                      >
+                        <ContactAvatar
+                          name={contact.displayName}
+                          avatarUrl={contact.avatarUrl}
+                          platform={contact.source}
+                          size="lg"
+                          isGroup={contact.kind === 'group'}
+                          showPlatformBadge
+                        />
+                        <div className="flex min-w-0 flex-1 flex-col gap-1">
+                          <div className="flex min-w-0 flex-wrap items-center gap-2">
+                            <span className="truncate text-sm font-semibold text-ink">
+                              {contact.displayName}
+                            </span>
+                            <Badge tone={contact.kind === 'group' ? 'sage' : 'mist'}>
+                              {contact.kind === 'group' ? '群聊' : '单聊'}
                             </Badge>
-                          ) : null}
-                          {sourceUnavailable(contact) ? (
-                            <Badge tone="warn">来源已删除 · 仅保留本机档案</Badge>
-                          ) : null}
+                            {contact.source !== platform ? (
+                              <Badge tone="outline">
+                                {platformLabelsBySource[contact.source] ?? contact.source}
+                              </Badge>
+                            ) : null}
+                            {sourceUnavailable(contact) ? (
+                              <Badge tone="warn">来源已删除 · 仅保留本机档案</Badge>
+                            ) : null}
+                          </div>
+                          <span className="truncate text-[12px] text-ink-muted">
+                            {contact.remark ? `备注：${contact.remark} · ` : ''}
+                            {contact.messageCount.toLocaleString('zh-CN')} 条消息 · 最近{' '}
+                            {formatTime(contact.lastMessageAt)}
+                          </span>
                         </div>
-                        <span className="truncate text-[12px] text-ink-muted">
-                          {contact.remark ? `备注：${contact.remark} · ` : ''}
-                          {contact.messageCount.toLocaleString('zh-CN')} 条消息 · 最近{' '}
-                          {formatTime(contact.lastMessageAt)}
-                        </span>
-                      </div>
-                      <Badge tone={status.tone} dot className="shrink-0">
-                        {status.label}
-                      </Badge>
-                      <Icon name="chevronRight" size={15} className="shrink-0 text-ink-muted" />
-                    </Link>
-                  </li>
-                )
-              })}
-            </ul>
+                        <Badge tone={status.tone} dot className="shrink-0">
+                          {status.label}
+                        </Badge>
+                        <Icon name="chevronRight" size={15} className="shrink-0 text-ink-muted" />
+                      </Link>
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
           )}
         </>
       )}

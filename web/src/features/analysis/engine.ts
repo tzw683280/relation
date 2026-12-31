@@ -1,5 +1,6 @@
 import { historyForReport } from './contact-history'
 import { digest, type Scope } from './reuse'
+import { retryLocal } from '@/lib/retry'
 import { apiRequest } from '@/lib/api-client'
 import {
   analysisProfile,
@@ -157,14 +158,19 @@ export async function fetchAllContactMessages(
       limit: String(PAGE_SIZE),
       offset: String(offset),
     })
-    const data = await apiRequest<{ items: CloudMessage[]; total: number }>(
-      `/api/v1/messages?${search.toString()}`,
-      { token, signal },
+    const data = await retryLocal(
+      () =>
+        apiRequest<{ items: CloudMessage[]; total: number }>(
+          `/api/v1/messages?${search.toString()}`,
+          { token, signal },
+        ),
+      signal,
     )
     total = data.total
     items.push(...data.items)
     offset += data.items.length
-    if (data.items.length === 0 || data.items.length < PAGE_SIZE || offset >= total) break
+    if (offset >= total) break
+    if (!data.items.length) throw new Error('消息分页不完整，请核对会话后重试')
   }
   return items
 }
@@ -195,10 +201,14 @@ export async function loadSessionMessages(
       const query = new URLSearchParams({ ids: ids.join(',') })
       if (session.contactId) query.set('contactId', session.contactId)
       if (session.conversationId) query.set('conversationId', session.conversationId)
-      const data = await apiRequest<{ items: CloudMessage[] }>(`/api/v1/messages?${query}`, {
-        token,
+      const data = await retryLocal(
+        () =>
+          apiRequest<{ items: CloudMessage[] }>(`/api/v1/messages?${query}`, {
+            token,
+            signal,
+          }),
         signal,
-      })
+      )
       for (const item of data.items) {
         if (
           item.contactId !== session.contactId ||
@@ -375,6 +385,7 @@ export async function readSession(input: RunSessionInput): Promise<ReadSessionRe
   const startIndex = plan.ranges.findIndex((range) => range.to > cursor)
   const begin = startIndex === -1 ? plan.ranges.length : startIndex
   for (let index = begin; index < plan.ranges.length; index += 1) {
+    signal?.throwIfAborted()
     const range = plan.ranges[index]
     if (!range) continue
     // 游标一定落在分段边界上；若外部写入的进度不在边界，也从游标处续读，避免重复发送。
@@ -421,6 +432,12 @@ export async function readSession(input: RunSessionInput): Promise<ReadSessionRe
           ...entry,
           observations: result.observations,
           claims: result.claims,
+          ...(result.background ? { background: result.background } : {}),
+          ...(result.interaction ? { interaction: result.interaction } : {}),
+          ...(result.events?.length ? { events: result.events } : {}),
+          ...(result.unresolved?.length ? { unresolved: result.unresolved } : {}),
+          ...(result.updates?.length ? { updates: result.updates } : {}),
+          ...(result.quotes?.length ? { quotes: result.quotes } : {}),
         },
       ]
     } catch (error) {
@@ -442,24 +459,27 @@ export async function readSession(input: RunSessionInput): Promise<ReadSessionRe
     }
     cursor = range.to
 
-    session = await updateSession(token, session.id, {
-      cursor,
-      memory,
-      status: 'reading',
-      requests,
-      provider: provider.config.providerId,
-      model: provider.model,
-      messageTotal: messages.length,
-      // 记录本批真正发送给模型的消息，供关系档案精确判断覆盖范围。
-      analyzedMessageIds: chunk.map((message) => message.id),
-      dependsOn:
-        session.source === 'contact' && memory.at(-2)?.observations.length
-          ? messages[memory.at(-2)!.from]?.id
-          : undefined,
-      lastError: null,
-    })
+    session = await retryLocal(() =>
+      updateSession(token, session.id, {
+        cursor,
+        memory,
+        status: 'reading',
+        requests,
+        provider: provider.config.providerId,
+        model: provider.model,
+        messageTotal: messages.length,
+        // 记录本批真正发送给模型的消息，供关系档案精确判断覆盖范围。
+        analyzedMessageIds: chunk.map((message) => message.id),
+        dependsOn:
+          session.source === 'contact' && memory.at(-2)?.observations.length
+            ? messages[memory.at(-2)!.from]?.id
+            : undefined,
+        lastError: null,
+      }),
+    )
     onSession?.(session)
     onProgress?.(cursor, messages.length)
+    signal?.throwIfAborted()
   }
 
   return { session: { ...session, contactInput: input.session.contactInput }, messages }
@@ -645,12 +665,14 @@ async function persistGeneratedReport(args: {
 
   let draftSaved = false
   try {
-    const saving = await updateSession(token, session.id, {
-      status: 'saving',
-      reportDraft: report,
-      requests,
-      lastError: null,
-    })
+    const saving = await retryLocal(() =>
+      updateSession(token, session.id, {
+        status: 'saving',
+        reportDraft: report,
+        requests,
+        lastError: null,
+      }),
+    )
     draftSaved = true
     onSession?.(saving)
   } catch {
@@ -666,34 +688,52 @@ async function persistGeneratedReport(args: {
     300,
   )
   try {
-    const saved = await apiRequest<{ item: { id: string } }>('/api/v1/reports', {
-      method: 'POST',
-      token,
-      body: {
-        analysisSessionId: session.id,
-        contactId: session.contactId,
-        conversationId: session.conversationId,
-        projectId: session.projectId,
-        title,
-        content: report,
-        modelProvider: report.model.providerId,
-        modelName: report.model.model,
-        status: 'completed',
-        reportKind: 'single',
-      },
-    })
+    const saved = await retryLocal(() =>
+      apiRequest<{ item: { id: string } }>('/api/v1/reports', {
+        method: 'POST',
+        token,
+        body: {
+          analysisSessionId: session.id,
+          contactId: session.contactId,
+          conversationId: session.conversationId,
+          projectId: session.projectId,
+          title,
+          content: report,
+          modelProvider: report.model.providerId,
+          modelName: report.model.model,
+          status: 'completed',
+          reportKind: 'single',
+        },
+      }),
+    )
 
-    const completed = await updateSession(token, session.id, {
-      status: 'completed',
-      reportId: saved.item.id,
-      requests,
-      reportDraft: null,
-      lastError: null,
-      ...(analyzedMessageIds ? { analyzedMessageIds } : {}),
-    })
+    const completed = await retryLocal(() =>
+      updateSession(token, session.id, {
+        status: 'completed',
+        reportId: saved.item.id,
+        requests,
+        reportDraft: null,
+        lastError: null,
+        ...(analyzedMessageIds ? { analyzedMessageIds } : {}),
+      }),
+    )
     onSession?.(completed)
     return { reportId: saved.item.id, report, analyzedMessageIds }
   } catch (cause) {
+    // A lost PATCH response may hide a committed transaction. Never downgrade that session.
+    try {
+      const current = await getSession(token, session.id)
+      if (
+        current?.status === 'completed' &&
+        current.reportId &&
+        current.fingerprint === session.fingerprint
+      ) {
+        onSession?.(current)
+        return { reportId: current.reportId, report, analyzedMessageIds }
+      }
+    } catch {
+      /* Offline: the draft and idempotent report ID are the recovery path. */
+    }
     const failure = new AnalysisFailure({
       stage: 'save',
       kind: 'http',
@@ -771,7 +811,9 @@ export async function runAnalysisSession(input: RunSessionInput): Promise<Engine
   if (input.session.status === 'saving') {
     return saveSessionReport(input)
   }
+  input.signal?.throwIfAborted()
   const read = await readSession(input)
+  input.signal?.throwIfAborted()
   return writeSessionReport({ ...input, session: read.session, messages: read.messages })
 }
 

@@ -10,6 +10,7 @@ import {
   updateTodo,
 } from '@/features/todos/cloud'
 import { useTodoBadgeStore } from '@/features/todos/store'
+import { useAccountView } from '@/features/contacts/account-view'
 import { usePlatformStore } from '@/store/usePlatformStore'
 import { listContactOverview, type CloudContactOverview } from '@/features/import/cloud'
 import { CandidateList } from '@/features/todos/CandidateList'
@@ -176,6 +177,7 @@ function TodoCard({
 }
 
 export function TodosWorkbench({ contactId }: { contactId?: string } = {}) {
+  const view = useAccountView()?.view
   const authenticated = useAuthStore((state) => state.status === 'authenticated')
   const [now, setNow] = useState(Date.now)
   const [tab, setTab] = useState<TabValue>('overview')
@@ -212,9 +214,9 @@ export function TodosWorkbench({ contactId }: { contactId?: string } = {}) {
     try {
       const token = requireToken()
       const [items, pendingCandidates, countsData] = await Promise.all([
-        listTodos(token, { platform, contactId }),
-        listPendingCandidates(token, platform, contactId),
-        loadTodoCounts(token, platform, contactId),
+        listTodos(token, { platform, contactId, view }),
+        listPendingCandidates(token, platform, contactId, view),
+        loadTodoCounts(token, platform, contactId, view),
       ])
       // 快速来回切换平台时，丢弃已经过期的请求结果。
       if (usePlatformStore.getState().platform !== platform) return
@@ -222,14 +224,13 @@ export function TodosWorkbench({ contactId }: { contactId?: string } = {}) {
       setCandidates(pendingCandidates.filter((item) => !contactId || item.contactId === contactId))
       setCounts(countsData)
       // 导航红点与页面数据来自同一份真实计数。
-      if (contactId) void useTodoBadgeStore.getState().refresh()
-      else useTodoBadgeStore.setState({ uncompleted: countsData.uncompleted, loaded: true })
+      void useTodoBadgeStore.getState().refresh()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '读取待办失败')
     } finally {
       setLoading(false)
     }
-  }, [authenticated, platform, contactId])
+  }, [authenticated, platform, contactId, view])
 
   useEffect(() => {
     const task = setTimeout(() => void load(), 0)
@@ -255,7 +256,7 @@ export function TodosWorkbench({ contactId }: { contactId?: string } = {}) {
     const task = window.setTimeout(() => {
       void (async () => {
         try {
-          const overview = await listContactOverview(requireToken(), platform)
+          const overview = await listContactOverview(requireToken(), platform, contactId, view)
           // 快速来回切换平台时，丢弃已经过期的请求结果，避免跨平台复用头像。
           if (cancelled || usePlatformStore.getState().platform !== platform) return
           setContacts(new Map(overview.map((item) => [item.id, item])))
@@ -269,7 +270,7 @@ export function TodosWorkbench({ contactId }: { contactId?: string } = {}) {
       cancelled = true
       window.clearTimeout(task)
     }
-  }, [authenticated, platform])
+  }, [authenticated, platform, contactId, view])
 
   useEffect(() => {
     const task = setInterval(() => setNow(Date.now()), 60_000)

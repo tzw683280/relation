@@ -44,10 +44,10 @@ export async function historyForReport(
     const examples: string[] = []
     const claims = report.sections.flatMap((section) =>
       section.claims.flatMap((claim) => {
-        const refs = claim.evidence.map((e) => e.messageId)
-        if (refs.some((id) => !valid.has(id)) || (!refs.length && valid.size !== ids.length))
-          return []
+        const refs = claim.evidence.map((e) => e.messageId).filter((id) => valid.has(id))
+        if (claim.evidence.length > 0 && refs.length === 0 && valid.size !== ids.length) return []
         for (const e of claim.evidence) {
+          if (!valid.has(e.messageId)) continue
           if (excerpts.size >= 6 || excerpts.has(e.messageId) || !e.text) continue
           excerpts.add(e.messageId)
           examples.push(`历史依据 [${e.messageId}] ${e.timeLabel} ${e.sender}：${e.text}`)
@@ -70,10 +70,14 @@ export async function historyForReport(
       fromAt: report.scope.firstAt,
       toAt: report.scope.lastAt,
       claims,
-      observations:
-        valid.size === ids.length
-          ? [report.headline, report.overview, ...report.limitations, ...examples].filter(Boolean)
-          : examples,
+      observations: [
+        report.headline,
+        report.overview,
+        report.changeSummary,
+        report.narrative,
+        ...(valid.size === ids.length ? report.limitations : []),
+        ...examples,
+      ].filter((item): item is string => Boolean(item)),
     })
     for (const id of valid) seen.add(id)
   }

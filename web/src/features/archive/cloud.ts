@@ -1,3 +1,4 @@
+import { retryLocal } from '@/lib/retry'
 import { apiRequest } from '@/lib/api-client'
 import type {
   ArchiveChangeResult,
@@ -158,9 +159,11 @@ export async function patchStage(
     currentState?: ArchiveState
   },
 ): Promise<ArchiveStageRecord> {
-  const data = await apiRequest<{ item: ArchiveStageRecord }>(
-    `/api/v1/archives/${encodeURIComponent(contactId)}/stages/${encodeURIComponent(stageId)}`,
-    { method: 'PATCH', token, body: input },
+  const data = await retryLocal(() =>
+    apiRequest<{ item: ArchiveStageRecord }>(
+      `/api/v1/archives/${encodeURIComponent(contactId)}/stages/${encodeURIComponent(stageId)}`,
+      { method: 'PATCH', token, body: input },
+    ),
   )
   return data.item
 }
@@ -179,8 +182,10 @@ export async function completeStage(
     currentState?: ArchiveState
   },
 ): Promise<{ item: ArchiveStageRecord; duplicate: boolean; reportId: string | null }> {
-  return apiRequest<{ item: ArchiveStageRecord; duplicate: boolean; reportId: string | null }>(
-    `/api/v1/archives/${encodeURIComponent(contactId)}/stages/${encodeURIComponent(stageId)}/complete`,
-    { method: 'POST', token, body: input },
+  return retryLocal(() =>
+    apiRequest<{ item: ArchiveStageRecord; duplicate: boolean; reportId: string | null }>(
+      `/api/v1/archives/${encodeURIComponent(contactId)}/stages/${encodeURIComponent(stageId)}/complete`,
+      { method: 'POST', token, body: input },
+    ),
   )
 }

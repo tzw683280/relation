@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { ComponentPropsWithRef, ReactNode } from 'react'
 
 import { cn } from '@/lib/cn'
 import { Icon, type IconName } from '@/components/ui/Icon'
+import { LiquidIndicator } from '@/components/ui/LiquidIndicator'
 
 const controlBase =
   'field-inset w-full rounded-md border text-ink placeholder:text-ink-muted transition-[border-color,box-shadow,background-color] duration-150 ease-[var(--ease-soft)] focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent/12 disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-ink-muted'
@@ -301,15 +302,18 @@ export function Select({
                     (above ? rect.top : window.innerHeight - rect.bottom) - 12,
                   ),
                 }}
-                className="fixed z-[120] overflow-y-auto overscroll-contain glass-strong pop-panel rounded-lg p-1.5 text-sm text-ink"
+                className="select-menu fixed z-[120] overflow-y-auto overscroll-contain glass-strong pop-panel rounded-lg p-1.5 text-sm text-ink"
               >
+                <LiquidIndicator value={String(menu.active)} />
                 {options.map((opt, i) => {
                   const disabled = opt.matches(':disabled')
                   const group = opt.closest('optgroup')
                   return (
-                    <div key={i}>
+                    <Fragment key={i}>
                       {group && group.firstElementChild === opt && (
-                        <div className="px-3 pt-3 pb-1 text-xs text-ink-muted">{group.label}</div>
+                        <div className="relative z-[1] px-3 pt-3 pb-1 text-xs text-ink-muted">
+                          {group.label}
+                        </div>
                       )}
                       <div
                         id={autoId + '-option-' + i}
@@ -318,6 +322,9 @@ export function Select({
                         aria-selected={opt.selected}
                         aria-disabled={disabled}
                         data-active={menu.active === i}
+                        onMouseEnter={() => {
+                          if (!disabled) setMenu({ ...menu, active: i })
+                        }}
                         onKeyDown={(event) => {
                           if (event.key === 'Enter' || event.key === ' ') {
                             event.preventDefault()
@@ -329,7 +336,7 @@ export function Select({
                           choose(i)
                         }}
                         className={cn(
-                          'option-row flex items-center justify-between gap-2 px-3 py-2.5 break-words transition-colors',
+                          'option-row relative z-[1] flex items-center justify-between gap-2 px-3 py-2.5 break-words transition-colors',
                           disabled
                             ? 'cursor-not-allowed text-ink-muted opacity-60'
                             : 'cursor-pointer',
@@ -339,7 +346,7 @@ export function Select({
                         <span className="min-w-0 break-all">{opt.label}</span>
                         {opt.selected && <span aria-hidden>✓</span>}
                       </div>
-                    </div>
+                    </Fragment>
                   )
                 })}
               </div>,

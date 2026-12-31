@@ -20,8 +20,10 @@ export async function loadTodoCounts(
   token: string,
   platform?: 'wechat' | 'qq',
   contactId?: string,
+  view?: string,
 ): Promise<TodoCounts> {
   const search = new URLSearchParams()
+  if (view) search.set('view', view)
   if (contactId) search.set('contactId', contactId)
   if (platform) search.set('platform', platform)
   const query = search.toString()
@@ -52,6 +54,7 @@ export async function listTodos(
     category?: TodoCategory
     contactId?: string
     platform?: 'wechat' | 'qq'
+    view?: string
   } = {},
 ): Promise<Todo[]> {
   const search = new URLSearchParams()
@@ -59,6 +62,7 @@ export async function listTodos(
   if (params.category) search.set('category', params.category)
   if (params.contactId) search.set('contactId', params.contactId)
   if (params.platform) search.set('platform', params.platform)
+  if (params.view) search.set('view', params.view)
   return allPages<Todo>(token, '/api/v1/todos', search)
 }
 
@@ -109,8 +113,10 @@ export async function listScanTargets(
   token: string,
   platform?: 'wechat' | 'qq',
   contactId?: string,
+  view?: string,
 ): Promise<ScanTarget[]> {
   const search = new URLSearchParams()
+  if (view) search.set('view', view)
   if (contactId) search.set('contactId', contactId)
   if (platform) search.set('platform', platform)
   const query = search.toString()
@@ -188,9 +194,15 @@ export async function listScanBatches(
   token: string,
   limit = 30,
   contactId?: string,
+  platform?: 'wechat' | 'qq',
+  view?: string,
 ): Promise<ScanBatch[]> {
+  const search = new URLSearchParams({ limit: String(limit) })
+  if (contactId) search.set('contactId', contactId)
+  if (platform) search.set('platform', platform)
+  if (view) search.set('view', view)
   const data = await apiRequest<{ items: ScanBatch[] }>(
-    `/api/v1/todos/scans?limit=${limit}${contactId ? '&contactId=' + encodeURIComponent(contactId) : ''}`,
+    '/api/v1/todos/scans?' + search.toString(),
     { token },
   )
   return data.items
@@ -200,8 +212,10 @@ export async function listPendingCandidates(
   token: string,
   platform?: 'wechat' | 'qq',
   contactId?: string,
+  view?: string,
 ): Promise<ScanCandidate[]> {
   const search = new URLSearchParams({ status: 'pending' })
+  if (view) search.set('view', view)
   if (contactId) search.set('contactId', contactId)
   if (platform) search.set('platform', platform)
   return allPages<ScanCandidate>(token, '/api/v1/todos/candidates', search)

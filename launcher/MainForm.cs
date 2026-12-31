@@ -25,6 +25,7 @@ public sealed class MainForm : Form
 
     private Uri? _frontendUri;
     private bool _allowClose;
+    private bool _hostRenderPaused;
 
     /// <summary>服务就绪后的状态文案；页面加载完成时复用，保留引擎/数据提示。</summary>
     private string _readyStatus = "本机服务已连接";
@@ -62,6 +63,7 @@ public sealed class MainForm : Form
         Controls.Add(layout);
 
         Load += OnLoad;
+        Resize += OnResize;
         FormClosing += OnFormClosing;
         FormClosed += (_, _) => _activationCancellation.Dispose();
         Shown += (_, _) => StartActivationListener();
@@ -129,6 +131,29 @@ public sealed class MainForm : Form
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);
             Close();
+        }
+    }
+
+    /// <summary>
+    /// 最小化时只暂停背景动画，不挂起页面脚本。
+    /// 分析、导入和任务进度继续在页面内运行。
+    /// </summary>
+    private async void OnResize(object? sender, EventArgs e)
+    {
+        if (_webView.CoreWebView2 is null || _allowClose) return;
+        var paused = WindowState == FormWindowState.Minimized;
+        if (paused == _hostRenderPaused) return;
+        _hostRenderPaused = paused;
+        try
+        {
+            await _webView.CoreWebView2.ExecuteScriptAsync(
+                paused
+                    ? "document.documentElement.dataset.hostPaused='true'"
+                    : "delete document.documentElement.dataset.hostPaused");
+        }
+        catch (Exception exception)
+        {
+            LauncherLog.Info($"更新窗口渲染状态失败：{exception.GetType().Name}");
         }
     }
 

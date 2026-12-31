@@ -133,7 +133,7 @@
     color-scheme: light;
 
     scrollbar-gutter: stable;
-    --glass-level: 0.8;
+    --glass-level: 1;
     --glass-blur: 18px;
     --glass-saturation: 1.16;
     --chrome-tint: #f7f9f7;
@@ -277,8 +277,7 @@
     border: 1px solid transparent;
     background-image:
       linear-gradient(122deg, var(--glass-glint), transparent 65%),
-      linear-gradient(var(--glass-bg), var(--glass-bg)),
-      var(--glass-rim);
+      linear-gradient(var(--glass-bg), var(--glass-bg)), var(--glass-rim);
     background-origin: border-box;
     background-clip: padding-box, padding-box, border-box;
     box-shadow:
@@ -301,6 +300,22 @@
   }
   .glass-strong {
     box-shadow: var(--glass-pop-shadow);
+  }
+  .glass-strong.select-menu {
+    isolation: isolate;
+    border: 1px solid transparent;
+    background-color: var(--glass-bg);
+    background-image:
+      linear-gradient(122deg, var(--glass-glint), transparent 65%),
+      linear-gradient(var(--glass-bg), var(--glass-bg)), var(--glass-rim);
+    background-origin: border-box;
+    background-clip: padding-box, padding-box, border-box;
+    box-shadow:
+      inset 0 1px 0 var(--glass-highlight),
+      inset 1px 0 0 rgb(255 255 255 / 0.42),
+      inset 0 -1px 0 rgb(55 83 90 / 0.1),
+      0 18px 48px -22px var(--contact-shadow),
+      0 6px 16px -10px var(--contact-shadow);
   }
   .glass-strong :is(.glass, .glass-strong),
   .glass .glass {
@@ -408,6 +423,7 @@
   }
   .segment-track > button {
     position: relative;
+    z-index: 1;
     flex-shrink: 0;
   }
   .segment-track > button:focus-visible,
@@ -415,13 +431,14 @@
   .mobile-track > a:focus-visible {
     outline-offset: -2px;
   }
-  .segment-track
-    > button:enabled:hover:not(
-      [aria-selected='true'],
-      [aria-pressed='true'],
-      [aria-checked='true']
-    ) {
-    background-color: var(--glass-glint);
+  .nav-track > a,
+  .mobile-track > a {
+    position: relative;
+    z-index: 1;
+  }
+  .nav-track > a:hover,
+  .mobile-track > a:hover {
+    color: var(--color-accent-hover);
   }
   .liquid-indicator {
     --lens-filter: url(#relation-lens-84);
@@ -465,15 +482,23 @@
     border-radius: var(--radius-lg);
     scale: 0.94 0.86;
   }
-  :is(.segment-track, .nav-track):has(> :is(button, a):active) .liquid-indicator {
+  :is(.segment-track, .nav-track, .mobile-track, .option-group):has(
+      :is(button, a, label, li, .option-row):active
+    )
+    .liquid-indicator {
     scale: 0.97 0.94;
     transition-duration: var(--duration-press);
   }
-  html[data-lens='ready'] :is(.nav-track, .segment-track) > .liquid-indicator {
+  html[data-lens='ready']
+    :is(.nav-track, .segment-track, .mobile-track, .option-group)
+    > .liquid-indicator {
     backdrop-filter: var(--lens-filter) saturate(1.12);
   }
   html[data-lens='ready'] :is(.glass-strong, .glass, .tab-strip) .liquid-indicator {
     backdrop-filter: none;
+  }
+  html[data-lens='ready'] .select-menu > .liquid-indicator {
+    backdrop-filter: var(--lens-filter) saturate(1.12);
   }
 
   .control {
@@ -581,11 +606,64 @@
   .option-row:hover:not([aria-disabled='true']):not([aria-selected='true']) {
     background-color: var(--glass-glint);
   }
+  .select-menu .liquid-indicator {
+    border-radius: var(--radius-md);
+  }
+  .select-menu .option-row[aria-selected='true'],
+  .select-menu .option-row[data-active='true'],
+  .select-menu .option-row:hover:not([aria-disabled='true']) {
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+  }
+  .select-menu:has(> .option-row:active) .liquid-indicator {
+    scale: 0.97 0.94;
+    transition-duration: var(--duration-press);
+  }
   .option-card {
     border-radius: var(--radius-lg);
   }
   .option-card:hover:not([data-selected='true']) {
     background-color: var(--glass-glint);
+  }
+  .option-group {
+    position: relative;
+  }
+  .option-group :is(.option-chip, .option-card, .session-row, .contact-row, li, button, a, label) {
+    position: relative;
+    z-index: 1;
+  }
+  .option-group .liquid-indicator {
+    border-radius: var(--radius-md);
+  }
+  .option-group .option-chip,
+  .option-group .option-card,
+  .option-group .session-row,
+  .option-group .contact-row,
+  .option-group li:has(> :is(.contact-row, .session-row, .option-card)),
+  .option-group li.option-card,
+  .option-group li.session-row {
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+    border-color: transparent;
+  }
+  .option-group .option-chip[aria-pressed='true'],
+  .option-group .option-card[data-selected='true'],
+  .option-group .session-row:has(> input:checked),
+  .option-group li.session-row:has(> input:checked),
+  .option-group li.option-card[data-selected='true'] {
+    background-color: transparent;
+    background-image: none;
+    box-shadow: none;
+    color: var(--color-accent-hover);
+  }
+  .option-group .option-chip:enabled:hover,
+  .option-group .option-card:hover,
+  .option-group .session-row:hover,
+  .option-group .contact-row:hover,
+  .option-group li:hover {
+    background-color: transparent;
   }
 
   .field-inset {
@@ -645,38 +723,6 @@
   input[role='switch']:disabled {
     opacity: 0.52;
     cursor: not-allowed;
-  }
-  input[type='range'] {
-    appearance: none;
-    background: transparent;
-    cursor: pointer;
-    height: 1.75rem;
-    accent-color: var(--color-accent);
-  }
-  input[type='range']::-webkit-slider-runnable-track {
-    height: 6px;
-    border-radius: 999px;
-    box-shadow: inset 0 1px 2px var(--glass-border);
-    background: linear-gradient(
-      to right,
-      var(--color-accent) calc(100% * var(--glass-level)),
-      var(--color-surface-sunken) 0
-    );
-  }
-  input[type='range']::-webkit-slider-thumb {
-    appearance: none;
-    width: 20px;
-    height: 20px;
-    margin-top: -7px;
-    border-radius: 50%;
-    background: var(--glass-sheen), var(--lens-tint);
-    box-shadow:
-      var(--glass-shadow),
-      0 0 0 1px var(--color-accent);
-    transition: scale var(--duration-base) var(--ease-liquid);
-  }
-  input[type='range']:active::-webkit-slider-thumb {
-    scale: 1.12;
   }
   .progress-track,
   progress {
@@ -745,7 +791,6 @@
   border-radius: 50%;
   filter: blur(72px);
   opacity: 0.58;
-  will-change: transform;
 }
 .ambient-blob-mist {
   width: 52vw;
@@ -859,6 +904,10 @@
   .session-row:hover:not(:has(> input:checked)) {
     background-color: var(--color-surface-muted);
   }
+  .option-group .contact-row:is(:hover, :focus-visible),
+  .option-group .session-row:hover:not(:has(> input:checked)) {
+    background-color: transparent;
+  }
   .session-row:has(> input:checked) {
     background-color: color-mix(
       in srgb,
@@ -955,43 +1004,18 @@
   .composer button[type='submit'] {
     border-radius: 999px;
   }
-  .appearance-level:has(input:disabled) {
-    color: var(--color-ink-muted);
-  }
-  .appearance-level input:disabled {
-    opacity: 0.42;
-    cursor: not-allowed;
-  }
 }
 
-/* Keep operating-system accessibility preferences above the in-app setting. */
+/* System accessibility preferences still turn glass off when the OS asks. */
 @supports not (backdrop-filter: blur(2px)) {
   html {
     --glass-level: 0 !important;
-  }
-  .appearance-settings {
-    display: none;
   }
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   html {
     --glass-level: 0 !important;
   }
-  .appearance-settings {
-    display: none;
-  }
-}
-html[data-glass='off'] :is(.ambient-mesh, .ambient-noise) {
-  display: none;
-}
-html[data-glass='off'] :is(.glass, .glass-nav, .glass-strong, .glass-chip, .liquid-indicator, .select-glass, .option-chip, .option-card, .segment-track) {
-  background: var(--color-surface);
-  background-image: none;
-  backdrop-filter: none !important;
-  box-shadow: 0 0 0 1px var(--color-line);
-}
-html[data-glass='off'] :is(.liquid-indicator, .option-chip[aria-pressed='true'], .option-card[data-selected='true'], .option-row[aria-selected='true'], .session-row:has(> input:checked)) {
-  background: var(--color-accent-soft);
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   body,
@@ -1008,9 +1032,11 @@ html[data-glass='off'] :is(.liquid-indicator, .option-chip[aria-pressed='true'],
   .glass-chip,
   .liquid-indicator,
   .select-glass,
+  .select-menu,
   .option-chip,
   .option-card,
-  .segment-track {
+  .segment-track,
+  .option-group {
     background: var(--color-surface);
     background-image: none;
     backdrop-filter: none !important;
@@ -1036,8 +1062,7 @@ html[data-glass='off'] :is(.liquid-indicator, .option-chip[aria-pressed='true'],
     outline-offset: -3px;
     text-decoration: underline;
   }
-  input[role='switch'],
-  input[type='range'] {
+  input[role='switch'] {
     appearance: auto;
   }
   input[role='switch']::before {
@@ -1048,15 +1073,16 @@ html[data-glass='off'] :is(.liquid-indicator, .option-chip[aria-pressed='true'],
     border: 1px solid currentColor;
   }
 }
+html[data-host-paused] .ambient-blob,
+html[data-page-hidden] .ambient-blob {
+  animation-play-state: paused;
+}
 @media (prefers-reduced-motion: reduce) {
   .control,
   .liquid-indicator,
   .chrome-action,
   input[role='switch']::before,
   .timeline-node {
-    scale: 1 !important;
-  }
-  input[type='range']::-webkit-slider-thumb {
     scale: 1 !important;
   }
   .ambient-blob {

@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/common/PageHeader'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { ChoiceChip } from '@/components/ui/ChoiceChip'
+import { OptionGroup } from '@/components/ui/OptionGroup'
 import { Dialog } from '@/components/ui/Dialog'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Icon } from '@/components/ui/Icon'
@@ -469,7 +470,11 @@ function MemoryContent() {
               联系人导入。
             </p>
           ) : (
-            <div className="flex gap-2 overflow-x-auto pb-1" data-slot="scroll">
+            <OptionGroup
+              className="flex gap-2 overflow-x-auto pb-1"
+              data-slot="scroll"
+              value={selectedContactId ?? ''}
+            >
               {contacts.map((contact) => {
                 const active = contact.id === selectedContactId
                 return (
@@ -504,7 +509,7 @@ function MemoryContent() {
                   </ChoiceChip>
                 )
               })}
-            </div>
+            </OptionGroup>
           )}
         </section>
       ) : null}

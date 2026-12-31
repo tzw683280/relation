@@ -1,3 +1,4 @@
+import { retryLocal } from '@/lib/retry'
 import { apiRequest } from '@/lib/api-client'
 import type { NormalizedMessage } from './types'
 
@@ -120,34 +121,47 @@ export async function uploadMessages(
   token: string,
   conversationId: string,
   messages: NormalizedMessage[],
+  onRetry?: (n: number, cause: unknown) => void,
 ): Promise<{ imported: number; duplicates: number }> {
   let imported = 0
   let received = 0
   for (let index = 0; index < messages.length; index += CHUNK_SIZE) {
     const chunk = messages.slice(index, index + CHUNK_SIZE)
-    const data = await apiRequest<{ count: number; received: number }>(
-      `/api/v1/messages/batch?conversationId=${encodeURIComponent(conversationId)}`,
-      {
-        method: 'POST',
-        token,
-        body: {
-          messages: chunk.map((message) => ({
-            externalId: message.externalId,
-            senderId: message.senderId,
-            senderName: message.senderName,
-            senderIsSelf: message.senderIsSelf,
-            kind: message.kind,
-            content: message.content || null,
-            sentAt: new Date(message.timestamp).toISOString(),
-            metadata: {
-              ...message.metadata,
-              ...(message.quote ? { quote: message.quote } : {}),
-              ...(message.forwardCount ? { forwardCount: message.forwardCount } : {}),
+    const data = await retryLocal(
+      () =>
+        apiRequest<{ count: number; received: number }>(
+          `/api/v1/messages/batch?conversationId=${encodeURIComponent(conversationId)}`,
+          {
+            method: 'POST',
+            token,
+            body: {
+              messages: chunk.map((message) => ({
+                externalId: message.externalId,
+                senderId: message.senderId,
+                senderName: message.senderName,
+                senderIsSelf: message.senderIsSelf,
+                kind: message.kind,
+                content: message.content || null,
+                sentAt: new Date(message.timestamp).toISOString(),
+                metadata: {
+                  ...message.metadata,
+                  ...(message.quote ? { quote: message.quote } : {}),
+                  ...(message.forwardCount ? { forwardCount: message.forwardCount } : {}),
+                },
+              })),
             },
-          })),
-        },
-      },
+          },
+        ),
+      undefined,
+      onRetry,
     )
+    if (
+      data.received !== chunk.length ||
+      !Number.isSafeInteger(data.count) ||
+      data.count < 0 ||
+      data.count > data.received
+    )
+      throw new Error('写入回执与本批消息数量不符，进度未推进，请重新核对。')
     imported += data.count
     received += data.received
   }
@@ -215,15 +229,18 @@ export async function listContactOverview(
   token: string,
   platform?: 'wechat' | 'qq',
   contactId?: string,
+  view?: string,
 ): Promise<CloudContactOverview[]> {
   const search = new URLSearchParams()
+  if (view) search.set('view', view)
   if (contactId) search.set('contactId', contactId)
   if (platform) search.set('platform', platform)
   const query = search.toString()
-  const data = await apiRequest<{ items: CloudContactOverview[] }>(
+  const data = await apiRequest<{ items: CloudContactOverview[]; scoped?: boolean }>(
     `/api/v1/contacts/overview${query ? `?${query}` : ''}`,
     { token },
   )
+  if (view && !data.scoped) throw new Error('请重启本机 API 以启用账号隔离')
   return data.items
 }
 
@@ -252,12 +269,14 @@ export async function repairContactAvatars(
   token: string,
   platform?: 'wechat' | 'qq',
   hints?: Array<{ source?: string; externalId: string; avatarUrl: string }>,
+  view?: string,
 ): Promise<AvatarRepairResult> {
   return apiRequest<AvatarRepairResult>('/api/v1/contacts/repair-avatars', {
     method: 'POST',
     token,
     body: {
       ...(platform ? { platform } : {}),
+      view,
       ...(hints && hints.length > 0 ? { hints } : {}),
     },
   })
@@ -265,13 +284,25 @@ export async function repairContactAvatars(
 
 export async function listCloudMessages(
   token: string,
-  params: { conversationId: string; limit?: number; offset?: number },
+  params: {
+    conversationId: string
+    limit?: number
+    offset?: number
+    order?: 'asc' | 'desc'
+    q?: string
+    start?: string
+    end?: string
+  },
 ): Promise<{ items: CloudMessage[]; total: number }> {
   const search = new URLSearchParams({
     conversationId: params.conversationId,
     limit: String(params.limit ?? 200),
     offset: String(params.offset ?? 0),
   })
+  if (params.order) search.set('order', params.order)
+  if (params.q) search.set('q', params.q)
+  if (params.start) search.set('start', params.start)
+  if (params.end) search.set('end', params.end)
   const data = await apiRequest<{ items: CloudMessage[]; total: number }>(
     `/api/v1/messages?${search}`,
     { token },

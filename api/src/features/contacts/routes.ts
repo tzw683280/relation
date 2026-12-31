@@ -9,7 +9,7 @@ import { requestIp } from '../../lib/audit.js'
 import { deleteContact } from '../../lib/data-deletion.js'
 import { AppError, errorCodes } from '../../lib/errors.js'
 import { ok } from '../../lib/http.js'
-import { platformOfQuery, platformSources } from '../../lib/platform.js'
+import { accountViewSql, contactAccountSql, platformOfQuery, platformSources } from '../../lib/platform.js'
 import { isWechatImportableExternalId } from '../wechat/scope.js'
 import {
   createAvatarResolver,
@@ -30,6 +30,7 @@ const updateSchema = createSchema.partial()
 
 const repairSchema = z.object({
   platform: z.enum(['wechat', 'qq']).optional(),
+  view: z.string().optional(),
   /** 本机助手读到的真实头像；用于补全微信等无法从缓存推导的平台。 */
   hints: z
     .array(
@@ -99,33 +100,39 @@ contactRoutes.get('/', async (c) => {
 contactRoutes.get('/overview', async (c) => {
   const userId = userIdOf(c)
   const platform = platformOfQuery(c.req.query('platform'))
+  const view = c.req.query('view')
   const selected = z.uuid().optional().parse(c.req.query('contactId'))
   const contactParams: unknown[] = [userId]
   let contactWhere = 'user_id = $1'
   if (selected) { contactParams.push(selected); contactWhere += " AND id = $2" }
-  if (platform) {
+  if (view !== undefined) {
+    contactWhere += ' AND ' + accountViewSql(platform, view, contactParams)
+  } else if (platform) {
     contactParams.push(platformSources(platform))
     contactWhere += ` AND source = ANY($${contactParams.length})`
   }
-  const [contactRows, conversationRows, messageRows, reportRows] = await Promise.all([
-    pool.query(
-      `SELECT id, external_id, display_name, remark, avatar_url, source, metadata, created_at, updated_at
-       FROM contacts WHERE ${contactWhere} ORDER BY updated_at DESC`,
-      contactParams,
-    ),
+  const contactRows = await pool.query(
+    `SELECT id, external_id, display_name, remark, avatar_url, source, metadata, created_at, updated_at
+     FROM contacts ct WHERE ${contactWhere} ORDER BY updated_at DESC`,
+    contactParams,
+  )
+  if (!contactRows.rows.length) return c.json(ok({ items: [], scoped: view !== undefined }))
+  const owners = contactRows.rows.map(row => row.id)
+  const [conversationRows, messageRows, reportRows] = await Promise.all([
     pool.query<{ id: string; contact_id: string | null; kind: string; external_id: string | null; title: string }>(
-      `SELECT id, contact_id, kind, external_id, title FROM conversations WHERE user_id = $1 AND ($2::uuid IS NULL OR contact_id=$2)`,
-      [userId, selected ?? null],
+      `SELECT id, contact_id, kind, external_id, title FROM conversations WHERE user_id = $1 AND contact_id=ANY($2::uuid[])`,
+      [userId, owners],
     ),
     pool.query<{ conversation_id: string; count: string; last_at: string | null }>(
       `SELECT conversation_id, count(*)::text AS count, max(sent_at) AS last_at
-       FROM messages WHERE user_id = $1 AND ($2::uuid IS NULL OR conversation_id IN (SELECT id FROM conversations WHERE user_id=$1 AND contact_id=$2)) GROUP BY conversation_id`,
-      [userId, selected ?? null],
+       FROM messages WHERE user_id = $1 AND conversation_id IN
+       (SELECT id FROM conversations WHERE user_id=$1 AND contact_id=ANY($2::uuid[])) GROUP BY conversation_id`,
+      [userId, owners],
     ),
     pool.query<{ contact_id: string | null; count: string }>(
       `SELECT contact_id, count(*)::text AS count FROM relationship_reports
-       WHERE user_id = $1 AND status = 'completed' AND ($2::uuid IS NULL OR contact_id=$2) GROUP BY contact_id`,
-      [userId, selected ?? null],
+       WHERE user_id = $1 AND status = 'completed' AND contact_id=ANY($2::uuid[]) GROUP BY contact_id`,
+      [userId, owners],
     ),
   ])
 
@@ -165,7 +172,18 @@ contactRoutes.get('/overview', async (c) => {
       reportCount: reportsByContact.get(row.id as string) ?? 0,
     }
   })
-  return c.json(ok({ items }))
+  return c.json(ok({ items, scoped: view !== undefined }))
+})
+
+contactRoutes.get('/source-accounts', async (c) => {
+  const platform = platformOfQuery(c.req.query('platform'))
+  if (!platform) throw new AppError(errorCodes.validation, '请选择平台')
+  const { rows } = await pool.query<{ account: string | null }>(
+    `SELECT DISTINCT ${contactAccountSql} AS account FROM contacts ct
+     WHERE ct.user_id=$1 AND ct.source=$2 ORDER BY account`,
+    [userIdOf(c), platform],
+  )
+  return c.json(ok({ accounts: rows.flatMap(row => row.account ? [row.account] : []) }))
 })
 
 contactRoutes.post('/sync-profiles',async c=>c.json(ok(await syncProfiles(userIdOf(c),await c.req.json()))))
@@ -226,7 +244,9 @@ contactRoutes.post('/repair-avatars', async (c) => {
   const body = repairSchema.parse(await c.req.json().catch(() => ({})))
   const params: unknown[] = [userId]
   let where = 'user_id = $1'
-  if (body.platform) {
+  if (body.view !== undefined) {
+    where += ' AND ' + accountViewSql(body.platform ?? null, body.view, params)
+  } else if (body.platform) {
     params.push(platformSources(body.platform))
     where += ` AND source = ANY($${params.length})`
   }
@@ -239,7 +259,7 @@ contactRoutes.post('/repair-avatars', async (c) => {
     metadata: Record<string, unknown> | null
   }>(
     `SELECT id, external_id, display_name, avatar_url, source, metadata
-     FROM contacts WHERE ${where}`,
+     FROM contacts ct WHERE ${where}`,
     params,
   )
 

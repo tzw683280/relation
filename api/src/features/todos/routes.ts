@@ -9,7 +9,7 @@ import { requireAuth, userIdOf, type AppEnv } from '../../lib/auth.js'
 import { decryptText, encryptText } from '../../lib/data-crypto.js'
 import { AppError, errorCodes } from '../../lib/errors.js'
 import { ok } from '../../lib/http.js'
-import { platformOfQuery, platformSources } from '../../lib/platform.js'
+import { accountViewSql, platformOfQuery, platformSources, type Platform } from '../../lib/platform.js'
 
 /**
  * 待办事项：手动新建 + 用户主动触发的聊天记录扫描结果。
@@ -342,16 +342,25 @@ todoRoutes.use('*', requireAuth)
 /* 统计与扫描对象                                                              */
 /* -------------------------------------------------------------------------- */
 
+function todoScope(platform: Platform | null, view: string | undefined, params: unknown[]) {
+  if (view !== undefined) {
+    const condition = accountViewSql(platform, view, params)
+    return `(${view === 'local' ? 'contact_id IS NULL OR ' : ''}contact_id IN (
+      SELECT ct.id FROM contacts ct WHERE ct.user_id=$1 AND ${condition}
+    ))`
+  }
+  if (!platform) return ''
+  params.push(platformSources(platform))
+  return `(contact_id IS NULL OR contact_id IN (
+    SELECT id FROM contacts WHERE user_id=$1 AND source=ANY($${params.length})
+  ))`
+}
+
 todoRoutes.get('/counts', async (c) => {
   const platform = platformOfQuery(c.req.query('platform'))
   const params: unknown[] = [userIdOf(c)]
-  let scope = ''
-  if (platform) {
-    params.push(platformSources(platform))
-    scope = ` AND (contact_id IS NULL OR contact_id IN (
-      SELECT id FROM contacts WHERE user_id = $1 AND source = ANY($${params.length})
-    ))`
-  }
+  const filter = todoScope(platform, c.req.query('view'), params)
+  let scope = filter ? ' AND ' + filter : ''
   const owner = c.req.query('contactId')
   if (owner) {
     params.push(z.string().uuid().parse(owner))
@@ -389,7 +398,10 @@ todoRoutes.get('/targets', async (c) => {
   const platform = platformOfQuery(c.req.query('platform'))
   const targetParams: unknown[] = [userId]
   let targetWhere = 'c.user_id = $1'
-  if (platform) {
+  const view = c.req.query('view')
+  if (view !== undefined) {
+    targetWhere += ' AND ' + accountViewSql(platform, view, targetParams)
+  } else if (platform) {
     targetParams.push(platformSources(platform))
     targetWhere += ` AND (c.contact_id IS NULL OR ct.source = ANY($${targetParams.length}))`
   }
@@ -562,12 +574,19 @@ todoRoutes.get('/scans', async (c) => {
   const userId = userIdOf(c)
   const limit = Math.min(Number(c.req.query('limit') ?? 30) || 30, 100)
   const owner = z.uuid().optional().parse(c.req.query('contactId'))
+  const params: unknown[] = [userId, limit, owner ?? null]
+  const view = c.req.query('view')
+  const scope = view === undefined ? '' : ` AND jsonb_array_length(targets)>0 AND NOT EXISTS (
+    SELECT 1 FROM jsonb_array_elements(targets) t WHERE NOT EXISTS (
+      SELECT 1 FROM contacts ct WHERE ct.user_id=$1 AND ct.id::text=t->>'contactId'
+        AND ${accountViewSql(platformOfQuery(c.req.query('platform')), view, params)}
+    ))`
   const result = await pool.query(
     `SELECT ${BATCH_COLS} FROM todo_scan_batches
      WHERE user_id = $1 AND ($3::text IS NULL OR (jsonb_array_length(targets)>0 AND NOT EXISTS (
        SELECT 1 FROM jsonb_array_elements(targets) t WHERE t->>'contactId' IS DISTINCT FROM $3::text
-     ))) ORDER BY created_at DESC LIMIT $2`,
-    [userId, limit, owner ?? null],
+     )))${scope} ORDER BY created_at DESC LIMIT $2`,
+    params,
   )
   return c.json(ok({ items: result.rows.map((row) => rowToBatch(row as Record<string, unknown>)) }))
 })
@@ -720,13 +739,8 @@ todoRoutes.get('/candidates', async (c) => {
   const limit = Math.min(Number(c.req.query('limit') ?? 200) || 200, 500)
   const platform = platformOfQuery(c.req.query('platform'))
   const params: unknown[] = [userId, status]
-  let scope = ''
-  if (platform) {
-    params.push(platformSources(platform))
-    scope = ` AND (contact_id IS NULL OR contact_id IN (
-      SELECT id FROM contacts WHERE user_id = $1 AND source = ANY($${params.length})
-    ))`
-  }
+  const filter = todoScope(platform, c.req.query('view'), params)
+  let scope = filter ? ' AND ' + filter : ''
   const owner = c.req.query('contactId')
   if (owner) {
     params.push(z.string().uuid().parse(owner))
@@ -876,12 +890,8 @@ todoRoutes.get('/', async (c) => {
   const where: string[] = ['user_id = $1']
   const params: unknown[] = [userId]
 
-  if (platform) {
-    params.push(platformSources(platform))
-    where.push(`(contact_id IS NULL OR contact_id IN (
-      SELECT id FROM contacts WHERE user_id = $1 AND source = ANY($${params.length})
-    ))`)
-  }
+  const scope = todoScope(platform, c.req.query('view'), params)
+  if (scope) where.push(scope)
   if (filter === 'pending' || filter === 'completed' || filter === 'shelved') {
     params.push(filter)
     where.push(`status = $${params.length}`)

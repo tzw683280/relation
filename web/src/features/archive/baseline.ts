@@ -9,7 +9,7 @@ import type { ArchiveBaseline } from '@/features/archive/types'
 const JUDGEMENT_LABEL: Record<string, string> = {
   fact: '事实',
   inference: '推测',
-  insufficient_evidence: '证据不足',
+  insufficient_evidence: '观察',
 }
 
 function claimsOf(content: CloudReportContent, keys: string[]): ReportClaim[] {

@@ -60,6 +60,8 @@ function makeMessages(count: number) {
 interface FetchOptions {
   /** 第 n 次读取消息时返回失败，用于模拟中途断开。 */
   failPageAt?: number
+  failFirstWrite?: boolean
+  shortReceipt?: boolean
   snapshot?: string
   snapshots?: string[]
   partial?: boolean
@@ -116,6 +118,9 @@ function installFetch(messages: ReturnType<typeof makeMessages>, options: FetchO
         messages: unknown[]
       }
       batchSizes.push(body.messages.length)
+      if (options.failFirstWrite && batchSizes.length === 1)
+        return Promise.resolve(failure('本机服务暂不可用'))
+      if (options.shortReceipt) return Promise.resolve(envelope({ count: 1, received: 1 }))
       return Promise.resolve(
         envelope({ count: body.messages.length, received: body.messages.length }),
       )
@@ -171,6 +176,27 @@ afterEach(() => {
 })
 
 describe('全量导入：自动分批', () => {
+  it('首批写入临时失败只重试写入，不重新读取', async () => {
+    const { pageOffsets, batchSizes } = installFetch(makeMessages(3), { failFirstWrite: true })
+    const job = await runImportJob('token', createJob().id)
+    expect(job).toMatchObject({ status: 'completed', saved: 3, offset: 3 })
+    expect(pageOffsets).toEqual([0])
+    expect(batchSizes).toEqual([3, 3])
+  })
+  it('短回执不推进已保存位置', async () => {
+    installFetch(makeMessages(3), { shortReceipt: true })
+    const id = createJob().id
+    await expect(runImportJob('token', id)).rejects.toThrow('回执')
+    expect(storedJob(id)).toMatchObject({ status: 'failed', offset: 0 })
+  })
+  it('首批为空却声明仍有消息时不得完成', async () => {
+    installFetch([], { reportedTotal: 7 })
+    expect(await runImportJob('token', createJob().id)).toMatchObject({
+      status: 'incomplete',
+      total: 7,
+      offset: 0,
+    })
+  })
   it('跨页同秒按已读行数续取，跨秒不会累加旧偏移', async () => {
     const rows = makeMessages(2100)
     for (const item of rows.slice(990, 1020)) item.timestamp = rows[990]!.timestamp

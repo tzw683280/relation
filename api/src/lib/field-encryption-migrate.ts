@@ -1,4 +1,5 @@
-import { createHash } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
+import type { PoolClient } from 'pg'
 import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -6,16 +7,17 @@ import { gzipSync, gunzipSync } from 'node:zlib'
 
 import { config } from '../config.js'
 import { pool } from '../db/pool.js'
+import { protectSnapshot } from '../features/backup/protect-snapshot.js'
 import {
   currentKeyId,
   dataKeyFileExists,
+  decryptFieldStrict,
   decryptJson,
   decryptText,
   encryptJson,
   encryptText,
   isEncryptedField,
   isFieldEncryptionEnabled,
-  protectBuffer,
   selfTest,
   unprotectBuffer,
 } from './data-crypto.js'
@@ -102,11 +104,6 @@ const MAX_SNAPSHOTS = 5
 function ident(name: string): string {
   if (!IDENT.test(name)) throw new Error('加密字段标识无效')
   return name
-}
-
-function hashOf(value: unknown): string {
-  const text = typeof value === 'string' ? value : JSON.stringify(value ?? null)
-  return createHash('sha256').update(text ?? '').digest('hex')
 }
 
 function jsonParam(value: unknown): string {
@@ -244,7 +241,7 @@ function snapshotDir(): string {
 
 function snapshotPath(): string {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-  return path.join(snapshotDir(), `encryption-snapshot-${stamp}.json.gz${process.platform === 'win32' ? '.dpapi' : ''}`)
+  return path.join(snapshotDir(), `encryption-snapshot-${stamp}-${randomUUID()}.json.gz${process.platform === 'win32' ? '.dpapi' : ''}`)
 }
 
 function pruneEncryptionSnapshots(): void {
@@ -252,11 +249,30 @@ function pruneEncryptionSnapshots(): void {
   if (!fs.existsSync(dir)) return
   const files = fs
     .readdirSync(dir)
-    .filter((name) => name.startsWith('encryption-snapshot-'))
+    .filter((name) => /^encryption-snapshot-.*\.json\.gz(?:\.dpapi)?$/.test(name))
     .map((name) => ({ name, mtime: fs.statSync(path.join(dir, name)).mtimeMs }))
     .sort((a, b) => b.mtime - a.mtime)
   for (const file of files.slice(MAX_SNAPSHOTS)) {
     fs.unlinkSync(path.join(dir, file.name))
+  }
+}
+
+function readSnapshot(file: string): Buffer {
+  const raw = fs.readFileSync(file)
+  const gz = process.platform === 'win32' ? unprotectBuffer(raw) : raw
+  if (!gz?.length) throw new Error('快照为空或无法还原')
+  return gz
+}
+
+function originalContent(item: EncryptedField, value: unknown): unknown {
+  // PostgreSQL 已解析 JSONB，包括合法的字符串标量，不要对历史明文二次解析。
+  if (!isEncryptedField(value)) return value
+  try {
+    const plain = decryptFieldStrict(value as string)
+    return item.kind === 'text' ? plain : JSON.parse(plain)
+  } catch {
+    // JSON 解析错误可能包含正文片段，不能传入启动日志。
+    throw new Error(`无法完整还原历史字段（${item.table}.${item.column}），已中止迁移`)
   }
 }
 
@@ -269,7 +285,7 @@ export async function createEncryptionSnapshot(fields: EncryptedField[]): Promis
       const batch = await selectBatch(item, cursor, 1000)
       if (batch.length === 0) break
       for (const row of batch) {
-        const content = item.kind === 'text' ? decryptText(row.value as string | null) : decryptJson(row.value)
+        const content = originalContent(item, row.value)
         rows.push({ id: row.id, content })
       }
       cursor = batch[batch.length - 1]?.id ?? null
@@ -281,12 +297,19 @@ export async function createEncryptionSnapshot(fields: EncryptedField[]): Promis
   const gz = gzipSync(Buffer.from(json, 'utf8'))
   const target = snapshotPath()
   fs.mkdirSync(snapshotDir(), { recursive: true })
-  if (process.platform === 'win32') {
-    const protectedBytes = protectBuffer(gz)
-    if (!protectedBytes) throw new Error('DPAPI 不可用，无法创建加密快照')
-    fs.writeFileSync(target, protectedBytes, { mode: 0o600 })
-  } else {
-    fs.writeFileSync(target, gz, { mode: 0o600 })
+  const temporary = `${target}.part`
+  try {
+    if (process.platform === 'win32') {
+      await protectSnapshot(gz, temporary)
+    } else {
+      fs.writeFileSync(temporary, gz, { mode: 0o600, flag: 'wx' })
+    }
+    // 只在落盘文件可还原且与原始压缩数据逐字节一致时发布快照、允许迁移。
+    if (!readSnapshot(temporary).equals(gz)) throw new Error('迁移快照回读校验未通过')
+    fs.renameSync(temporary, target)
+  } catch (error) {
+    await fs.promises.unlink(temporary).catch(() => undefined)
+    throw error
   }
   pruneEncryptionSnapshots()
   return target
@@ -294,9 +317,7 @@ export async function createEncryptionSnapshot(fields: EncryptedField[]): Promis
 
 export async function restoreEncryptionSnapshot(file: string, fields: EncryptedField[]): Promise<void> {
   if (!fs.existsSync(file)) throw new Error('快照文件不存在')
-  const raw = fs.readFileSync(file)
-  const gz = process.platform === 'win32' ? unprotectBuffer(raw) : raw
-  if (!gz) throw new Error('DPAPI 还原失败：快照可能属于其他 Windows 用户')
+  const gz = readSnapshot(file)
   const payload = JSON.parse(gunzipSync(gz).toString('utf8')) as {
     tables: Record<string, Array<{ id: string; content: unknown }>>
   }
@@ -328,42 +349,35 @@ export async function restoreEncryptionSnapshot(file: string, fields: EncryptedF
   }
 }
 
-function encodeStored(item: EncryptedField, raw: unknown, alreadyEncrypted: boolean): string | null {
-  if (item.kind === 'text') {
-    const plain = alreadyEncrypted ? decryptText(raw as string) : (raw as string)
-    if (plain === '[内容无法解密]') return null
-    return encryptText(plain)
-  }
-  if (alreadyEncrypted) {
-    const plain = decryptText(raw as string)
-    if (plain === null || plain === '[内容无法解密]') return null
-    return encryptJson(JSON.parse(plain) as unknown)
-  }
-  return encryptJson(raw)
-}
-
 async function writeEncrypted(
+  client: PoolClient,
   item: EncryptedField,
   row: Row,
-  stored: string,
+  plain: unknown,
 ): Promise<boolean> {
   const table = ident(item.table)
   const column = ident(item.column)
   const idColumn = ident(item.idColumn)
-  if (item.kind === 'text') {
-    const result = await pool.query(
-      `UPDATE ${table} SET ${column} = $1
-       WHERE ${idColumn} = $2 AND ${column} IS NOT DISTINCT FROM $3`,
-      [stored, row.id, row.value],
-    )
-    return (result.rowCount ?? 0) > 0
-  }
-  const result = await pool.query(
-    `UPDATE ${table} SET ${column} = $1::jsonb
-     WHERE ${idColumn} = $2 AND ${column} IS NOT DISTINCT FROM $3::jsonb`,
-    [stored, row.id, jsonParam(row.value)],
+  const json = item.kind === 'json'
+  const cast = json ? '::jsonb' : ''
+  const stored = json ? encryptJson(plain) : encryptText(plain as string)
+  if (stored === null) throw new Error('字段加密未生成有效结果')
+  // 原值比较保护并发编辑。使用实际写入值逐条校验，失败时回滚整批。
+  const result = await client.query<{ value: unknown }>(
+    `UPDATE ${table} SET ${column} = $1${cast}
+     WHERE ${idColumn} = $2 AND ${column} IS NOT DISTINCT FROM $3${cast}
+     RETURNING ${column} AS value`,
+    [stored, row.id, json ? jsonParam(row.value) : row.value],
   )
-  return (result.rowCount ?? 0) > 0
+  if (!result.rows.length) return false
+  const value = result.rows[0]?.value
+  if (
+    !isEncryptedField(value) ||
+    decryptFieldStrict(value as string) !== (json ? jsonParam(plain) : plain)
+  ) {
+    throw new Error(`加密回读校验失败（${table}.${column}），已中止当前批次`)
+  }
+  return true
 }
 
 export async function migrateField(
@@ -377,71 +391,49 @@ export async function migrateField(
   let cursor: string | null = null
   let stalled = 0
 
+  // 只读演练不改数据库，必须使用游标翻页，避免重复取同一批明文。
+  const drainPlaintext = options.plaintextOnly && !options.dryRun
   for (;;) {
-    const batch: Row[] = options.plaintextOnly
+    const batch: Row[] = drainPlaintext
       ? await selectPlaintextBatch(item, batchSize)
       : await selectBatch(item, cursor, batchSize)
     if (batch.length === 0) break
-    const samples: Array<{ id: string; plainHash: string }> = []
     let convertedInBatch = 0
-    for (const row of batch) {
-      const raw = row.value
-      const alreadyEncrypted = isEncryptedField(raw)
-      const isActiveKey = alreadyEncrypted && (raw as string).startsWith(`enc:${currentKeyId()}:`)
-      if (alreadyEncrypted && !options.rotate) {
-        skipped += 1
-        continue
-      }
-      if (alreadyEncrypted && options.rotate && isActiveKey) {
-        skipped += 1
-        continue
-      }
-      if (raw === null || raw === undefined) {
-        skipped += 1
-        continue
-      }
-      const stored = encodeStored(item, raw, alreadyEncrypted)
-      if (!stored) {
-        failed += 1
-        continue
-      }
-      if (options.dryRun) {
-        converted += 1
+    const client = options.dryRun ? null : await pool.connect()
+    try {
+      await client?.query('BEGIN')
+      for (const row of batch) {
+        const raw = row.value
+        if (raw == null || (isEncryptedField(raw) && !options.rotate)) {
+          skipped += 1
+          continue
+        }
+        if (isEncryptedField(raw) && (raw as string).startsWith(`enc:${currentKeyId()}:`)) {
+          skipped += 1
+          continue
+        }
+        const plain = originalContent(item, raw)
+        if (client && !(await writeEncrypted(client, item, row, plain))) {
+          skipped += 1
+          continue
+        }
         convertedInBatch += 1
-        continue
       }
-      const written = await writeEncrypted(item, row, stored)
-      if (!written) {
-        skipped += 1
-        continue
-      }
-      converted += 1
-      convertedInBatch += 1
-      if (samples.length < 3) {
-        const plain =
-          item.kind === 'text'
-            ? alreadyEncrypted
-              ? decryptText(raw as string)
-              : raw
-            : alreadyEncrypted
-              ? decryptJson(raw)
-              : raw
-        samples.push({ id: row.id, plainHash: hashOf(plain) })
-      }
+      await client?.query('COMMIT')
+      converted += convertedInBatch
+    } catch (error) {
+      await client?.query('ROLLBACK').catch(() => undefined)
+      throw error
+    } finally {
+      client?.release()
     }
-    for (const sample of samples) {
-      const check = await pool.query<{ value: unknown }>(
-        `SELECT ${ident(item.column)} AS value FROM ${ident(item.table)} WHERE ${ident(item.idColumn)} = $1`,
-        [sample.id],
-      )
-      const stored = check.rows[0]?.value
-      if (item.kind === 'text' && hashOf(decryptText(stored as string)) !== sample.plainHash) failed += 1
-      if (item.kind === 'json' && decryptJson(stored) === null) failed += 1
-    }
-    if (options.plaintextOnly) {
+    if (drainPlaintext) {
       if (convertedInBatch === 0) {
         stalled += 1
-        if (stalled >= 2) break
+        if (stalled >= 2) {
+          failed += batch.length
+          break
+        }
       } else {
         stalled = 0
       }

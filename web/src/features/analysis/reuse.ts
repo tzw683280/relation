@@ -1,4 +1,5 @@
 import { confirmAction } from '@/components/ui/confirmAction'
+import { retryLocal } from '@/lib/retry'
 import { apiRequest } from '@/lib/api-client'
 import { sha256Hex } from '@/lib/vault/crypto'
 import type { CompletionResult, CompletionSuccess } from './provider'
@@ -21,6 +22,12 @@ export interface Tracking extends Scope {
 
 type Claim = { id: string } | { content: string } | { uncertain: string }
 const base = '/api/v1/analysis/sessions/calls'
+// If the local API disappears after a valid reply, retain only that unsaved receipt
+// in memory. Flush it before claiming the same work, never send it to another user.
+const outstanding = new Map<string, { token: string; save: () => Promise<unknown> }>()
+export function clearPendingReceipts() {
+  outstanding.clear()
+}
 export const digest = (input: unknown) =>
   sha256Hex(
     new TextEncoder().encode(
@@ -73,6 +80,11 @@ export async function reuse(
         confirm,
       },
     })
+  const pending = outstanding.get(fingerprint)
+  if (pending?.token === token) {
+    await retryLocal(pending.save)
+    outstanding.delete(fingerprint)
+  }
   let ticket = await claim()
   if ('uncertain' in ticket) {
     if (
@@ -125,6 +137,14 @@ export async function reuse(
   }
   // Retrying the local receipt is safe. Never replay a provider request here.
   const save = () => apiRequest(base + '/finish', { token, method: 'POST', body: receipt })
-  await save().catch(save)
+  try {
+    await retryLocal(save)
+  } catch (error) {
+    if (accepted) {
+      if (outstanding.size >= 8) outstanding.delete(outstanding.keys().next().value!)
+      outstanding.set(fingerprint, { token, save })
+    }
+    throw error
+  }
   return result
 }

@@ -1,3 +1,6 @@
+import { create } from 'zustand'
+import { active, beginTask, findTask, useTasks } from '@/features/tasks/tasks'
+import { retryLocal } from '@/lib/retry'
 import { useRef } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -10,6 +13,7 @@ import { Button, linkButtonClass } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Icon } from '@/components/ui/Icon'
 import { Input } from '@/components/ui/Input'
+import { LiquidIndicator } from '@/components/ui/LiquidIndicator'
 import { SectionHeading } from '@/components/ui/SectionHeading'
 import { Tabs, type TabItem } from '@/components/ui/Tabs'
 import { ImportMediaModeSelect, type ImportMediaMode } from '@/features/media/MediaOptions'
@@ -17,6 +21,7 @@ import { describeMediaCounts, extractQqMedia, registerMedia } from '@/features/m
 import { markSourcePresence } from '@/features/contacts/source-presence'
 import {
   detectQqClient,
+  maskUin,
   importQqPayload,
   listQqSessions,
   qqDiagnostic,
@@ -121,11 +126,6 @@ function errorText(error: unknown, fallback: string): string {
     .replace(/\b\d{5,20}\b/g, '***')
 }
 
-function maskUin(uin: string): string {
-  if (uin.length <= 6) return '***'
-  return `${uin.slice(0, 3)}****${uin.slice(-3)}`
-}
-
 /** 受控调试开关：仅在 URL 带 ?qqdebug=1 或本机显式写入 localStorage 时显示技术信息。 */
 function debugEnabled(): boolean {
   if (typeof window === 'undefined') return false
@@ -144,8 +144,22 @@ function toPreview(message: Record<string, unknown>, index: number): PreviewItem
   }
 }
 
+// 断开意图跨页保留，不保存 UIN，重新连接始终重新检测本机 QQ。
+const useQqDisconnected = create<boolean>(() => false)
+
 export function QqImportPanel({ token }: { token: string | null }) {
   const navigate = useNavigate()
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+  const disconnected = useQqDisconnected()
+  const busyTask = useTasks((state) => state.items.some((t) => t.key === 'qq-import' && active(t)))
+  const connection = useRef<AbortController | null>(null)
+  const previewRequest = useRef<AbortController | null>(null)
   const previousAccount = useRef<string | undefined>(undefined)
   const lastSessions = useRef('')
   const [sessionNote, setSessionNote] = useState('')
@@ -176,48 +190,70 @@ export function QqImportPanel({ token }: { token: string | null }) {
   } | null>(null)
   const [mediaSummary, setMediaSummary] = useState<string | null>(null)
 
-  const account = status?.account ?? null
+  const account =
+    !disconnected && status?.client === 'verified' && status.login !== 'not-logged-in'
+      ? status.account
+      : null
+  function disconnect() {
+    connection.current?.abort()
+    previewRequest.current?.abort()
+    useQqDisconnected.setState(true, true)
+  }
+  function reconnect() {
+    if (disconnected) useQqDisconnected.setState(false, true)
+    else setRevision((value) => value + 1)
+  }
   const allTime = !startText && !endText
   const debug = useMemo(() => debugEnabled(), [])
 
   useEffect(() => {
     const controller = new AbortController()
+    connection.current = controller
+    function clearAccount() {
+      setData(null)
+      setSelected([])
+      setQuery('')
+      setFilter('all')
+      setStartText('')
+      setEndText('')
+      setResult(null)
+      setProgress(null)
+      setMediaSummary(null)
+      setMediaProgress(null)
+      setImportError(null)
+      lastSessions.current = ''
+      previousAccount.current = undefined
+    }
     const run = async () => {
       await Promise.resolve()
       if (controller.signal.aborted) return
       setPreview(null)
+      setPreviewing(false)
       setSessionNote('')
-      if (!token) {
-        setData(null)
+      setStatusError(null)
+      setSessionsError(null)
+      if (!token || disconnected) {
+        clearAccount()
         setStatus(null)
-        setSelected([])
         setSessionsLoading(false)
         return
       }
-      setStatusError(null)
-      setSessionsError(null)
       setSessionsLoading(true)
       try {
         const next = await detectQqClient(token, controller.signal)
         if (controller.signal.aborted) return
-        if (previousAccount.current !== next.account?.uin) {
-          setData(null)
-          setSelected([])
-          setResult(null)
-          setProgress(null)
-          setImportError(null)
-          lastSessions.current = ''
-          if (previousAccount.current && next.account?.uin)
-            setSessionNote('QQ 账号已切换，正在重新读取当前账号的会话。')
-        }
-        previousAccount.current = next.account?.uin
+        const switched = !!previousAccount.current && previousAccount.current !== next.account?.uin
         setStatus(next)
         if (!next.account || next.client !== 'verified' || next.login === 'not-logged-in') {
-          setSelected([])
-          setData(null)
+          clearAccount()
           setSessionsLoading(false)
           return
         }
+        if (switched) {
+          clearAccount()
+          setSessionNote('QQ 账号已切换，正在读取新账号的会话。')
+        }
+        previousAccount.current = next.account.uin
         try {
           const sessions = await listQqSessions(token, controller.signal, {
             account: next.account.uin,
@@ -227,6 +263,14 @@ export function QqImportPanel({ token }: { token: string | null }) {
           // 本机助手返回的头像仍是含完整 QQ 号的旧地址，渲染前统一换成不透明令牌地址。
           const signed = await signQqAvatarUrls(token, sessions.sessions)
           if (controller.signal.aborted) return
+          const confirmed = await detectQqClient(token, controller.signal)
+          if (controller.signal.aborted) return
+          if (
+            confirmed.client !== 'verified' ||
+            confirmed.login === 'not-logged-in' ||
+            confirmed.account?.uin !== next.account.uin
+          )
+            throw new Error('读取期间 QQ 账号发生变化，请重新连接。')
           const ids = new Set(signed.map((s) => s.id))
           setSelected((old) => old.filter((id) => ids.has(id)))
           const summary = JSON.stringify(sessions.sessions)
@@ -234,6 +278,7 @@ export function QqImportPanel({ token }: { token: string | null }) {
             (s, i) => sessions.sessions[i]?.avatarUrl && !s.avatarUrl,
           )
           if (missingAvatar) setSessionNote('部分头像暂时不可用，请重新检测 QQ。')
+          else if (switched) setSessionNote('已切换 QQ 账号，已读取 ' + signed.length + ' 个会话')
           else if (revision)
             setSessionNote(
               lastSessions.current === summary ? '会话没有变化' : `已刷新 ${signed.length} 个会话`,
@@ -249,8 +294,11 @@ export function QqImportPanel({ token }: { token: string | null }) {
           } catch {
             // 标记失败不影响本次读取。
           }
+          if (controller.signal.aborted) return
           setData((old) => {
-            const existing = new Map(old?.sessions.map((s) => [s.id, s]))
+            const existing = new Map(
+              old?.account.uin === sessions.account.uin ? old.sessions.map((s) => [s.id, s]) : [],
+            )
             return {
               ...sessions,
               sessions: signed.map((s) => ({
@@ -260,26 +308,34 @@ export function QqImportPanel({ token }: { token: string | null }) {
             }
           })
         } catch (error) {
-          if (!controller.signal.aborted) setSessionsError(errorText(error, '读取 QQ 会话失败。'))
+          if (controller.signal.aborted) return
+          clearAccount()
+          setStatus(null)
+          setSessionNote('')
+          setSessionsError(errorText(error, '读取 QQ 会话失败。'))
         } finally {
           if (!controller.signal.aborted) setSessionsLoading(false)
         }
       } catch (error) {
         if (controller.signal.aborted) return
+        clearAccount()
+        setStatus(null)
         setStatusError(errorText(error, '无法检查本机 QQ。'))
         setSessionsLoading(false)
       }
     }
     void run()
     const onVisible = () => {
-      if (document.visibilityState === 'visible') setRevision((value) => value + 1)
+      if (!disconnected && document.visibilityState === 'visible' && !findTask('qq-import'))
+        setRevision((value) => value + 1)
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       controller.abort()
+      previewRequest.current?.abort()
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [token, revision])
+  }, [token, revision, disconnected])
 
   const range = useMemo(() => {
     const start = startText ? new Date(startText) : null
@@ -328,10 +384,11 @@ export function QqImportPanel({ token }: { token: string | null }) {
   }
 
   async function handlePreview(session: QqSession) {
-    if (!token || !account) return
+    if (!token || !account || sessionsLoading || disconnected) return
     setPreviewing(true)
     setImportError(null)
     const controller = new AbortController()
+    previewRequest.current = controller
     try {
       const payload = await readQqPayload(token, controller.signal, {
         account: account.uin,
@@ -340,6 +397,7 @@ export function QqImportPanel({ token }: { token: string | null }) {
         end: range.end,
         limit: PREVIEW_LIMIT,
       })
+      if (controller.signal.aborted || previousAccount.current !== account.uin) return
       setPreview({
         sessionId: session.id,
         displayName: session.displayName,
@@ -348,9 +406,9 @@ export function QqImportPanel({ token }: { token: string | null }) {
         items: payload.messages.map((message, index) => toPreview(message, index)),
       })
     } catch (error) {
-      setImportError(errorText(error, '预览 QQ 消息失败。'))
+      if (!controller.signal.aborted) setImportError(errorText(error, '预览 QQ 消息失败。'))
     } finally {
-      setPreviewing(false)
+      if (previewRequest.current === controller) setPreviewing(false)
     }
   }
 
@@ -368,6 +426,24 @@ export function QqImportPanel({ token }: { token: string | null }) {
       return
     }
     const controller = new AbortController()
+    const task = beginTask({
+      key: 'qq-import',
+      kind: 'QQ 导入',
+      stage: '核对当前账号',
+      platform: 'qq',
+      path: '/import',
+      name: targets.length === 1 ? targets[0]!.displayName : targets.length + ' 个会话',
+      stop: () => {
+        controller.abort()
+        task?.patch({ control: 'stopping' })
+      },
+    })
+    if (!task) {
+      setImportError('已有 QQ 导入任务，请在任务中心查看。')
+      return
+    }
+    const { signal } = controller
+    task.bind(signal)
     const counters: ImportProgress = {
       total: 0,
       read: 0,
@@ -386,7 +462,16 @@ export function QqImportPanel({ token }: { token: string | null }) {
     setProgress({ ...counters })
     const failedSessions = new Set<string>()
     let completed = 0
+    let issue: unknown
     try {
+      const live = await retryLocal(() => detectQqClient(token, signal), signal)
+      if (
+        live.client !== 'verified' ||
+        live.login === 'not-logged-in' ||
+        live.account?.uin !== account.uin
+      )
+        throw new Error('当前 QQ 账号已变化或未登录，请重新检测。')
+      task.patch({ stage: '读取并保存消息' })
       let analysisTarget: { id: string; contactId: string } | undefined
       for await (const { payload, sessions, groups, next } of qqImportPages(
         token,
@@ -403,6 +488,7 @@ export function QqImportPanel({ token }: { token: string | null }) {
           payload.conversations.map((item) => [textOf(item.externalId), item]),
         )
         for (const session of sessions) {
+          signal.throwIfAborted()
           counters.current = session.displayName
           setProgress({ ...counters })
           const messages = groups.get(session.id) ?? []
@@ -412,20 +498,36 @@ export function QqImportPanel({ token }: { token: string | null }) {
             if (!contact || !conversation) throw new Error('所选会话已不可用，请刷新会话列表。')
             // Zero messages still refresh the profile. Persist each chunk before advancing.
             for (let i = 0; i < Math.max(1, messages.length); i += 1000) {
-              const batch = await importQqPayload(token, {
-                account: payload.account,
-                contacts: [contact],
-                conversations: [conversation],
-                messages: messages.slice(i, i + 1000),
-              })
+              const batch = await importQqPayload(
+                token,
+                {
+                  account: payload.account,
+                  contacts: [contact],
+                  conversations: [conversation],
+                  messages: messages.slice(i, i + 1000),
+                },
+                signal,
+              )
               counters.saved += batch.messages.imported
               counters.duplicates += batch.messages.duplicates
               counters.failed += batch.messages.failed
               if (batch.messages.failed) failedSessions.add(session.id)
               if (targets.length === 1) analysisTarget = batch.conversations.items?.[0]
+              task.patch({
+                progress:
+                  session.displayName +
+                  ' · 已核对 ' +
+                  (counters.saved + counters.duplicates) +
+                  ' 条 · 新增 ' +
+                  counters.saved +
+                  ' 条',
+              })
               setProgress({ ...counters })
+              signal.throwIfAborted()
             }
           } catch (error) {
+            signal.throwIfAborted()
+            issue = error
             counters.failed++
             failedSessions.add(session.id)
             setImportError(`${session.displayName}：${errorText(error, '导入失败')}`)
@@ -438,6 +540,7 @@ export function QqImportPanel({ token }: { token: string | null }) {
           setProgress({ ...counters })
         }
       }
+      signal.throwIfAborted()
       const { saved, duplicates, failed } = counters
       const sessionFailed = failedSessions.size
       setResult({
@@ -458,6 +561,7 @@ export function QqImportPanel({ token }: { token: string | null }) {
       })
 
       if (mediaMode === 'media') {
+        task.patch({ stage: '提取并关联媒体' })
         setMediaProgress({
           done: 0,
           total: targets.length,
@@ -487,6 +591,7 @@ export function QqImportPanel({ token }: { token: string | null }) {
               for (const key of Object.keys(counts) as Array<keyof typeof counts>)
                 counts[key] += outcome.counts[key]
             for (const [contactExternalId, items] of Object.entries(outcome.groups ?? {})) {
+              signal.throwIfAborted()
               if (!ids.includes(contactExternalId)) throw new Error('QQ 媒体与所选会话不一致。')
               try {
                 const registered = await registerMedia({
@@ -498,11 +603,14 @@ export function QqImportPanel({ token }: { token: string | null }) {
                 linked += registered.linked
                 unmatched += registered.unmatched
               } catch {
+                issue = new Error('部分媒体未能关联')
                 unmatched += items.length
               }
             }
             processed += batch.length
           }
+          if (unmatched || counts?.failed || counts?.encrypted || counts?.missing)
+            issue ??= new Error('部分媒体不可用或未关联，已保存可读取的消息。')
           setMediaProgress({ done: targets.length, total: targets.length, current: null })
           setMediaSummary(
             `媒体提取完成：${describeMediaCounts(counts!)} · 关联消息 ${linked} 条${
@@ -510,12 +618,44 @@ export function QqImportPanel({ token }: { token: string | null }) {
             }`,
           )
         } catch (error) {
+          signal.throwIfAborted()
+          issue = error
           setMediaProgress(null)
           setImportError(errorText(error, 'QQ 媒体提取失败'))
         }
       }
+      signal.throwIfAborted()
+      const incomplete =
+        !!issue ||
+        !!failed ||
+        !!sessionFailed ||
+        completed !== targets.length ||
+        saved + duplicates !== counters.read
+      if (incomplete) setResult((prev) => (prev ? { ...prev, partial: true } : prev))
+      task.finish(
+        incomplete ? (completed || saved || duplicates ? 'partial' : 'failed') : 'completed',
+        {
+          stage: '已核对 ' + completed + ' / ' + targets.length + ' 个会话',
+          detail:
+            '新增 ' +
+            saved +
+            ' 条 · 重复 ' +
+            duplicates +
+            ' 条' +
+            (incomplete ? ' · ' + errorText(issue, '部分会话未完成，请重新核对') : ''),
+          path: incomplete ? '/import' : '/contacts',
+        },
+        issue,
+      )
       setSelected([...failedSessions])
-      if (analyze && analysisTarget && !failed && !sessionFailed) {
+      if (
+        mounted.current &&
+        !incomplete &&
+        analyze &&
+        analysisTarget &&
+        !failed &&
+        !sessionFailed
+      ) {
         void navigate(
           contactAnalysisLink(analysisTarget.contactId, {
             conversationId: analysisTarget.id,
@@ -535,7 +675,15 @@ export function QqImportPanel({ token }: { token: string | null }) {
           range: allTime ? '全部时间' : `${startText || '最早'} 至 ${endText || '现在'}`,
         })
       }
-      setImportError(errorText(error, '读取或导入 QQ 数据失败。'))
+      const detail = signal.aborted
+        ? '已取消，已保存消息将自动去重。'
+        : errorText(error, '读取或导入 QQ 数据失败。')
+      task.finish(
+        signal.aborted ? 'cancelled' : counters.saved || counters.duplicates ? 'partial' : 'failed',
+        { detail },
+        error,
+      )
+      setImportError(detail)
     } finally {
       setImporting(false)
     }
@@ -580,7 +728,12 @@ export function QqImportPanel({ token }: { token: string | null }) {
               {statusError}
             </p>
           ) : null}
-          {token && !status && !statusError ? (
+          {disconnected ? (
+            <p role="status" className="text-[13px] text-ink-muted">
+              已断开 QQ 连接。切换 QQ 账号后，点击连接并读取会话。
+            </p>
+          ) : null}
+          {token && !disconnected && !status && !statusError && !sessionsError ? (
             <p role="status" className="text-[13px] text-ink-muted">
               正在检查本机 QQ…
             </p>
@@ -588,7 +741,7 @@ export function QqImportPanel({ token }: { token: string | null }) {
           {status ? (
             <>
               <div className="flex flex-wrap items-center gap-2">
-                {data && account ? (
+                {data && account && !sessionsLoading ? (
                   <Badge tone="success" dot>
                     QQ 已连接 · 会话可读
                   </Badge>
@@ -601,19 +754,13 @@ export function QqImportPanel({ token }: { token: string | null }) {
                 )}
                 {account ? (
                   <Badge tone="success" dot>
-                    当前账号已识别
+                    活动账号 · {maskUin(account.uin)}
                   </Badge>
                 ) : null}
               </div>
               <p className="text-[12px] text-ink-muted">{clientLabels[status.client]}</p>
               {debug ? (
                 <dl className="grid gap-2 text-[12px] text-ink-muted sm:grid-cols-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <dt className="shrink-0">账号（调试）</dt>
-                    <dd className="font-medium tabular-nums">
-                      {account ? maskUin(account.uin) : '未识别'}
-                    </dd>
-                  </div>
                   <div className="flex min-w-0 items-center gap-2 sm:col-span-2">
                     <dt className="shrink-0">检测阶段</dt>
                     <dd>{data ? 'QQ_CONNECTED' : (status.code ?? '未返回阶段')}</dd>
@@ -642,13 +789,29 @@ export function QqImportPanel({ token }: { token: string | null }) {
             <Button
               variant="secondary"
               size="md"
-              disabled={!token || sessionsLoading || importing || previewing}
-              onClick={() => setRevision((value) => value + 1)}
+              disabled={!token || sessionsLoading || importing || busyTask || previewing}
+              onClick={reconnect}
               leadingIcon="spark"
             >
-              {sessionsLoading ? '正在读取…' : '重新检测 QQ'}
+              {sessionsLoading
+                ? '正在核对账号…'
+                : data && account
+                  ? '刷新会话'
+                  : disconnected
+                    ? '连接并读取会话'
+                    : '重新检测 QQ'}
             </Button>
-            {account && data ? (
+            {!disconnected && (account || sessionsLoading) ? (
+              <Button
+                variant="ghost"
+                size="md"
+                disabled={importing || busyTask}
+                onClick={disconnect}
+              >
+                断开连接
+              </Button>
+            ) : null}
+            {account && data && !sessionsLoading ? (
               <Badge tone="success" dot>
                 已读取 {data.counts.sessionsWithMessages ?? 0} 个有消息会话
                 {data.counts.messages
@@ -672,6 +835,11 @@ export function QqImportPanel({ token }: { token: string | null }) {
               </span>
             ) : null}
           </div>
+          <p className="text-[12px] text-ink-muted">
+            {busyTask
+              ? '请先停止 QQ 导入，再切换账号。'
+              : '在 QQ 中换号后刷新会话，或先断开再连接。已导入的数据会保留。'}
+          </p>
         </div>
       </section>
 
@@ -724,57 +892,62 @@ export function QqImportPanel({ token }: { token: string | null }) {
                 {allSessions.length === 0 ? '识别 QQ 账号后在此选择会话' : '没有匹配的会话'}
               </p>
             ) : (
-              <ul className="divide-y divide-line/70">
-                {visibleSessions.map((session) => {
-                  const checked = selected.includes(session.id)
-                  const disabled = session.messageCount === 0
-                  return (
-                    <li
-                      key={session.id}
-                      className="session-row flex items-center gap-3 px-3 py-2.5"
-                    >
-                      <input
-                        type="checkbox"
-                        id={`qq-session-${session.id}`}
-                        checked={checked}
-                        disabled={disabled}
-                        onChange={() => toggle(session.id)}
-                        className="size-4 accent-accent"
-                      />
-                      <ContactAvatar
-                        name={session.displayName}
-                        avatarUrl={session.avatarUrl}
-                        platform="qq"
-                        size="md"
-                        isGroup={session.kind === 'group'}
-                      />
-                      <label
-                        htmlFor={`qq-session-${session.id}`}
-                        className="flex min-w-0 flex-1 flex-col"
+              <div className="option-group">
+                <LiquidIndicator value={selected.join(',')} />
+                <ul className="divide-y divide-line/70">
+                  {visibleSessions.map((session) => {
+                    const checked = selected.includes(session.id)
+                    const disabled = sessionsLoading || session.messageCount === 0
+                    return (
+                      <li
+                        key={session.id}
+                        className="session-row flex items-center gap-3 px-3 py-2.5"
                       >
-                        <span className="flex items-center gap-2 text-[13px] font-medium text-ink">
-                          <span className="truncate">{session.displayName}</span>
-                          <Badge tone="outline">{session.kind === 'group' ? '群聊' : '好友'}</Badge>
-                          {disabled ? <Badge tone="neutral">无消息</Badge> : null}
-                        </span>
-                        <span className="truncate text-[11px] text-ink-muted">
-                          {session.messageCount.toLocaleString('zh-CN')} 条消息 · 最近{' '}
-                          {formatTime(session.lastMessageAt)}
-                          {session.groupId ? ` · 群号 ${session.groupId}` : ''}
-                        </span>
-                      </label>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={disabled || previewing}
-                        onClick={() => void handlePreview(session)}
-                      >
-                        预览
-                      </Button>
-                    </li>
-                  )
-                })}
-              </ul>
+                        <input
+                          type="checkbox"
+                          id={`qq-session-${session.id}`}
+                          checked={checked}
+                          disabled={disabled}
+                          onChange={() => toggle(session.id)}
+                          className="size-4 accent-accent"
+                        />
+                        <ContactAvatar
+                          name={session.displayName}
+                          avatarUrl={session.avatarUrl}
+                          platform="qq"
+                          size="md"
+                          isGroup={session.kind === 'group'}
+                        />
+                        <label
+                          htmlFor={`qq-session-${session.id}`}
+                          className="flex min-w-0 flex-1 flex-col"
+                        >
+                          <span className="flex items-center gap-2 text-[13px] font-medium text-ink">
+                            <span className="truncate">{session.displayName}</span>
+                            <Badge tone="outline">
+                              {session.kind === 'group' ? '群聊' : '好友'}
+                            </Badge>
+                            {disabled ? <Badge tone="neutral">无消息</Badge> : null}
+                          </span>
+                          <span className="truncate text-[11px] text-ink-muted">
+                            {session.messageCount.toLocaleString('zh-CN')} 条消息 · 最近{' '}
+                            {formatTime(session.lastMessageAt)}
+                            {session.groupId ? ` · 群号 ${session.groupId}` : ''}
+                          </span>
+                        </label>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          disabled={disabled || previewing}
+                          onClick={() => void handlePreview(session)}
+                        >
+                          预览
+                        </Button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
             )}
           </div>
 

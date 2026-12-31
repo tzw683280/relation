@@ -62,7 +62,7 @@ export const navItems: readonly NavItem[] = [
   {
     to: routes.export,
     label: '导出',
-    description: '保存聊天记录',
+    description: '保存聊天记录与关系报告',
     icon: 'download',
     group: 'work',
     mobilePrimary: true,
@@ -103,7 +103,7 @@ export interface RouteMeta {
 
 export const routeMeta: Record<string, RouteMeta> = {
   [routes.workbench]: { title: '工作台', subtitle: '本地优先的关系档案' },
-  [routes.export]: { title: '导出', subtitle: '保存本机聊天记录' },
+  [routes.export]: { title: '导出', subtitle: '保存聊天记录与关系报告' },
   [routes.import]: { title: '导入', subtitle: '解析聊天记录' },
   [routes.contacts]: { title: '联系人', subtitle: '关系档案目录' },
   [routes.todos]: { title: '待办事项', subtitle: '聊天里的下一步' },

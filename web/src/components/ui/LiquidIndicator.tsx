@@ -109,29 +109,122 @@ export function LensFilters() {
   )
 }
 
-/** Follow the existing selected control, including variable labels, counts and zoom. */
+const OPTION_SELECTOR =
+  'a, button, label, [role="option"], [role="tab"], .option-chip, .option-card, .option-row, .session-row, .contact-row'
+
+function isDisabledOption(option: HTMLElement) {
+  return (
+    option.matches(':disabled, [aria-disabled="true"]') ||
+    !!option.querySelector(':scope > :disabled, :scope > [aria-disabled="true"]')
+  )
+}
+
+function optionHosts(group: HTMLElement, plate: HTMLElement) {
+  const direct = [...group.children].filter(
+    (child): child is HTMLElement => child instanceof HTMLElement && child !== plate,
+  )
+  const list = direct[0]
+  if (
+    direct.length === 1 &&
+    list &&
+    (list.tagName === 'UL' || list.tagName === 'OL' || list.getAttribute('role') === 'list')
+  ) {
+    return [...list.children].filter((child): child is HTMLElement => child instanceof HTMLElement)
+  }
+  return direct
+}
+
+function optionFromTarget(group: HTMLElement, plate: HTMLElement, target: EventTarget | null) {
+  if (!(target instanceof Node)) return null
+  for (const child of optionHosts(group, plate)) {
+    if (!child.contains(target)) continue
+    const option = child.matches(OPTION_SELECTOR)
+      ? child
+      : child.querySelector<HTMLElement>(`:scope > :is(${OPTION_SELECTOR})`)
+    if (!option || isDisabledOption(option) || isDisabledOption(child)) return null
+    return child
+  }
+  return null
+}
+
+function selectedOption(group: HTMLElement, plate: HTMLElement) {
+  const hosts = optionHosts(group, plate)
+  return (
+    hosts.find((child) => child.matches('[data-active="true"]')) ??
+    hosts.find((child) =>
+      child.matches(
+        '[aria-current="page"],[aria-selected="true"],[aria-pressed="true"],[aria-checked="true"],[data-selected="true"]',
+      ),
+    ) ??
+    hosts.find((child) =>
+      child.matches(':is(.session-row, .option-card, li):has(> input:checked)'),
+    ) ??
+    hosts.find(
+      (child) =>
+        !!child.querySelector(
+          ':scope > :is([aria-current="page"],[aria-selected="true"],[aria-pressed="true"],[data-selected="true"])',
+        ),
+    ) ??
+    null
+  )
+}
+
+/** Follow the hovered or selected control, including variable labels, counts and zoom. */
 export function LiquidIndicator({ value }: { value: string }) {
   const ref = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
     const plate = ref.current
     const group = plate?.parentElement
     if (!plate || !group) return
-    const active = group.querySelector<HTMLElement>(
-      ':scope > :is([aria-current="page"],[aria-selected="true"],[aria-pressed="true"],[aria-checked="true"])',
-    )
-    plate.hidden = !active
-    if (!active) return
+    let preview: HTMLElement | null = null
     const measure = () => {
+      const active = preview && group.contains(preview) ? preview : selectedOption(group, plate)
+      plate.hidden = !active
+      if (!active) return
       plate.style.width = active.offsetWidth + 'px'
       plate.style.height = active.offsetHeight + 'px'
+      plate.style.borderRadius = getComputedStyle(active).borderRadius
       plate.style.transform = `translate(${active.offsetLeft}px,${active.offsetTop}px)`
     }
+    const previewFrom = (target: EventTarget | null) => {
+      const option = optionFromTarget(group, plate, target)
+      if (!option || option === preview) return
+      preview = option
+      measure()
+    }
+    const clearPreview = (related: EventTarget | null) => {
+      if (related instanceof Node && group.contains(related)) return
+      if (!preview) return
+      preview = null
+      measure()
+    }
+    const onPointerOver = (event: PointerEvent) => previewFrom(event.target)
+    const onPointerLeave = (event: PointerEvent) => clearPreview(event.relatedTarget)
+    const onFocusIn = (event: FocusEvent) => previewFrom(event.target)
+    const onFocusOut = (event: FocusEvent) => clearPreview(event.relatedTarget)
     measure()
-    if (typeof ResizeObserver === 'undefined') return
+    group.addEventListener('pointerover', onPointerOver)
+    group.addEventListener('pointerleave', onPointerLeave)
+    group.addEventListener('focusin', onFocusIn)
+    group.addEventListener('focusout', onFocusOut)
+    if (typeof ResizeObserver === 'undefined') {
+      return () => {
+        group.removeEventListener('pointerover', onPointerOver)
+        group.removeEventListener('pointerleave', onPointerLeave)
+        group.removeEventListener('focusin', onFocusIn)
+        group.removeEventListener('focusout', onFocusOut)
+      }
+    }
     const observer = new ResizeObserver(measure)
     observer.observe(group)
-    for (const child of group.children) if (child !== plate) observer.observe(child)
-    return () => observer.disconnect()
+    for (const child of optionHosts(group, plate)) observer.observe(child)
+    return () => {
+      observer.disconnect()
+      group.removeEventListener('pointerover', onPointerOver)
+      group.removeEventListener('pointerleave', onPointerLeave)
+      group.removeEventListener('focusin', onFocusIn)
+      group.removeEventListener('focusout', onFocusOut)
+    }
   }, [value])
   return <span ref={ref} aria-hidden="true" className="liquid-indicator" />
 }

@@ -1,5 +1,6 @@
 import { ChoiceChip } from '@/components/ui/ChoiceChip'
 import { Textarea } from '@/components/ui/Input'
+import { OptionGroup } from '@/components/ui/OptionGroup'
 import { FOCUS_MAX_CHARS, FOCUS_PRESETS, type AnalysisFocusInput } from '@/features/analysis/focus'
 
 export interface FocusInputProps {
@@ -34,7 +35,12 @@ export function FocusInput({ value, onChange, disabled }: FocusInputProps) {
         hint="选填。不填就直接使用默认分析框架；填写后优先分析你关心的问题。"
         onChange={(event) => onChange({ ...value, text: event.target.value })}
       />
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="预设分析方向">
+      <OptionGroup
+        className="flex flex-wrap gap-1.5"
+        role="group"
+        aria-label="预设分析方向"
+        value={value.presets.join(',')}
+      >
         {FOCUS_PRESETS.map((preset) => {
           const active = value.presets.includes(preset.key)
           return (
@@ -49,7 +55,7 @@ export function FocusInput({ value, onChange, disabled }: FocusInputProps) {
             </ChoiceChip>
           )
         })}
-      </div>
+      </OptionGroup>
     </div>
   )
 }

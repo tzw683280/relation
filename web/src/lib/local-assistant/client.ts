@@ -71,6 +71,13 @@ function unavailable(message: string, cause?: unknown): AppError {
 }
 
 function errorFrom(status: number, code: string, message: string | undefined): AppError {
+  if (code === 'PROVIDER_NOT_SENT')
+    return new AppError({
+      code: errorCodes.assistantUnavailable,
+      context: { status, notSent: true },
+      retryable: true,
+      message: '尚未连接到模型服务',
+    })
   if (code === 'DEVICE_NOT_PAIRED' || code === 'DEVICE_REVOKED') {
     return new AppError({
       code: errorCodes.assistantUnpaired,
@@ -117,6 +124,7 @@ async function localFetch(
     timeoutMs?: number
   } = {},
 ): Promise<Response> {
+  init.signal?.throwIfAborted()
   const timeoutMs = init.timeoutMs ?? REQUEST_TIMEOUT_MS
   const controller = new AbortController()
   let timedOut = false
@@ -279,6 +287,7 @@ export async function localRequest<T>(
     timeoutMs?: number
   },
 ): Promise<T> {
+  options.signal?.throwIfAborted()
   const sessionToken = await attachSession(options.token)
   const send = (currentSession: string) =>
     localFetch(pathname, {
@@ -291,6 +300,7 @@ export async function localRequest<T>(
 
   let response = await send(sessionToken)
   if (response.status === 401) {
+    options.signal?.throwIfAborted()
     cachedSession = null
     const refreshed = await attachSession(options.token, true)
     response = await send(refreshed)
@@ -313,6 +323,7 @@ export async function invokeLocalProvider(
   const data = await localRequest<{
     status: number
     contentType: string | null
+    retryAfter?: string | null
     body: string
   }>('/provider/invoke', {
     method: 'POST',
@@ -323,10 +334,13 @@ export async function invokeLocalProvider(
     },
     token,
     signal: input.signal,
-    timeoutMs: 180_000,
+    timeoutMs: input.endpoint === 'chat' ? 310_000 : 180_000,
   })
   return new Response(data.body, {
     status: data.status,
-    headers: { 'content-type': data.contentType ?? 'application/json' },
+    headers: {
+      'content-type': data.contentType ?? 'application/json',
+      ...(data.retryAfter ? { 'retry-after': data.retryAfter } : {}),
+    },
   })
 }

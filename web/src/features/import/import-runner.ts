@@ -13,6 +13,8 @@ import {
   consumeImportIntent,
   type ImportJob,
 } from './import-jobs'
+import { retryLog } from '@/features/tasks/tasks'
+import { retryLocal } from '@/lib/retry'
 import { AppError, errorCodes } from '@/lib/errors'
 
 /**
@@ -49,7 +51,7 @@ function messageOf(error: unknown): string {
  */
 async function conversationStillExists(token: string, job: ImportJob): Promise<boolean> {
   try {
-    const saved = await getCloudConversation(token, job.conversationId!)
+    const saved = await retryLocal(() => getCloudConversation(token, job.conversationId!))
     if (
       saved.externalId !== (job.externalKey ?? job.sessionId) ||
       (job.contactId && job.contactId !== saved.contactId) ||
@@ -167,14 +169,19 @@ export async function runImportJob(token: string, jobId: string): Promise<Import
     for (;;) {
       // 只在本批消息成功写入本机后检查，避免出现「已读未存」的中间态。
       if (applyControlIntent()) return currentJob(jobId)
-      const page = await fetchWechatMessages(token, {
-        wxid: job.account,
-        session: job.sessionId,
-        start,
-        end: job.range.end,
-        limit: BATCH_SIZE,
-        offset: boundaryOffset,
-      })
+      const page = await retryLocal(
+        () =>
+          fetchWechatMessages(token, {
+            wxid: job.account,
+            session: job.sessionId,
+            start,
+            end: job.range.end,
+            limit: BATCH_SIZE,
+            offset: boundaryOffset,
+          }),
+        undefined,
+        retryLog('wechat-import', 'wechat-read'),
+      )
       // 每批响应都带该会话符合筛选条件的消息总数，用它作为本次任务的总量基准。
       if (page.isGroup !== (job.kind === 'group'))
         throw new Error('微信返回的会话类型与导入任务不一致，本批未保存。')
@@ -203,7 +210,7 @@ export async function runImportJob(token: string, jobId: string): Promise<Import
         saved = 0
         duplicates = 0
         batches = 0
-        partial = false
+        partial = !!job.partial
         snapshot = page.snapshot
         patch({
           offset: 0,
@@ -214,7 +221,7 @@ export async function runImportJob(token: string, jobId: string): Promise<Import
           failed: 0,
           batches: 0,
           snapshot: page.snapshot,
-          partial: false,
+          partial,
           lastError: null,
         })
         continue
@@ -222,7 +229,20 @@ export async function runImportJob(token: string, jobId: string): Promise<Import
       snapshot = page.snapshot
       partial ||= !!page.partial
       total = page.total + offset - boundaryOffset
-      if (!page.items.length && !page.scanned) break
+      const scanned = page.scanned ?? page.items.length
+      if (
+        !Number.isSafeInteger(scanned) ||
+        scanned < page.items.length ||
+        !Number.isSafeInteger(total) ||
+        total < offset + scanned
+      )
+        throw new Error('微信分页数量异常，本批进度未推进。')
+      if (!scanned) {
+        partial ||= offset !== total
+        patch({ total, partial, snapshot })
+        break
+      }
+      partial ||= scanned !== page.items.length
 
       const messages = page.items.map((item) => {
         const normalized = toNormalizedMessage(item, page.displayName || job.displayName)
@@ -232,8 +252,14 @@ export async function runImportJob(token: string, jobId: string): Promise<Import
         }
       })
       // 本批立即保存；保存失败会抛出，offset 不前进，下次从这一批重试。
-      const result = await uploadMessages(token, conversationId, messages)
-      const scanned = page.scanned ?? messages.length
+      const result = await uploadMessages(
+        token,
+        conversationId,
+        messages,
+        retryLog('wechat-import', 'wechat-save'),
+      )
+      if (result.imported + result.duplicates !== messages.length)
+        throw new Error('本批消息未全部确认，请继续导入。')
       offset += scanned
       const last = page.items.at(-1)
       if (snapshot && !partial && last && scanned === page.items.length) {
@@ -272,18 +298,19 @@ export async function runImportJob(token: string, jobId: string): Promise<Import
     let cloudTotal: number | null = null
     let cloudError: string | null = null
     try {
-      const cloud = await listCloudMessages(token, { conversationId, limit: 1 })
+      const cloud = await retryLocal(() => listCloudMessages(token, { conversationId, limit: 1 }))
       cloudTotal = cloud.total
     } catch (error) {
       cloudError = messageOf(error)
     }
 
+    if (applyControlIntent()) return currentJob(jobId)
     const sent = latest.saved + latest.duplicates
     const countsMatch =
       latest.read === latest.total &&
       latest.read === sent &&
       (cloudTotal === null ? false : cloudTotal >= latest.read)
-    const complete = !partial && (latest.total === 0 ? latest.read === 0 : countsMatch)
+    const complete = !partial && countsMatch
 
     patch({
       cloudTotal,
@@ -292,7 +319,8 @@ export async function runImportJob(token: string, jobId: string): Promise<Import
       status: complete ? 'completed' : 'incomplete',
       finishedAt: Date.now(),
       lastError: partial
-        ? '部分分片或消息不可用，已保留可读记录。请刷新会话并重新导入该范围。'
+        ? (latest.read !== latest.total ? '数量核对不一致。' : '') +
+          '部分分片或消息不可用，已保留可读记录。请刷新会话并重新导入该范围。'
         : complete
           ? null
           : cloudError

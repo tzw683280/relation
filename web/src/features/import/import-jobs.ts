@@ -211,12 +211,23 @@ export const useImportJobStore = create<ImportJobState>((set, get) => {
     set({ jobs })
   }
 
+  const pending = new Map<string, Promise<void>>()
   const syncJob = (job: ImportJob): void => {
     // 测试环境不发起网络请求，避免影响本地任务断言。
     if (import.meta.env.MODE === 'test') return
-    void pushImportJob(job)
-      .then((ok) => applySyncResult(job.id, ok))
-      .catch(() => applySyncResult(job.id, false))
+    const scope = get().scope
+    const key = JSON.stringify([scope, job.id])
+    const current = () => get().scope === scope && get().jobs.some((j) => j === job)
+    const write = (pending.get(key) ?? Promise.resolve())
+      .then(async () => {
+        if (!current()) return
+        const ok = await pushImportJob(job).catch(() => false)
+        if (current()) applySyncResult(job.id, ok)
+      })
+      .finally(() => {
+        if (pending.get(key) === write) pending.delete(key)
+      })
+    pending.set(key, write)
   }
 
   /** 从云端拉取批次记录并与本机合并；正在运行的本地任务不被旧记录覆盖。 */
@@ -225,7 +236,10 @@ export const useImportJobStore = create<ImportJobState>((set, get) => {
     if (!remote) return
     if (get().scope !== targetScope) return
     const merged = new Map(get().jobs.map((job) => [job.id, job]))
-    for (const item of remote) {
+    for (const record of remote) {
+      const item: ImportJob = ['running', 'pausing', 'stopping'].includes(record.status)
+        ? { ...record, status: record.status === 'stopping' ? 'stopped' : 'paused' }
+        : record
       if (!item.account || !targetScope.endsWith(':' + item.account)) continue
       const local = merged.get(item.id)
       if (!local) {
@@ -261,7 +275,8 @@ export const useImportJobStore = create<ImportJobState>((set, get) => {
         set({ scope: null, jobs: [] })
         return
       }
-      set({ scope, jobs: readJobs(scope) })
+      if (get().scope !== scope || !get().jobs.some((j) => isJobActive(j.id)))
+        set({ scope, jobs: readJobs(scope) })
       void hydrateFromCloud(scope)
     },
 
@@ -284,7 +299,13 @@ export const useImportJobStore = create<ImportJobState>((set, get) => {
       if (!scope) return
       const current = get().jobs.find((job) => job.id === id)
       if (!current) return
-      const nextJob = { ...current, ...patch, updatedAt: Date.now(), syncError: null }
+      const nextJob = {
+        ...current,
+        ...patch,
+        updatedAt: Math.max(current.updatedAt + 1, Date.now()),
+        syncedAt: null,
+        syncError: null,
+      }
       const next = upsertLocal(get().jobs, nextJob)
       writeJobs(scope, next)
       set({ jobs: next })

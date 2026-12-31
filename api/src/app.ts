@@ -18,6 +18,7 @@ import { backupRoutes } from './features/backup/routes.js'
 import { contactRoutes } from './features/contacts/routes.js'
 import { conversationRoutes } from './features/conversations/routes.js'
 import { deviceRoutes } from './features/devices/routes.js'
+import { exportRoutes } from './features/exports/routes.js'
 import { feedbackRoutes } from './features/feedback/routes.js'
 import { importBatchRoutes } from './features/import-batches/routes.js'
 import { legacyRoutes } from './features/legacy/routes.js'
@@ -44,7 +45,7 @@ app.use(
   '*',
   cors({
     origin: config.corsOrigin,
-    allowHeaders: ['Content-Type', 'Authorization'],
+    allowHeaders: ['Content-Type', 'Authorization', 'X-Export-Grant', 'X-Export-Name'],
     allowMethods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
     maxAge: 86_400,
   }),
@@ -135,6 +136,7 @@ app.route('/api/v1/backup', backupRoutes)
 app.route('/api/v1/contacts', contactRoutes)
 app.route('/api/v1/conversations', conversationRoutes)
 app.route('/api/v1/devices', deviceRoutes)
+app.route('/api/v1/exports', exportRoutes)
 app.route('/api/v1/feedback', feedbackRoutes)
 app.route('/api/v1/import-batches', importBatchRoutes)
 app.route('/api/v1/legacy-imports', legacyRoutes)

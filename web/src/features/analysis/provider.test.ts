@@ -33,6 +33,7 @@ const body: ChatRequestBody = {
 function response(payload: unknown, status = 200, contentType = 'application/json'): Response {
   const raw = typeof payload === 'string' ? payload : JSON.stringify(payload)
   return {
+    clone: () => response(payload, status, contentType),
     ok: status >= 200 && status < 300,
     status,
     headers: {
@@ -73,6 +74,38 @@ describe('供应商直连客户端', () => {
     expect(init.body as string).not.toContain(config.apiKey)
   })
 
+  it('respects Retry-After and stops during backoff', async () => {
+    vi.useFakeTimers()
+    try {
+      const controller = new AbortController()
+      const send = vi.fn(
+        () => new Response('{"error":"busy"}', { status: 429, headers: { 'retry-after': '4' } }),
+      )
+      vi.stubGlobal('fetch', send)
+      const pending = requestChatCompletion({ config, body, signal: controller.signal })
+      await vi.advanceTimersByTimeAsync(2100)
+      expect(send).toHaveBeenCalledOnce()
+      controller.abort()
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(await pending).toMatchObject({ ok: false, kind: 'aborted' })
+      expect(send).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it('overload can recover and quota rejection is never replayed', async () => {
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce(response('overloaded', 503))
+      .mockResolvedValueOnce(
+        response({ choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }] }),
+      )
+      .mockResolvedValueOnce(response('insufficient_quota', 429))
+    vi.stubGlobal('fetch', send)
+    expect((await requestChatCompletion({ config, body })).ok).toBe(true)
+    expect((await requestChatCompletion({ config, body })).ok).toBe(false)
+    expect(send).toHaveBeenCalledTimes(3)
+  })
   it('401 归类为鉴权失败', async () => {
     vi.stubGlobal(
       'fetch',

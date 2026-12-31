@@ -16,6 +16,7 @@ import type { ContactIdentity } from '@/features/analysis/AnalysisUi'
 import {
   cloudSectionTitles,
   judgementLabels,
+  relationRadarAxes,
   resolveSectionKey,
   type CloudJudgement,
   type CloudReportContent,
@@ -24,6 +25,7 @@ import {
   type ReportEvidence,
   type ReportSection,
 } from './cloud-analysis'
+import { radarSeriesOf, restoreReportForDisplay } from './report-restore'
 import {
   distillFocus,
   FOCUS_PRESETS,
@@ -110,23 +112,11 @@ const REPORT_GROUPS: readonly ReportGroup[] = [
   ADVICE_GROUP,
 ]
 
-/** 雷达维度：直接对应报告分区，不新增数据口径。 */
-const RADAR_AXES: readonly RadarAxis[] = [
-  { key: 'overview', label: '关系概况', shortLabel: '概况' },
-  { key: 'communication', label: '沟通风格', shortLabel: '沟通' },
-  { key: 'emotion', label: '情绪表达', shortLabel: '情绪' },
-  { key: 'interaction', label: '互动模式', shortLabel: '互动' },
-  { key: 'investment', label: '投入程度', shortLabel: '投入' },
-  { key: 'needs', label: '需求期待', shortLabel: '需求' },
-]
-
-/** 与报告生成时的单分区结论上限一致（见 cloud-analysis 的 MAX_CLAIMS_PER_SECTION）。 */
-const MAX_CLAIMS_PER_SECTION = 6
-const JUDGEMENT_WEIGHT: Record<CloudJudgement, number> = {
-  fact: 1,
-  inference: 0.6,
-  insufficient_evidence: 0,
-}
+const RADAR_AXES: readonly RadarAxis[] = relationRadarAxes.map((axis) => ({
+  key: axis.key,
+  label: axis.label,
+  shortLabel: axis.shortLabel,
+}))
 
 /** 预设重点方向对应的报告分区；与 focus.ts 中各预设的 sections 语义保持一致。 */
 const FOCUS_PRESET_SECTION_KEYS: Record<string, CloudSectionKey[]> = {
@@ -170,15 +160,8 @@ function sectionTitleOf(section: ReportSection): string {
   return section.title || cloudSectionTitles[section.key] || section.key
 }
 
-function hasSupportedClaim(section: ReportSection | undefined): boolean {
-  return Boolean(section?.claims.some((claim) => claim.judgement !== 'insufficient_evidence'))
-}
-
-/** 维度证据支撑度：有证据支撑的结论数（事实 1、推测 0.6）÷ 单维度上限，封顶 100。 */
-function supportOf(section: ReportSection | undefined): number | null {
-  if (!section || !hasSupportedClaim(section)) return null
-  const score = section.claims.reduce((sum, claim) => sum + JUDGEMENT_WEIGHT[claim.judgement], 0)
-  return Math.min(100, Math.round((score / MAX_CLAIMS_PER_SECTION) * 100))
+function hasReadableClaim(section: ReportSection | undefined): boolean {
+  return Boolean(section?.claims.some((claim) => claim.conclusion.trim()))
 }
 
 function resolveFocusKeys(
@@ -203,9 +186,15 @@ function resolveFocusKeys(
   return keys
 }
 
-function EvidenceCard({ item }: { item: ReportEvidence }) {
-  return (
-    <div className="evidence-quote rounded-md bg-surface-muted p-3">
+function EvidenceCard({
+  item,
+  onViewEvidence,
+}: {
+  item: ReportEvidence
+  onViewEvidence?: (messageIds: string[]) => void
+}) {
+  const body = (
+    <>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-ink-muted">
         <span className="font-medium text-ink-soft">{item.sender}</span>
         <span>{item.timeLabel}</span>
@@ -215,7 +204,19 @@ function EvidenceCard({ item }: { item: ReportEvidence }) {
       <p className="mt-1 text-[13px] leading-6 whitespace-pre-wrap break-words text-ink-soft">
         {item.text || '（无文本内容）'}
       </p>
-    </div>
+    </>
+  )
+  if (!onViewEvidence) {
+    return <div className="evidence-quote rounded-md bg-surface-muted p-3">{body}</div>
+  }
+  return (
+    <button
+      type="button"
+      className="evidence-quote w-full rounded-md bg-surface-muted p-3 text-left hover:bg-surface-muted/80"
+      onClick={() => onViewEvidence([item.messageId])}
+    >
+      {body}
+    </button>
   )
 }
 
@@ -245,7 +246,11 @@ function ClaimCard({
       {preview.length > 0 ? (
         <div className="flex flex-col gap-2">
           {preview.map((item) => (
-            <EvidenceCard key={`${claim.id}-${item.messageId}`} item={item} />
+            <EvidenceCard
+              key={`${claim.id}-${item.messageId}`}
+              item={item}
+              onViewEvidence={onViewEvidence}
+            />
           ))}
           {hidden > 0 ? (
             <p className="text-[11px] text-ink-muted">
@@ -253,9 +258,6 @@ function ClaimCard({
             </p>
           ) : null}
         </div>
-      ) : null}
-      {claim.evidence.length === 0 ? (
-        <p className="text-[11px] text-ink-muted">该结论没有可引用的聊天原文。</p>
       ) : null}
       {onViewEvidence && claim.evidence.length > 0 ? (
         <Button
@@ -265,7 +267,7 @@ function ClaimCard({
           leadingIcon="search"
           onClick={() => onViewEvidence(claim.evidence.map((item) => item.messageId))}
         >
-          在原始聊天记录中核对（权限校验）
+          查看原文
         </Button>
       ) : null}
     </div>
@@ -478,11 +480,12 @@ export function CloudReportView({
       ? checked.valid
       : undefined
   let hidden = 0
+  const restored = restoreReportForDisplay(content)
   const report = !ownerId
-    ? content
+    ? restored
     : {
-        ...content,
-        sections: content.sections.map((section) => ({
+        ...restored,
+        sections: restored.sections.map((section) => ({
           ...section,
           claims: section.claims.map((claim) => {
             const refs = Array.isArray(claim.evidence) ? claim.evidence : []
@@ -492,26 +495,10 @@ export function CloudReportView({
           }),
         })),
       }
-  const claims = report.sections.flatMap((section) => section.claims)
   const sectionByKey = new Map(report.sections.map((section) => [section.key, section]))
-  // 保留待核实的观察，自动生成的空分区占位仍合并展示。
-  const visibleSections = report.sections.filter((section) => hasSupportedClaim(section))
-  const insufficientSections = report.sections.filter((section) => !hasSupportedClaim(section))
-  const uncertainSections = insufficientSections
-    .map((section) => ({
-      ...section,
-      claims: section.claims.filter((claim) => claim.id !== `${section.key}-insufficient`),
-    }))
-    .filter((section) => section.claims.length > 0)
+  const visibleSections = report.sections.filter((section) => hasReadableClaim(section))
   const groupedKeys = new Set(REPORT_GROUPS.flatMap((group) => group.keys))
-  // 历史报告可能带有已不再使用的分区键：单独归入「其他分析维度」，保证不丢字段。
   const extraSections = visibleSections.filter((section) => !groupedKeys.has(section.key))
-
-  const factCount = claims.filter((item) => item.judgement === 'fact').length
-  const inferenceCount = claims.filter((item) => item.judgement === 'inference').length
-  const insufficientCount = claims.filter(
-    (item) => item.judgement === 'insufficient_evidence',
-  ).length
 
   const name = identity?.name?.trim() || report.scope.contactName || '未知联系人'
   const platform = identity?.platform ?? null
@@ -530,13 +517,27 @@ export function CloudReportView({
     ? visibleSections.filter((section) => focusKeys.has(section.key))
     : []
 
-  const radarValues = Object.fromEntries(
-    RADAR_AXES.map((axis) => [axis.key, supportOf(sectionByKey.get(axis.key as CloudSectionKey))]),
-  ) as Record<string, number | null>
+  const radarValues = radarSeriesOf(report)
+  const previousRadar = history?.find((item) => isCloudReport(item.content))
+  const previousValues =
+    previousRadar && isCloudReport(previousRadar.content)
+      ? radarSeriesOf(restoreReportForDisplay(previousRadar.content))
+      : null
   const radarSeries: RadarSeries[] = [
+    ...(previousValues && RADAR_AXES.some((axis) => previousValues[axis.key] !== null)
+      ? [
+          {
+            id: 'previous',
+            label: '上次分析',
+            color: 'var(--color-ink-muted)',
+            dashed: true,
+            values: previousValues,
+          },
+        ]
+      : []),
     {
-      id: 'support',
-      label: '证据支撑度',
+      id: 'current',
+      label: '当前关系状态',
       color: 'var(--color-accent)',
       values: radarValues,
     },
@@ -557,7 +558,7 @@ export function CloudReportView({
   const groupSections = (group: ReportGroup) =>
     group.keys
       .map((key) => sectionByKey.get(key))
-      .filter((section): section is ReportSection => hasSupportedClaim(section))
+      .filter((section): section is ReportSection => hasReadableClaim(section))
 
   const conclusionSections = groupSections(CONCLUSION_GROUP)
   const trendSections = groupSections(TREND_GROUP)
@@ -643,21 +644,63 @@ export function CloudReportView({
           {report.headline}
         </p>
         <p className="text-[15px] leading-7 whitespace-pre-wrap text-ink-soft">{report.overview}</p>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {report.changeSummary ? (
+          <p className="text-[14px] leading-7 whitespace-pre-wrap text-ink-soft">
+            <span className="font-medium text-ink">相比之前：</span>
+            {report.changeSummary}
+          </p>
+        ) : null}
+        {report.highlights ? (
+          <p className="text-[14px] leading-7 whitespace-pre-wrap text-ink-soft">
+            <span className="font-medium text-ink">最值得关注：</span>
+            {report.highlights}
+          </p>
+        ) : null}
+        <div className="grid gap-2 sm:grid-cols-3">
+          {report.strengths ? (
+            <div className="rounded-md border border-line bg-surface-muted/40 px-3 py-2">
+              <p className="text-[11px] font-medium text-ink-soft">优势</p>
+              <p className="mt-1 text-[13px] leading-6 whitespace-pre-wrap text-ink-soft">
+                {report.strengths}
+              </p>
+            </div>
+          ) : null}
+          {report.problems ? (
+            <div className="rounded-md border border-line bg-surface-muted/40 px-3 py-2">
+              <p className="text-[11px] font-medium text-ink-soft">问题</p>
+              <p className="mt-1 text-[13px] leading-6 whitespace-pre-wrap text-ink-soft">
+                {report.problems}
+              </p>
+            </div>
+          ) : null}
+          {report.advice ? (
+            <div className="rounded-md border border-line bg-surface-muted/40 px-3 py-2">
+              <p className="text-[11px] font-medium text-ink-soft">建议</p>
+              <p className="mt-1 text-[13px] leading-6 whitespace-pre-wrap text-ink-soft">
+                {report.advice}
+              </p>
+            </div>
+          ) : null}
+        </div>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <StatTile
             label="分析消息"
             value={report.scope.analyzedMessages.toLocaleString('zh-CN')}
             hint={`共 ${report.scope.totalMessages.toLocaleString('zh-CN')} 条`}
             accent="accent"
           />
-          <StatTile label="事实结论" value={factCount} hint="有原文可直接确认" />
-          <StatTile label="推测结论" value={inferenceCount} hint="基于多条消息推断" />
-          <StatTile label="证据不足" value={insufficientCount} hint="现有记录无法判断" />
         </div>
         {conclusionSections.map((section) => (
           <SectionClaims key={section.key} section={section} onViewEvidence={onViewEvidence} />
         ))}
       </Card>
+
+      {report.narrative ? (
+        <Card className="flex flex-col gap-3 p-4 sm:p-5">
+          <SectionHeading level={2} title="深度分析" description="按聊天上下文连贯展开的关系理解。" />
+          <p className="text-[15px] leading-8 whitespace-pre-wrap text-ink-soft">{report.narrative}</p>
+        </Card>
+      ) : null}
 
       <details className="report-group">
         <summary>深度分析</summary>
@@ -828,30 +871,26 @@ export function CloudReportView({
             <SectionHeading
               level={2}
               eyebrow="维度"
-              title="多维关系雷达图"
-              description="每个维度显示本报告在该维度上的证据支撑度，不是关系好坏评分。"
+              title="关系雷达"
+              description="根据整体语境和互动表现综合估计当前关系状态，不是科学测量。"
             />
             {radarHasValue ? (
               <DimensionRadar
                 className="mx-auto"
                 axes={[...RADAR_AXES]}
                 series={radarSeries}
-                ariaLabel={`${name} 的多维关系雷达图：各维度证据支撑度`}
+                ariaLabel={`${name} 的关系雷达图`}
               />
             ) : (
               <p className="rounded-md border border-dashed border-line bg-surface-muted/60 px-3 py-2 text-[12px] text-ink-muted">
-                各维度都没有可支撑的结论，暂不绘制雷达图。
+                这份报告还没有保存关系雷达评分。重新分析后会按当前关系状态生成。
               </p>
             )}
             <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
               {RADAR_AXES.map((axis) => {
-                const section = sectionByKey.get(axis.key as CloudSectionKey)
+                const item = report.radar?.find((entry) => entry.key === axis.key)
                 const value = radarValues[axis.key]
-                const supported = section?.claims.filter(
-                  (claim) => claim.judgement !== 'insufficient_evidence',
-                )
-                const evidenceCount =
-                  section?.claims.reduce((sum, claim) => sum + claim.evidence.length, 0) ?? 0
+                const previous = previousValues?.[axis.key]
                 return (
                   <div
                     key={axis.key}
@@ -860,20 +899,22 @@ export function CloudReportView({
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="text-[12px] font-medium text-ink">{axis.label}</span>
                       <span className="text-[13px] font-semibold tabular-nums text-ink">
-                        {value === null ? '证据不足' : `${value}%`}
+                        {value === null || value === undefined ? '暂无法判断' : value}
                       </span>
                     </div>
-                    <p className="text-[11px] text-ink-muted">
-                      结论 {supported?.length ?? 0} 条 · 证据 {evidenceCount} 条
+                    {typeof previous === 'number' && typeof value === 'number' ? (
+                      <p className="text-[11px] text-ink-muted">
+                        上次 {previous} · 变化 {value - previous > 0 ? '+' : ''}
+                        {value - previous}
+                      </p>
+                    ) : null}
+                    <p className="text-[11px] leading-relaxed text-ink-muted">
+                      {item?.reason || '结合互动表现给出的综合估计。'}
                     </p>
                   </div>
                 )
               })}
             </div>
-            <p className="text-[11px] leading-relaxed text-ink-muted">
-              支撑度 = 该维度有证据支撑的结论数（事实按 1、推测按 0.6 计）÷ 单维度结论上限{' '}
-              {MAX_CLAIMS_PER_SECTION}，最高 100%；没有可支撑结论的维度显示「证据不足」，不补 0。
-            </p>
           </Card>
 
           {/* 4 关系转折点时间线 */}
@@ -922,7 +963,11 @@ export function CloudReportView({
                         </div>
                         <div className="grid gap-2 sm:grid-cols-2">
                           {claim.evidence.map((item) => (
-                            <EvidenceCard key={`${claim.id}-${item.messageId}`} item={item} />
+                            <EvidenceCard
+                              key={`${claim.id}-${item.messageId}`}
+                              item={item}
+                              onViewEvidence={onViewEvidence}
+                            />
                           ))}
                         </div>
                         {onViewEvidence ? (
@@ -948,34 +993,7 @@ export function CloudReportView({
         </div>
       </details>
 
-      {insufficientSections.length > 0 ? (
-        <p className="rounded-md border border-dashed border-line bg-surface-muted/60 px-3 py-2 text-[11px] leading-relaxed text-ink-muted">
-          以下部分暂无法确认：
-          {insufficientSections.map((section) => sectionTitleOf(section)).join('、')}。
-        </p>
-      ) : null}
-      {uncertainSections.length > 0 ? (
-        <details className="rounded-md border border-line p-3 text-sm">
-          <summary className="cursor-pointer">查看待核实的观察</summary>
-          {uncertainSections.map((section) => (
-            <div key={section.key} className="mt-3 space-y-2">
-              <p className="font-medium">{sectionTitleOf(section)}</p>
-              {section.claims.map((claim, index) => (
-                <ClaimCard key={`${claim.id}-${index}`} claim={claim} />
-              ))}
-            </div>
-          ))}
-        </details>
-      ) : null}
-
       <footer className="flex flex-col gap-2 text-[11px] text-ink-muted">
-        <p>
-          报告共 {claims.length} 条结论，其中事实 {factCount} 条、推测 {inferenceCount} 条、证据不足{' '}
-          {insufficientCount} 条。
-          {report.droppedClaims > 0
-            ? `另有 ${report.droppedClaims} 条无法核对证据的结论已被丢弃。`
-            : ''}
-        </p>
         {report.limitations.length > 0 ? (
           <ul className="list-disc space-y-1 pl-5">
             {report.limitations.map((item, index) => (

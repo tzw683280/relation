@@ -61,26 +61,42 @@ def default_cache_dir(wxid: str) -> str:
     return os.path.join(base, "Relation", "wechat-cache", wxid or "default")
 
 
-def current_account(desc: dict | None = None) -> dict | None:
-    """优先当前登录账号，其次最近写入的本机账号目录。"""
-    desc = desc or wpaths.describe()
-    accounts = list(desc.get("accounts") or [])
-    if not accounts:
-        return None
-    logged = set(desc.get("logged_in_wxids") or [])
-    logged_accounts = [item for item in accounts if item.get("wxid") in logged]
-    pool = logged_accounts or accounts
-    pool.sort(key=lambda item: item.get("mtime") or 0, reverse=True)
-    return pool[0]
+def active_accounts(accounts: list[dict], processes: list[dict]) -> list[dict]:
+    """只核对当前 Windows 用户的微信正在使用的已知账号目录，不读取文件内容。"""
+    import psutil
+
+    if not accounts or not processes:
+        return []
+    owner = psutil.Process().username().casefold()
+    roots = {os.path.normcase(os.path.normpath(a["db_storage"])): a for a in accounts}
+    opened = set()
+    for proc in processes:
+        try:
+            client = psutil.Process(proc["pid"])
+            if client.name().casefold() != "weixin.exe" or client.username().casefold() != owner:
+                continue
+            for item in client.open_files():
+                filename = os.path.normcase(os.path.normpath(item.path))
+                if not re.fullmatch(r"(?:session|contact|message_\d+)\.db(?:-wal|-shm)?",
+                                    os.path.basename(filename), re.I):
+                    continue
+                directory = os.path.dirname(filename)
+                while directory and directory != os.path.dirname(directory):
+                    if directory in roots:
+                        opened.add(directory)
+                        break
+                    directory = os.path.dirname(directory)
+        except (psutil.Error, OSError):
+            continue
+    return [roots[root] for root in sorted(opened)]
 
 
 def pick_account(wxid: str | None) -> dict | None:
-    if wxid:
-        account = wpaths.find_account(wxid)
-        if not account or account["wxid"] != wxid:
-            return None
-        return account
-    return current_account()
+    # 换号后，旧目录和旧快照仍然存在。每次打开会话前重新核对来源。
+    accounts = wpaths.list_account_dirs()
+    active = active_accounts(accounts, wkey.find_weixin_processes())
+    matches = [a for a in active if not wxid or a["wxid"] == wxid]
+    return matches[0] if len(matches) == 1 else None
 
 
 # ---------------------------------------------------------------- status
@@ -92,6 +108,7 @@ def cmd_status(_args) -> int:
         procs = wkey.find_weixin_processes()
     except Exception:  # noqa: BLE001
         pass
+    active = active_accounts(desc["accounts"], procs)
     return emit({"ok": True, "data": {
         "engine": "moect-wx4",
         "engineVersion": getattr(wx4, "__version__", "unknown"),
@@ -99,9 +116,10 @@ def cmd_status(_args) -> int:
         "installPath": desc["install_path"],
         "weixinExe": desc["weixin_exe"],
         "xwechatRoot": desc["xwechat_root"],
-        "loggedInWxids": desc["logged_in_wxids"],
+        "loggedInWxids": [a["wxid"] for a in active],
+        "activeWxids": [a["wxid"] for a in active],
         "runningProcesses": [{"pid": p["pid"], "memMb": p["mem_kb"] // 1024} for p in procs],
-        "currentWxid": (current_account(desc) or {}).get("wxid"),
+        "currentWxid": active[0]["wxid"] if len(active) == 1 else None,
         "accounts": [{"wxid": a["wxid"], "dirName": a["dir_name"], "dbStorage": a["db_storage"],
                       "updatedAt": int(a.get("mtime") or 0)}
                      for a in desc["accounts"]],
@@ -119,7 +137,7 @@ def cmd_accounts(_args) -> int:
 def cmd_connect(args) -> int:
     account = pick_account(args.wxid)
     if not account:
-        return fail("ACCOUNT_NOT_FOUND", "未找到微信数据目录，请确认微信已登录")
+        return fail("ACCOUNT_NOT_FOUND", "无法确认当前微信账号，请登录后刷新会话或重新连接。")
     db_storage = account["db_storage"]
     cache_dir = args.cache_dir or default_cache_dir(account["wxid"])
 
@@ -242,7 +260,7 @@ def _count_message_dbs(cache_dir: str) -> int:
 # -------------------------------------------------------------- sessions
 def _open(args):
     account = pick_account(args.wxid)
-    if args.wxid and not account:
+    if not account:
         return None, None
     wxid = account["wxid"] if account else (args.wxid or "")
     cache_dir = args.cache_dir or default_cache_dir(wxid)
@@ -290,7 +308,7 @@ def _open(args):
 def cmd_sessions(args) -> int:
     data, _cache = _open(args)
     if data is None:
-        return fail("NOT_CONNECTED", "尚未解密数据库，请先执行 connect")
+        return fail("NOT_CONNECTED", "当前微信账号或会话快照已不可用，请确认登录账号后重新连接。")
     try:
         sessions = data.sessions()
         items = []
@@ -322,7 +340,7 @@ def cmd_sessions(args) -> int:
 def cmd_messages(args) -> int:
     data, _cache = _open(args)
     if data is None:
-        return fail("NOT_CONNECTED", "尚未解密数据库，请先执行 connect")
+        return fail("NOT_CONNECTED", "当前微信账号或会话快照已不可用，请确认登录账号后重新连接。")
     try:
         if not args.session:
             return fail("VALIDATION", "缺少 session 参数")
@@ -421,7 +439,7 @@ def cmd_media(args) -> int:
 
     data, _cache = _open(args)
     if data is None:
-        return fail("NOT_CONNECTED", "尚未解密数据库，请先执行 connect")
+        return fail("NOT_CONNECTED", "当前微信账号或会话快照已不可用，请确认登录账号后重新连接。")
     try:
         if not args.session:
             return fail("VALIDATION", "缺少 session 参数")
@@ -519,7 +537,7 @@ def cmd_secret_delete(args) -> int:
 # ------------------------------------------------------------------ main
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="relation-wechat-engine")
-    p.add_argument("--wxid", help="指定微信账号 wxid（默认最近使用）")
+    p.add_argument("--wxid", help="指定微信账号 wxid（默认唯一活动账号）")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("status").set_defaults(func=cmd_status)

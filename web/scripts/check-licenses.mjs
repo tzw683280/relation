@@ -28,6 +28,7 @@ const ALLOWED = new Set([
   'BlueOak-1.0.0',
   'MPL-2.0',
   'Apache-2.0 WITH LLVM-exception',
+  'Zlib',
 ])
 
 /** @param {string} expression */

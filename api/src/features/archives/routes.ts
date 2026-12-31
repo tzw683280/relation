@@ -871,6 +871,7 @@ archiveRoutes.patch('/:contactId/stages/:stageId', async (c) => {
        status = COALESCE($8, status),
        last_error = CASE WHEN $9::text IS NULL THEN last_error ELSE $9 END
      WHERE id = $1 AND user_id = $2 AND contact_id = $3
+       AND (status <> 'completed' OR $8::text IS NULL OR $8::text = 'completed')
      RETURNING ${STAGE_COLS}`,
     [
       c.req.param('stageId'),

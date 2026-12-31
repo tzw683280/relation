@@ -1,3 +1,4 @@
+import { useTasks, active as isActive } from '@/features/tasks/tasks'
 import { analysisProfile } from './cloud-analysis'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
@@ -72,7 +73,9 @@ export function ContactReportDialog({
   onClose,
   onCompleted,
   initialRange,
+  requestedSession,
 }: {
+  requestedSession?: string | null
   open: boolean
   contact: CloudContactOverview | null
   onClose: () => void
@@ -153,12 +156,7 @@ export function ContactReportDialog({
     ) => {
       onCompleted?.()
       // 用户已经关闭界面时不再强制弹出报告窗口；分析结果已在服务端保存。
-      if (open) {
-        setViewing(result.report)
-        setReportOpen(true)
-      } else {
-        toast.show({ title: '关系报告已生成并保存，可重新打开查看', tone: 'success' })
-      }
+
       // 分析完成后增量更新长期记忆：失败不影响报告与界面。
       if (token && contact)
         void profile
@@ -187,10 +185,13 @@ export function ContactReportDialog({
         }).catch(() => undefined)
       }
     },
-    [onCompleted, open, toast, token, contact, thinkingLevel, range, profile],
+    [onCompleted, token, contact, thinkingLevel, range, profile],
   )
 
   const runner = useSessionRunner({
+    selected: session,
+    contactId: contact?.id,
+    range,
     token,
     thinkingLevel,
     mediaMode: media.mode,
@@ -217,16 +218,35 @@ export function ContactReportDialog({
     if (!open || !contact) return
     let active = true
     const timer = window.setTimeout(() => {
-      setSession(null)
+      const live = () =>
+        useTasks
+          .getState()
+          .items.find((t) => t.kind === '关系分析' && t.contactId === contact.id && isActive(t))
+          ?.session
+      setSession(live() ?? null)
       setViewing(null)
       setConsent(false)
-      void listSessions(requireToken(), { contactId: contact.id, limit: 50 })
+      const access = requireToken()
+      const load = requestedSession
+        ? getSession(access, requestedSession).then((item) => {
+            if (
+              item.contactId !== contact.id ||
+              item.id !== requestedSession ||
+              item.source !== 'contact'
+            )
+              throw new Error('任务不属于该联系人。')
+            return [item]
+          })
+        : listSessions(access, { contactId: contact.id, limit: 50 })
+      void load
         .then((items) => {
           if (!active) return
           const scoped = items.filter(
             (item) => (item.conversationId ?? null) === (range.conversationId ?? null),
           )
-          setSession(scoped.find((item) => item.status !== 'completed') ?? scoped[0] ?? null)
+          setSession(
+            live() ?? scoped.find((item) => item.status !== 'completed') ?? scoped[0] ?? null,
+          )
         })
         .catch((cause: unknown) => {
           if (active) setLoadError(cause instanceof Error ? cause.message : '读取分析进度失败')
@@ -236,7 +256,7 @@ export function ContactReportDialog({
       active = false
       window.clearTimeout(timer)
     }
-  }, [open, contact, range.conversationId])
+  }, [open, contact, range.conversationId, requestedSession])
 
   useEffect(() => {
     if (!open || !contact) return
@@ -381,7 +401,7 @@ export function ContactReportDialog({
             thinkingLevel,
             media.mode,
             media.visionModelKey,
-            'analysis-v3',
+            'analysis-v4',
           ]),
         ),
       )
@@ -604,7 +624,8 @@ export function ContactReportDialog({
                   running={busy}
                   error={runner.error}
                   control={runner.control}
-                  canPause={runner.phase?.kind === 'reading' || session.status === 'reading'}
+                  canPause={runner.phase?.kind === 'reading'}
+                  canStop={runner.canStop}
                   contact={contactIdentity}
                   onPause={runner.pause}
                   onStop={() => {

@@ -12,11 +12,11 @@ import { contextCapacityFor, planReading } from '@/features/analysis/capacity'
 import { parseJsonChat, parseTxtChat, sortByTime } from '@/features/analysis/transcript'
 import { analyzeChunk, generateReport } from '@/features/analysis/cloud-analysis'
 import { runAnalysisSession, saveSessionReport } from '@/features/analysis/engine'
-import { updateSession, type AnalysisSession } from '@/features/analysis/sessions'
+import { getSession, updateSession, type AnalysisSession } from '@/features/analysis/sessions'
 import type { ResolvedAnalysisProvider } from '@/features/analysis/provider'
 
 vi.mock('@/lib/api-client', () => ({ apiRequest: vi.fn() }))
-vi.mock('@/features/analysis/sessions', () => ({ updateSession: vi.fn() }))
+vi.mock('@/features/analysis/sessions', () => ({ updateSession: vi.fn(), getSession: vi.fn() }))
 vi.mock('@/features/analysis/cloud-analysis', async (importOriginal) => {
   const actual = await importOriginal()
   return {
@@ -257,7 +257,7 @@ describe('报告结构与证据绑定', () => {
     expect(claims[0]?.judgement).toBe('fact')
   })
 
-  it('无法回查证据的事实结论会被丢弃，证据不足保留', () => {
+  it('无法回查引用时保留综合判断，不伪造原文', () => {
     const map = new Map([['m-1', makeMessages(1)[0]!]])
     const result = resolveClaims(
       [
@@ -265,15 +265,17 @@ describe('报告结构与证据绑定', () => {
         { id: 'b', conclusion: '伪造证据', judgement: 'fact', evidenceMessageIds: ['不存在'] },
         {
           id: 'c',
-          conclusion: '证据不足',
-          judgement: 'insufficient_evidence',
+          conclusion: '双方已经把关系说清楚',
+          judgement: 'inference',
           evidenceMessageIds: [],
         },
       ],
       map,
     )
-    expect(result.claims.map((claim) => claim.id)).toEqual(['a', 'c'])
-    expect(result.dropped).toBe(1)
+    expect(result.claims.map((claim) => claim.id)).toEqual(['a', 'b', 'c'])
+    expect(result.claims[1]?.evidence).toEqual([])
+    expect(result.claims[1]?.judgement).toBe('inference')
+    expect(result.dropped).toBe(0)
   })
 })
 
@@ -295,6 +297,25 @@ describe('统一分析引擎的断点续读', () => {
     expect(completed).toBe(true)
   })
 
+  it('在成功批次边界暂停，保留游标且不进入报告生成', async () => {
+    const controller = new AbortController()
+    const messages = makeMessages(600, 500)
+    const session = makeSession({ messages, messageTotal: messages.length })
+    await expect(
+      runAnalysisSession({
+        token: 'token',
+        session,
+        provider: { ...provider, model: 'kimi-k2.5' },
+        signal: controller.signal,
+        onSession: (next) => {
+          if (next.memory.length === 1) controller.abort()
+        },
+      }),
+    ).rejects.toMatchObject({ name: 'AbortError' })
+    expect(mockedChunk).toHaveBeenCalledOnce()
+    expect(storedSession.cursor).toBeGreaterThan(0)
+    expect(mockedReport).not.toHaveBeenCalled()
+  })
   it('中断后从上次成功位置继续，不重复已读内容', async () => {
     const messages = makeMessages(60, 500)
     const memory: AnalysisMemoryEntry = {
@@ -444,6 +465,24 @@ describe('统一分析引擎的断点续读', () => {
     expect(mockedApi).not.toHaveBeenCalled()
   })
 
+  it('完成回执丢失时核对已提交结果，不回写失败状态', async () => {
+    const session = makeSession({ messages: makeMessages(10, 20), messageTotal: 10 })
+    const update = mockedUpdate.getMockImplementation()!
+    mockedUpdate.mockImplementation((token, id, patch) =>
+      patch.status === 'completed'
+        ? Promise.reject(new Error('lost response'))
+        : update(token, id, patch),
+    )
+    vi.mocked(getSession).mockResolvedValueOnce({
+      ...session,
+      status: 'completed',
+      reportId: 'report-1',
+    })
+    const result = await runAnalysisSession({ token: 'token', session, provider })
+    expect(result.reportId).toBe('report-1')
+    expect(mockedReport).toHaveBeenCalledOnce()
+    expect(mockedUpdate.mock.calls.at(-1)?.[2].status).toBe('completed')
+  })
   it('报告已生成但保存失败时保留草稿，重试只保存不再次调用模型', async () => {
     const messages = makeMessages(10, 20)
     const session = makeSession({ messages, messageTotal: 10 })

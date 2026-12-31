@@ -6,15 +6,14 @@ import { routes } from '@/constants/navigation'
 import { currentToken, requireToken, useAuthStore } from '@/features/auth/store'
 import {
   deleteCloudContact,
-  listCloudMessages,
   listContactOverview,
   type CloudContactOverview,
-  type CloudMessage,
 } from '@/features/import/cloud'
 import { deleteReport, listReports, type CloudReport } from '@/features/reports/cloud'
 import { CloudReportView } from '@/features/analysis/CloudReportView'
 import { ContactReportDialog } from '@/features/analysis/ContactReportDialog'
 import { ArchivePanel } from '@/features/archive/ArchivePanel'
+import { ChatHistoryPanel } from '@/features/chat/ChatHistoryPanel'
 
 import { getMediaStats, type MediaStats } from '@/features/media/api'
 import { ContactMediaPanel } from '@/features/media/ContactMediaPanel'
@@ -34,7 +33,10 @@ import { useToast } from '@/components/ui/Toast'
 import { ContactAvatar } from '@/components/common/ContactAvatar'
 import { PageHeader } from '@/components/common/PageHeader'
 import { EvidenceDialog } from '@/features/evidence/EvidenceDialog'
+import { ReportExportDialog } from '@/features/export/ReportExportDialog'
+import { isCloudReportContent, type ExportableReport } from '@/features/export/report-export-model'
 import { usePlatformStore } from '@/store/usePlatformStore'
+import { useAccountView } from '@/features/contacts/account-view'
 
 const ContactPortrait = lazy(() =>
   import('@/features/portrait/ContactPortrait').then(({ ContactPortrait }) => ({
@@ -52,18 +54,6 @@ const tabItems: ReadonlyArray<TabItem<DetailTab>> = [
   { value: 'timeline', label: '聊天记录' },
   { value: 'reports', label: '历史报告' },
 ]
-
-const KIND_LABEL: Record<string, string> = {
-  text: '文本',
-  image: '图片',
-  voice: '语音',
-  video: '视频',
-  file: '文件',
-  sticker: '表情',
-  system: '系统消息',
-  app: '应用消息',
-  other: '其他消息',
-}
 
 function formatTime(iso: string | null): string {
   if (!iso) return '暂无'
@@ -89,6 +79,8 @@ export function ContactDetailPage() {
 }
 
 function ContactDetail({ contactId }: { contactId?: string }) {
+  const scope = useAccountView()
+  const platform = usePlatformStore((s) => s.platform)
   const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const authenticated = useAuthStore((state) => state.status === 'authenticated')
@@ -100,13 +92,20 @@ function ContactDetail({ contactId }: { contactId?: string }) {
       : 'overview'
   })
   const [contact, setContact] = useState<CloudContactOverview | null>(null)
-  const [messages, setMessages] = useState<CloudMessage[]>([])
   const [reports, setReports] = useState<CloudReport[]>([])
   const [mediaStats, setMediaStats] = useState<MediaStats | null>(null)
   const [selectedReport, setViewingReport] = useState<CloudReport | null>(null)
   const viewingReport =
     selectedReport ?? reports.find((report) => report.id === params.get('report')) ?? null
   const [reportDialogOpen, setReportDialogOpen] = useState(() => params.get('analyze') === '1')
+  const [exportingReport, setExportingReport] = useState<ExportableReport[] | null>(null)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (params.get('analyze') === '1') setReportDialogOpen(true)
+      if (params.get('tab') === 'archive') setTab('archive')
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [params])
   const [evidenceIds, setEvidenceIds] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -124,7 +123,7 @@ function ContactDetail({ contactId }: { contactId?: string }) {
   const generation = useRef(0)
   const load = useCallback(async () => {
     const request = ++generation.current
-    if (!authenticated || !contactId) {
+    if (!authenticated || !contactId || !scope?.view) {
       setLoading(false)
       return
     }
@@ -133,8 +132,8 @@ function ContactDetail({ contactId }: { contactId?: string }) {
     try {
       const token = requireToken()
       const [overview, reportItems] = await Promise.all([
-        listContactOverview(token, undefined, contactId),
-        listReports(token, 200, undefined, undefined, contactId),
+        listContactOverview(token, platform, contactId, scope.view),
+        listReports(token, 200, undefined, platform, contactId, scope.view),
       ])
       if (request !== generation.current) return
       const found = overview.find((item) => item.id === contactId) ?? null
@@ -149,7 +148,7 @@ function ContactDetail({ contactId }: { contactId?: string }) {
     } finally {
       if (request === generation.current) setLoading(false)
     }
-  }, [authenticated, contactId])
+  }, [authenticated, contactId, platform, scope])
 
   useEffect(() => {
     // 放到下一轮事件循环，避免 effect 内同步 setState 造成级联渲染。
@@ -163,20 +162,6 @@ function ContactDetail({ contactId }: { contactId?: string }) {
   }, [load])
 
   const conversationId = contact?.conversationIds[0]
-  useEffect(() => {
-    if (!conversationId || tab !== 'timeline' || contact?.needsReview) return
-    let active = true
-    void listCloudMessages(requireToken(), { conversationId, limit: 200 })
-      .then((page) => {
-        if (active) setMessages(page.items)
-      })
-      .catch(() => {
-        if (active) setError('读取聊天记录失败')
-      })
-    return () => {
-      active = false
-    }
-  }, [conversationId, tab, contact?.needsReview, contact?.updatedAt])
   const status = contact ? statusOf(contact) : null
 
   async function syncCurrent(bind?: string) {
@@ -185,6 +170,7 @@ function ContactDetail({ contactId }: { contactId?: string }) {
     setSyncing(true)
     setSyncNote('')
     try {
+      if (!(await scope.verify()) || request !== generation.current) return
       if (legacyWechat(contact) && !bind) {
         await useWechatStore.getState().refreshSessions(requireToken())
         const account = useWechatStore.getState().account
@@ -193,12 +179,32 @@ function ContactDetail({ contactId }: { contactId?: string }) {
         return
       }
       const note =
-        contact.source === 'wechat' || contact.source === 'qq'
-          ? await refreshProfiles(requireToken(), contact.source, [contact], bind)
+        (scope.live || bind) && (contact.source === 'wechat' || contact.source === 'qq')
+          ? await refreshProfiles(
+              requireToken(),
+              contact.source,
+              [contact],
+              bind,
+              bind ?? scope.view.slice(8),
+            )
           : '已重新读取本地资料'
       if (request !== generation.current) return
+      if (bind) {
+        const bound = await listContactOverview(
+          requireToken(),
+          platform,
+          contact.id,
+          'account:' + bind,
+        )
+        if (bound.length && request === generation.current) {
+          scope.follow()
+          return
+        }
+      }
       await load()
-      const latest = (await listContactOverview(requireToken(), undefined, contact.id))[0]
+      const latest = (
+        await listContactOverview(requireToken(), platform, contact.id, scope.view)
+      )[0]
       setSyncNote(latest && sourceUnavailable(latest) ? sourceUnavailableCopy(latest) : note)
     } catch (e) {
       if (request === generation.current)
@@ -292,7 +298,9 @@ function ContactDetail({ contactId }: { contactId?: string }) {
         <PageHeader
           eyebrow="联系人"
           title="没有找到这个联系人"
-          description={error ?? '该联系人可能已被删除，或尚未导入。'}
+          description={
+            error ?? '该联系人不在当前账号下。请核对平台和登录账号，或查看文件与未绑定资料。'
+          }
           actions={
             <Link to={routes.contacts} className={linkButtonClass('secondary', 'sm')}>
               打开联系人目录
@@ -408,6 +416,12 @@ function ContactDetail({ contactId }: { contactId?: string }) {
                 </Link>
                 <Link
                   className={linkButtonClass('ghost', 'sm')}
+                  to={routes.export + '?tab=reports&contactId=' + encodeURIComponent(contact.id)}
+                >
+                  导出关系报告
+                </Link>
+                <Link
+                  className={linkButtonClass('ghost', 'sm')}
                   onClick={preservePlatform}
                   to={`${routes.advisor}?contactId=${encodeURIComponent(contact.id)}`}
                 >
@@ -516,37 +530,11 @@ function ContactDetail({ contactId }: { contactId?: string }) {
 
       {tab === 'timeline' ? (
         <div {...tabPanelProps('contact-detail', 'timeline')} className="flex flex-col gap-3">
-          <div className="surface-plain max-h-[520px] overflow-auto rounded-lg">
-            {messages.length === 0 ? (
-              <p className="p-5 text-[13px] text-ink-muted">没有可展示的消息。</p>
-            ) : (
-              <ul className="divide-y divide-line">
-                {messages.map((message) => (
-                  <li key={message.id} className="flex flex-col gap-1 px-4 py-2.5">
-                    <div className="flex items-center gap-2 text-[11px] text-ink-muted">
-                      <span className="tabular-nums">{formatTime(message.sentAt)}</span>
-                      <span>
-                        {message.senderIsSelf ? '我' : (message.senderName ?? '未知发送者')}
-                      </span>
-                      <Badge tone={message.kind === 'text' ? 'neutral' : 'outline'}>
-                        {KIND_LABEL[message.kind] ?? message.kind}
-                      </Badge>
-                    </div>
-                    <p className="text-[13px] whitespace-pre-wrap text-ink-soft">
-                      {message.kind === 'text'
-                        ? message.content
-                        : `[${KIND_LABEL[message.kind] ?? message.kind}] 本轮不上传媒体文件`}
-                    </p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-          {contact.messageCount > messages.length ? (
-            <p className="text-[11px] text-ink-muted">
-              仅展示最近 {messages.length} 条；导出对话可获取所选时间范围内的全部消息。
-            </p>
-          ) : null}
+          {conversationId && !contact.needsReview ? (
+            <ChatHistoryPanel conversationId={conversationId} totalHint={contact.messageCount} />
+          ) : (
+            <p className="p-5 text-[13px] text-ink-muted">没有可展示的消息。</p>
+          )}
         </div>
       ) : null}
 
@@ -569,6 +557,25 @@ function ContactDetail({ contactId }: { contactId?: string }) {
                   <div className="flex flex-wrap gap-2 self-start">
                     <Button size="sm" variant="secondary" onClick={() => setViewingReport(report)}>
                       查看报告
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={!isCloudReportContent(report.content)}
+                      onClick={() =>
+                        setExportingReport([
+                          {
+                            id: report.id,
+                            title: report.title,
+                            kind: report.reportKind === 'integrated' ? 'integrated' : 'history',
+                            createdAt: report.createdAt,
+                            contactId: report.contactId,
+                            content: isCloudReportContent(report.content) ? report.content : null,
+                          },
+                        ])
+                      }
+                    >
+                      导出报告
                     </Button>
                     <Button
                       size="sm"
@@ -619,26 +626,58 @@ function ContactDetail({ contactId }: { contactId?: string }) {
         size="lg"
       >
         {viewingReport ? (
-          <CloudReportView
-            ownerId={contact.id}
-            conversationId={viewingReport.conversationId}
-            content={viewingReport.content}
-            onViewEvidence={setEvidenceIds}
-            history={reports.filter((item) => item.id !== viewingReport.id)}
-            // 身份区头像只取该联系人自身地址，不做同名或跨平台匹配。
-            identity={
-              contact
-                ? {
-                    name: contact.displayName,
-                    avatarUrl: contact.avatarUrl,
-                    platform: contact.source,
-                    isGroup: contact.kind === 'group',
-                  }
-                : null
-            }
-          />
+          <div className="flex flex-col gap-3">
+            <div className="flex justify-end">
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={!isCloudReportContent(viewingReport.content)}
+                onClick={() =>
+                  setExportingReport([
+                    {
+                      id: viewingReport.id,
+                      title: viewingReport.title,
+                      kind: viewingReport.reportKind === 'integrated' ? 'integrated' : 'history',
+                      createdAt: viewingReport.createdAt,
+                      contactId: viewingReport.contactId,
+                      content: isCloudReportContent(viewingReport.content)
+                        ? viewingReport.content
+                        : null,
+                    },
+                  ])
+                }
+              >
+                导出报告
+              </Button>
+            </div>
+            <CloudReportView
+              ownerId={contact.id}
+              conversationId={viewingReport.conversationId}
+              content={viewingReport.content}
+              onViewEvidence={setEvidenceIds}
+              history={reports.filter((item) => item.id !== viewingReport.id)}
+              // 身份区头像只取该联系人自身地址，不做同名或跨平台匹配。
+              identity={
+                contact
+                  ? {
+                      name: contact.displayName,
+                      avatarUrl: contact.avatarUrl,
+                      platform: contact.source,
+                      isGroup: contact.kind === 'group',
+                    }
+                  : null
+              }
+            />
+          </div>
         ) : null}
       </Dialog>
+      <ReportExportDialog
+        key={exportingReport?.map((item) => item.id).join(',') ?? 'closed'}
+        open={exportingReport !== null}
+        onClose={() => setExportingReport(null)}
+        contact={contact}
+        reports={exportingReport ?? []}
+      />
 
       <EvidenceDialog
         open={evidenceIds.length > 0}
@@ -761,6 +800,8 @@ function ContactDetail({ contactId }: { contactId?: string }) {
       </Dialog>
 
       <ContactReportDialog
+        key={params.get('session') ?? 'contact'}
+        requestedSession={params.get('session')}
         open={reportDialogOpen && !contact.needsReview}
         contact={contact}
         initialRange={
@@ -776,7 +817,8 @@ function ContactDetail({ contactId }: { contactId?: string }) {
           setReportDialogOpen(false)
           if (params.has('analyze')) {
             const next = new URLSearchParams(params)
-            for (const key of ['analyze', 'conversation', 'start', 'end']) next.delete(key)
+            for (const key of ['analyze', 'conversation', 'start', 'end', 'session'])
+              next.delete(key)
             setParams(next, { replace: true })
           }
         }}

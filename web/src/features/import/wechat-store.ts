@@ -2,6 +2,7 @@ import { create } from 'zustand'
 
 import { logger } from '@/lib/logging/logger'
 import {
+  activeWechatAccounts,
   connectWechat,
   getWechatStatus,
   listWechatSessions,
@@ -16,7 +17,7 @@ import { markSourcePresence, wechatPresentKeys } from '@/features/contacts/sourc
  *
  * - 只在应用级保存一次，离开导入页再返回不需要重新读取/解密；
  * - 会话列表按微信账号隔离缓存在本机，刷新页面后可恢复；
- * - wxid 仅用于内部隔离与缓存键，不在普通界面展示。
+ * - 完整 wxid 仅用于内部隔离与缓存键，界面仅展示尾号。
  */
 
 // v2：只缓存白名单内的好友私聊与微信群聊，旧的 v1 缓存（可能含公众号等）不再读取。
@@ -42,29 +43,21 @@ interface WechatState {
   status: WechatConnectionStatus
   installed: boolean | null
   running: boolean | null
-  /** 内部微信账号标识，仅用于缓存隔离，不渲染到界面。 */
+  /** 内部微信账号标识，禁止在界面显示完整值。 */
   account: string | null
   liveAccount: string | null
-  accounts: Array<{ wxid: string; loggedIn: boolean; current: boolean }>
+  /** 仅在多个活动账号时，由用户明确选定。本次连接有效，不写入缓存。 */
+  selectedAccount: string | null
+  accounts: string[]
   sessions: WechatSession[]
   syncedAt: number | null
   errorMessage: string | null
   /** 面向用户的提示（微信未登录、账号切换、缓存失效等）。 */
   notice: string | null
-  restore: () => void
   check: (token: string) => Promise<void>
   connect: (token: string, options?: { force?: boolean; wxid?: string }) => Promise<void>
   refreshSessions: (token: string) => Promise<void>
   disconnect: () => void
-}
-
-function accountChoices(status: WechatStatus, current: string | null) {
-  const logged = new Set(status.loggedInWxids)
-  return status.accounts.map((item) => ({
-    wxid: item.wxid,
-    loggedIn: logged.has(item.wxid),
-    current: item.wxid === current,
-  }))
 }
 
 function readCache(): CacheFile {
@@ -107,69 +100,83 @@ function clearCurrent(): void {
   writeCache(file)
 }
 
+function unavailable(status: WechatStatus) {
+  if (!status.runningProcesses.length) return '微信未运行，请打开微信并登录。'
+  if (!status.activeWxids) return '当前助手无法核实活动账号，请更新本机助手后重试。'
+  if (activeWechatAccounts(status).length > 1) return '检测到多个活动账号，请选择要连接的微信账号。'
+  return '暂时无法确认活动账号，请在微信中完成登录，稍后重新连接。'
+}
+
+const emptySession = {
+  account: null,
+  selectedAccount: null,
+  sessions: [],
+  syncedAt: null,
+  partial: false,
+}
 let revision = 0
 export const useWechatStore = create<WechatState>((set, get) => ({
   status: 'idle',
   installed: null,
   running: null,
-  account: null,
+  ...emptySession,
   liveAccount: null,
   accounts: [],
-  sessions: [],
-  syncedAt: null,
   errorMessage: null,
   notice: null,
 
-  /** 页面加载时恢复上次成功读取的会话（按账号隔离）。 */
-  restore: () => {
-    if (get().status === 'connected') return
-    const file = readCache()
-    if (!file.current) return
-    const entry = file.accounts[file.current]
-    const sessions = (entry?.sessions ?? []).filter(
-      (session) => session.kind === 'friend' || session.kind === 'group',
-    )
-    if (!entry || sessions.length === 0) {
-      set({ notice: '本机会话缓存已失效，请重新读取微信会话。' })
-      return
-    }
-    set({
-      status: 'connected',
-      account: entry.account,
-      sessions,
-      syncedAt: entry.syncedAt,
-      partial: entry.partial,
-      errorMessage: null,
-      notice: entry.partial ? '上次会话读取不完整，请刷新后核对。' : null,
-    })
-  },
-
+  // 缓存只在本次重新核对账号后恢复，不能先展示上个账号的会话。
   check: async (token) => {
+    if (get().status === 'checking') return
     const request = ++revision
     set({ status: 'checking', errorMessage: null })
     try {
       const status = await getWechatStatus(token)
       if (request !== revision) return
-      const account = resolveCurrentWechatAccount(status)
-      const previous = get().account
-      const switched = Boolean(previous && account && account !== previous)
+      const liveAccount = resolveCurrentWechatAccount(status)
+      const cache = readCache()
+      const previous = get().account ?? cache.current
+      const active = activeWechatAccounts(status)
+      const selected = get().selectedAccount
+      const account = liveAccount ?? (selected && active.includes(selected) ? selected : null)
+      const entry = account && account === cache.current ? cache.accounts[account] : undefined
+      const switched = Boolean(previous && account && previous !== account)
+      const same = account && account === get().account
+      const cached = entry && entry.account === account ? entry : null
+      if (!account || switched) clearCurrent()
+      const session = same
+        ? { account, sessions: get().sessions, syncedAt: get().syncedAt, partial: get().partial }
+        : cached
+          ? {
+              account,
+              sessions: cached.sessions.filter((s) => s.kind === 'friend' || s.kind === 'group'),
+              syncedAt: cached.syncedAt,
+              partial: cached.partial,
+            }
+          : emptySession
       set({
+        ...session,
+        selectedAccount: liveAccount ? null : session.account,
         installed: Boolean(status.installPath),
         running: status.runningProcesses.length > 0,
-        liveAccount: account,
-        accounts: accountChoices(status, account),
-        account: account ?? previous,
-        sessions: switched ? [] : previous === account ? get().sessions : [],
-        status: !switched && previous === account && get().sessions.length > 0 ? 'connected' : 'idle',
+        liveAccount,
+        accounts: active,
+        status: session.account ? 'connected' : 'idle',
         notice: !account
-          ? '未检测到已登录的微信，请先在微信中登录后重试。'
+          ? unavailable(status)
           : switched
-            ? '检测到微信账号已变化，请重新连接以读取当前账号的会话。'
-            : get().notice,
+            ? '微信账号已切换，已断开旧连接。请连接新账号读取会话。'
+            : session.partial
+              ? '上次会话读取不完整，请刷新后核对。'
+              : null,
       })
     } catch (error) {
       if (request !== revision) return
       set({
+        ...emptySession,
+        liveAccount: null,
+        accounts: [],
+        notice: null,
         status: 'error',
         errorMessage: error instanceof Error ? error.message : '无法检测微信状态',
       })
@@ -178,18 +185,26 @@ export const useWechatStore = create<WechatState>((set, get) => ({
 
   connect: async (token, options) => {
     const request = ++revision
-    set({ status: 'checking', errorMessage: null, notice: null })
+    set({ status: 'checking', errorMessage: null, notice: null, liveAccount: null, accounts: [] })
     try {
       const live = await getWechatStatus(token)
       if (request !== revision) return
-      if (!live.runningProcesses.length) {
-        set({ running: false })
-        throw new Error('微信未运行，请先启动并登录微信后重试。')
+      const previous = get().account
+      const current = resolveCurrentWechatAccount(live)
+      const active = activeWechatAccounts(live)
+      const target = options?.wxid ?? current ?? get().selectedAccount
+      set({
+        running: !!live.runningProcesses.length,
+        installed: !!live.installPath,
+        liveAccount: current,
+        accounts: active,
+      })
+      if (!target || !active.includes(target))
+        throw new Error(options?.wxid ? '所选账号已不再活动，请重新连接。' : unavailable(live))
+      if (previous !== target) {
+        clearCurrent()
+        set(emptySession)
       }
-      const target = options?.wxid ?? resolveCurrentWechatAccount(live)
-      if (!target) throw new Error('未检测到可读取的微信账号，请先在微信中登录后重试。')
-      if (options?.wxid && !live.accounts.some((item) => item.wxid === options.wxid))
-        throw new Error('所选微信账号不在本机数据目录中，请重新检测。')
       const result = await connectWechat(token, { ...options, wxid: target })
       if (request !== revision) return
       if (result.wxid !== target || !live.accounts.some((a) => a.wxid === result.wxid))
@@ -199,30 +214,40 @@ export const useWechatStore = create<WechatState>((set, get) => ({
         partial = true
       })
       if (request !== revision) return
-      const previous = get().account
+      const confirmed = await getWechatStatus(token)
+      if (request !== revision) return
+      if (
+        !activeWechatAccounts(confirmed).includes(target) ||
+        (current === target && resolveCurrentWechatAccount(confirmed) !== target)
+      )
+        throw new Error('读取期间微信账号发生变化，请重新连接。')
       const same =
         previous === result.wxid && JSON.stringify(get().sessions) === JSON.stringify(sessions)
-      const syncedAt = saveSessions(result.wxid, sessions, !!partial)
-      try {
-        await markSourcePresence(
-          token,
-          'wechat',
-          result.wxid,
-          wechatPresentKeys(
+      if (!partial) {
+        try {
+          await markSourcePresence(
+            token,
+            'wechat',
             result.wxid,
-            sessions.map((session) => session.username),
-          ),
-        )
-      } catch {
-        // 标记失败不影响本次读取；联系人页刷新时会再核对。
+            wechatPresentKeys(
+              result.wxid,
+              sessions.map((session) => session.username),
+            ),
+          )
+        } catch {
+          // 标记失败不影响本次读取；联系人页刷新时会再核对。
+        }
       }
+      if (request !== revision) return
+      const syncedAt = saveSessions(result.wxid, sessions, !!partial)
       set({
         status: 'connected',
         installed: true,
         running: true,
         account: result.wxid,
-        liveAccount: resolveCurrentWechatAccount(live),
-        accounts: accountChoices(live, resolveCurrentWechatAccount(live)),
+        selectedAccount: resolveCurrentWechatAccount(confirmed) ? null : target,
+        liveAccount: resolveCurrentWechatAccount(confirmed),
+        accounts: activeWechatAccounts(confirmed),
         partial: !!partial,
         sessions,
         syncedAt,
@@ -238,7 +263,10 @@ export const useWechatStore = create<WechatState>((set, get) => ({
       logger.info('wechat_sessions_loaded', { count: sessions.length })
     } catch (error) {
       if (request !== revision) return
+      clearCurrent()
       set({
+        ...emptySession,
+        liveAccount: null,
         status: 'error',
         errorMessage: error instanceof Error ? error.message : '读取微信会话失败',
       })
@@ -257,15 +285,11 @@ export const useWechatStore = create<WechatState>((set, get) => ({
     clearCurrent()
     set({
       status: 'idle',
-      installed: get().installed,
-      running: get().running,
-      account: null,
-      liveAccount: get().liveAccount,
-      accounts: get().accounts,
-      sessions: [],
-      syncedAt: null,
+      ...emptySession,
+      liveAccount: null,
+      accounts: [],
       errorMessage: null,
-      notice: null,
+      notice: '已断开微信连接。切换微信账号后，点击连接并读取会话。',
     })
   },
 }))

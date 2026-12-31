@@ -19,6 +19,7 @@ import { SectionHeading } from '@/components/ui/SectionHeading'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { platformLabels, usePlatformStore } from '@/store/usePlatformStore'
 import { sourceUnavailable } from '@/features/contacts/source-presence'
+import { useAccountView } from '@/features/contacts/account-view'
 
 function formatDate(iso: string | null): string {
   if (!iso) return '暂无'
@@ -29,6 +30,7 @@ function formatDate(iso: string | null): string {
 }
 
 export function WorkbenchPage() {
+  const scope = useAccountView()
   const authenticated = useAuthStore((state) => state.status === 'authenticated')
   const platform = usePlatformStore((state) => state.platform)
   const [reportTotal, setReportTotal] = useState<number>()
@@ -43,15 +45,16 @@ export function WorkbenchPage() {
   const load = useCallback(
     async (previous?: string) => {
       const request = ++sequence.current
-      if (!authenticated) return
+      if (!authenticated || !scope?.view) return
       setBusy(true)
       setNotice('')
       setError(null)
       try {
+        if (previous && !(await scope.verify())) return
         const token = requireToken()
         const [overview, reportItems] = await Promise.all([
-          listContactOverview(token, platform),
-          reportPage(token, 12, undefined, platform),
+          listContactOverview(token, platform, undefined, scope.view),
+          reportPage(token, 12, undefined, platform, undefined, 0, scope.view),
         ])
         // 快速来回切换平台时，丢弃已经过期的请求结果。
         if (sequence.current !== request || usePlatformStore.getState().platform !== platform)
@@ -66,8 +69,8 @@ export function WorkbenchPage() {
         setReports(reportItems.items)
         setReportTotal(reportItems.total)
         // 历史联系人缺头像时静默补全，无需重新导入。
-        if (overview.some((contact) => !contact.avatarUrl)) {
-          void maybeRepairContactAvatars(platform).then((repaired) => {
+        if (scope.live && overview.some((contact) => !contact.avatarUrl)) {
+          void maybeRepairContactAvatars(platform, scope.view).then((repaired) => {
             if (repaired > 0 && usePlatformStore.getState().platform === platform) {
               setReloadKey((value) => value + 1)
             }
@@ -79,7 +82,7 @@ export function WorkbenchPage() {
         if (request === sequence.current) setBusy(false)
       }
     },
-    [authenticated, platform],
+    [authenticated, platform, scope],
   )
 
   useEffect(() => {
@@ -125,7 +128,11 @@ export function WorkbenchPage() {
     <>
       <PageHeader
         title="工作台"
-        description={`查看${platformLabels[platform]}的消息、历史报告与近期关系变化。`}
+        description={
+          scope?.view === 'local'
+            ? '查看文件导入、独立报告与未绑定的历史资料。'
+            : `查看当前${platformLabels[platform]}账号的消息、历史报告与近期关系变化。`
+        }
         accent="mist"
         actions={
           <>

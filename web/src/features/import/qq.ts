@@ -1,3 +1,6 @@
+import { retryLog } from '@/features/tasks/tasks'
+import { retryLocal, retryAfterMs } from '@/lib/retry'
+import { AppError, errorCodes } from '@/lib/errors'
 import { z } from 'zod'
 
 import { apiRequest } from '@/lib/api-client'
@@ -49,11 +52,28 @@ const diagnostics: Record<string, string> = {
   QQ_CONNECTOR_NOT_READY: 'QQ 读取组件未就绪，请检查本机助手和运行环境。',
 }
 
+export function maskUin(uin: string): string {
+  if (uin.length <= 6) return '***'
+  return `${uin.slice(0, 3)}****${uin.slice(-3)}`
+}
+
 export function qqDiagnostic(code?: string): string {
   const key = code && Object.hasOwn(diagnostics, code) ? code : 'QQ_CONNECTOR_NOT_READY'
   return `${key} · ${diagnostics[key]}`
 }
 
+async function fetchQq(url: string, init: RequestInit) {
+  try {
+    return await fetch(url, init)
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error
+    throw new AppError({
+      code: errorCodes.assistantUnavailable,
+      message: '本机 QQ 助手连接中断，请重新检测。',
+      retryable: true,
+    })
+  }
+}
 async function qqResponse(response: Response) {
   if (response.status === 401) throw new Error('本机 API 授权失效，请刷新 Relation 后重新检测。')
   if (response.status === 403) throw new Error('本机助手拒绝了当前页面来源，请检查本地连接配置。')
@@ -63,16 +83,26 @@ async function qqResponse(response: Response) {
     .object({ ok: z.boolean(), error: z.object({ message: z.string().optional() }).optional() })
     .safeParse(raw)
   if (!response.ok || envelope.data?.ok !== true) {
-    throw new Error(qqDiagnostic(envelope.data?.error?.message))
+    const code = envelope.data?.error?.message
+    if (!code || code === 'QQ_CONNECTOR_NOT_READY')
+      throw new AppError({
+        code: errorCodes.assistantUnavailable,
+        message: qqDiagnostic(code),
+        context: {
+          status: response.status,
+          retryAfterMs: retryAfterMs(response.headers.get('retry-after')),
+        },
+      })
+    throw new Error(qqDiagnostic(code))
   }
   return raw
 }
 
 export async function detectQqClient(token: string, signal: AbortSignal): Promise<QqClientStatus> {
   ensureLocalHost()
-  const response = await fetch(`${assistantBaseUrl()}/qq/status`, {
+  const response = await fetchQq(`${assistantBaseUrl()}/qq/status`, {
     headers: { authorization: `Bearer ${token}` },
-    signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(140_000)]),
     redirect: 'error',
   })
   const result = statusResponseSchema.safeParse(await qqResponse(response))
@@ -135,14 +165,23 @@ export async function listQqSessions(
 ): Promise<QqSessions> {
   ensureLocalHost()
   const search = options.account ? `?account=${encodeURIComponent(options.account)}` : ''
-  const response = await fetch(`${assistantBaseUrl()}/qq/sessions${search}`, {
+  const response = await fetchQq(`${assistantBaseUrl()}/qq/sessions${search}`, {
     headers: { authorization: `Bearer ${token}` },
-    signal: AbortSignal.any([signal, AbortSignal.timeout(300_000)]),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(320_000)]),
     redirect: 'error',
   })
   const result = sessionsResponseSchema.safeParse(await qqResponse(response))
   if (!result.success) throw new Error('本机助手返回了无法识别的 QQ 会话列表。')
-  if (options.account && result.data.data.account.uin !== options.account) {
+  const { account: source, sessions } = result.data.data
+  if (
+    (options.account && source.uin !== options.account) ||
+    sessions.some(
+      (s) =>
+        !s.id.startsWith('qq:' + source.uin + ':') ||
+        s.id !== s.externalId ||
+        s.id !== s.contactExternalId,
+    )
+  ) {
     throw new Error(qqDiagnostic('QQ_ACCOUNT_NOT_DETECTED'))
   }
   return result.data.data
@@ -247,11 +286,11 @@ export async function readQqPayload(
   body.sessions = options.sessions
   if (options.start) body.start = options.start
   if (options.end) body.end = options.end
-  const response = await fetch(`${assistantBaseUrl()}/qq/payload`, {
+  const response = await fetchQq(`${assistantBaseUrl()}/qq/payload`, {
     method: 'POST',
     headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
     body: JSON.stringify(body),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(300_000)]),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(320_000)]),
     redirect: 'error',
   })
   const result = payloadResponseSchema.safeParse(await qqResponse(response))
@@ -259,6 +298,14 @@ export async function readQqPayload(
   if (result.data.data.account.uin !== options.account)
     throw new Error(qqDiagnostic('QQ_ACCOUNT_NOT_DETECTED'))
   const page = result.data.data
+  const counts = page.counts
+  if (
+    counts &&
+    typeof counts.privateMessages === 'number' &&
+    typeof counts.groupMessages === 'number' &&
+    counts.privateMessages + counts.groupMessages !== page.messages.length
+  )
+    throw new Error('QQ 消息分页数量不符，请重试当前范围。')
   if (
     page.contacts.some((c) => !ids.has(String(c.externalId))) ||
     page.conversations.some(
@@ -319,14 +366,19 @@ export async function* qqImportPages(
     const ids = batch.map((s) => s.id)
     const saved =
       incremental && !range.start && !range.end
-        ? await apiRequest<{ items: Array<QqCoverage & { externalId: string }> }>(
-            '/api/v1/qq/coverage',
-            {
-              method: 'POST',
-              token,
-              signal,
-              body: { accountUin: account, sessions: ids },
-            },
+        ? await retryLocal(
+            () =>
+              apiRequest<{ items: Array<QqCoverage & { externalId: string }> }>(
+                '/api/v1/qq/coverage',
+                {
+                  method: 'POST',
+                  token,
+                  signal,
+                  body: { accountUin: account, sessions: ids },
+                },
+              ),
+            signal,
+            retryLog(signal, 'qq-coverage'),
           )
         : { items: [] }
     const coverage = new Map(
@@ -339,12 +391,17 @@ export async function* qqImportPages(
     let pending = batch
     while (pending.length) {
       const limit = Math.floor(PAGE_SIZE / pending.length)
-      const payload = await readQqPayload(token, signal, {
-        account,
-        sessions: selection,
-        ...range,
-        limit,
-      })
+      const payload = await retryLocal(
+        () =>
+          readQqPayload(token, signal, {
+            account,
+            sessions: selection,
+            ...range,
+            limit,
+          }),
+        signal,
+        retryLog(signal, 'qq-read'),
+      )
       const next = new Map<string, QqCursor>()
       const groups = new Map<string, QqPayload['messages']>()
       for (const row of payload.messages) {
@@ -382,15 +439,36 @@ export interface QqImportResult {
   messages: { received: number; imported: number; duplicates: number; failed: number }
 }
 
-export async function importQqPayload(token: string, payload: QqPayload): Promise<QqImportResult> {
-  return apiRequest<QqImportResult>('/api/v1/qq/import', {
-    method: 'POST',
-    token,
-    body: {
-      accountUin: payload.account.uin,
-      contacts: payload.contacts,
-      conversations: payload.conversations,
-      messages: payload.messages,
-    },
-  })
+export async function importQqPayload(
+  token: string,
+  payload: QqPayload,
+  signal?: AbortSignal,
+): Promise<QqImportResult> {
+  const batch = await retryLocal(
+    () =>
+      apiRequest<QqImportResult>('/api/v1/qq/import', {
+        method: 'POST',
+        token,
+        body: {
+          accountUin: payload.account.uin,
+          contacts: payload.contacts,
+          conversations: payload.conversations,
+          messages: payload.messages,
+        },
+      }),
+    signal,
+    signal ? retryLog(signal, 'qq-save') : undefined,
+  )
+  const { imported, duplicates, failed, received } = batch.messages
+  if (
+    // Identity is checked against the full UIN before writing. The API only echoes a masked value.
+    batch.accountUin !== maskUin(payload.account.uin) ||
+    batch.contacts.received !== payload.contacts.length ||
+    batch.conversations.received !== payload.conversations.length ||
+    received !== payload.messages.length ||
+    [imported, duplicates, failed].some((n) => !Number.isSafeInteger(n) || n < 0) ||
+    imported + duplicates + failed !== received
+  )
+    throw new Error('QQ 保存回执与当前账号或本批消息不符，已停止推进该会话。')
+  return batch
 }

@@ -124,7 +124,7 @@ export function DimensionRadar({
             <div key={s.id}>
               {s.label} ·{' '}
               {s.values[hovered.key] == null
-                ? '证据不足'
+                ? '暂无法判断'
                 : String(s.values[hovered.key]) + valueSuffix}
             </div>
           ))}
@@ -261,7 +261,7 @@ export function DimensionRadar({
                 fontSize={10}
                 fill="var(--color-ink-muted)"
               >
-                {missing ? '证据不足' : `${value}${valueSuffix}`}
+                {missing ? '暂无法判断' : `${value}${valueSuffix}`}
               </text>
 
               {onSelect ? (
@@ -270,7 +270,7 @@ export function DimensionRadar({
                   tabIndex={0}
                   aria-label={
                     missing
-                      ? `${axis.label}：证据不足，查看说明`
+                      ? `${axis.label}：暂无法判断，查看说明`
                       : `${axis.label}：${value}${valueSuffix}，查看详情与证据`
                   }
                   className="cursor-pointer"

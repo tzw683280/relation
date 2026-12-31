@@ -12,7 +12,7 @@ export function ChoiceChip({
       type="button"
       {...rest}
       aria-pressed={pressed}
-      className={cn('option-chip', className)}
+      className={cn('option-chip relative z-[1]', className)}
     />
   )
 }

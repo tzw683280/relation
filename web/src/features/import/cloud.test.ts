@@ -83,7 +83,10 @@ describe('云端导入编排', () => {
   })
 
   it('超过 500 条分批上传', async () => {
-    const fetchMock = vi.fn(() => envelope({ count: 500, received: 500 }))
+    const fetchMock = vi
+      .fn(() => envelope({ count: 200, received: 200 }))
+      .mockImplementationOnce(() => envelope({ count: 500, received: 500 }))
+      .mockImplementationOnce(() => envelope({ count: 500, received: 500 }))
     vi.stubGlobal('fetch', fetchMock)
 
     const messages = Array.from({ length: 1200 }, (_, index) =>
@@ -92,6 +95,6 @@ describe('云端导入编排', () => {
     const result = await uploadMessages('token', 'conv-1', messages)
 
     expect(fetchMock).toHaveBeenCalledTimes(3)
-    expect(result.imported).toBe(1500)
+    expect(result.imported).toBe(1200)
   })
 })

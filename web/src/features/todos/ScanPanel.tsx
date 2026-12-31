@@ -5,6 +5,7 @@ import { usePlatformStore } from '@/store/usePlatformStore'
 import { requireToken } from '@/features/auth/store'
 import { resolveFeatureProvider } from '@/features/analysis/provider'
 import type { ResolvedAnalysisProvider } from '@/features/analysis/provider'
+import { useAccountView } from '@/features/contacts/account-view'
 import {
   listScanBatches,
   listScanTargets,
@@ -78,6 +79,7 @@ export function ScanPanel({
   onGoConfirm,
   contacts,
 }: ScanPanelProps) {
+  const view = useAccountView()?.view
   const [targets, setTargets] = useState<ScanTarget[] | null>(null)
   const [history, setBatches] = useState<ScanBatch[]>([])
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -106,7 +108,7 @@ export function ScanPanel({
     setReadingHistory(true)
     setHistoryNote('')
     try {
-      const items = await listScanBatches(requireToken(), 30, contactId)
+      const items = await listScanBatches(requireToken(), 30, contactId, platform, view)
       if (request !== historyRequest.current) return
       if (manual)
         setHistoryNote(
@@ -130,8 +132,8 @@ export function ScanPanel({
       try {
         const token = requireToken()
         const [targetItems, batchItems, resolved] = await Promise.all([
-          listScanTargets(token, platform, contactId),
-          listScanBatches(token, 30, contactId),
+          listScanTargets(token, platform, contactId, view),
+          listScanBatches(token, 30, contactId, platform, view),
           resolveFeatureProvider('analysis').catch(() => null),
         ])
         if (cancelled) return
@@ -154,7 +156,7 @@ export function ScanPanel({
     return () => {
       cancelled = true
     }
-  }, [platform, contactId])
+  }, [platform, contactId, view])
 
   const batches = history.filter(
     (batch) =>
@@ -411,9 +413,10 @@ export function ScanPanel({
           />
         ) : (
           <div
-            className="mt-3 flex max-h-80 flex-col gap-1.5 overflow-y-auto pr-1"
+            className="option-group mt-3 flex max-h-80 flex-col gap-1.5 overflow-y-auto pr-1"
             data-slot="scroll"
           >
+            <LiquidIndicator value={[...selected].join(',')} />
             {targets.map((target) => {
               const contact = target.contactId ? (contacts?.get(target.contactId) ?? null) : null
               return (

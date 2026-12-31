@@ -1,4 +1,7 @@
+import { beginTask, findTask } from '@/features/tasks/tasks'
+import { useLocation } from 'react-router-dom'
 import { Select } from '@/components/ui/Input'
+import { LiquidIndicator } from '@/components/ui/LiquidIndicator'
 import { analysisProfile } from './cloud-analysis'
 import { digest } from './reuse'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -181,6 +184,24 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
 
   const platform = usePlatformStore((state) => state.platform)
 
+  const location = useLocation()
+  useEffect(() => {
+    const requested = new URLSearchParams(location.search).get('session')
+    if (!token || !requested) return
+    let live = true
+    void getSession(token, requested)
+      .then((s) => {
+        if (!live || s.id !== requested || s.source !== 'file') return
+        setActiveProjectId(s.projectId)
+        setCurrent(findTask('analysis:' + s.id)?.session ?? s)
+      })
+      .catch(() => {
+        if (live) toast.show({ title: '无法恢复该分析任务，请从项目中重新选择。', tone: 'warn' })
+      })
+    return () => {
+      live = false
+    }
+  }, [location.key, location.search, token, toast])
   const refresh = useCallback(async () => {
     if (!authenticated) return
     const accessToken = requireToken()
@@ -284,6 +305,7 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
   const media = useAnalysisMedia({ token: token ?? '', contactId: current?.contactId ?? null })
 
   const runner = useSessionRunner({
+    selected: current,
     token: token ?? '',
     thinkingLevel,
     mediaMode: media.mode,
@@ -294,16 +316,10 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
         previous ? previous.map((item) => (item.id === next.id ? next : item)) : previous,
       )
     },
-    onCompleted: (result, provider) => {
-      openReportContent(result.report, {
-        contactId: result.report.scope.contactId,
-        name: result.report.scope.contactName,
-        focus: current?.focus ?? focus,
-      })
-      void refresh()
+    onCompleted: (result, provider, action) => {
       // 分析完成后增量更新长期记忆：只读取尚未用于记忆提取的新消息，
       // 失败不影响报告与当前界面。
-      if (token && result.report.scope.contactId && result.reportId) {
+      if (action !== 'save' && token && result.report.scope.contactId && result.reportId) {
         void autoUpdateMemories({
           token,
           provider,
@@ -316,17 +332,6 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
           thinkingLevel,
         }).catch(() => undefined)
       }
-      // 批次完成后只切换到下一批，不自动调用模型；是否继续由用户决定。
-      setCurrent((previous) => {
-        if (!previous) return previous
-        const next = (sessions ?? []).find(
-          (item) =>
-            item.projectId === previous.projectId &&
-            item.id !== previous.id &&
-            item.status !== 'completed',
-        )
-        return next ?? previous
-      })
     },
     resolveMemoryContext: async (session) => {
       if (!token || !session.contactId) return null
@@ -402,22 +407,33 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
     setConsent(false)
     setCurrent(null)
     if (!file) return
+    const task = beginTask({
+      key: 'file-analysis-input',
+      kind: '文件导入',
+      stage: '解析分析文件',
+      path: '/analysis?mode=manage',
+      platform,
+    })
+    if (!task) {
+      setUploadError('已有文件正在处理，请在任务中心查看。')
+      return
+    }
+    setCreating(true)
+    const accessToken = token
     try {
+      if (!accessToken) throw new Error('请先连接本机服务')
       const raw = await file.text()
       const parsed = parseChatFile(file.name, raw)
       const messages = sortByTime(parsed.messages)
       if (messages.length === 0) {
-        setUploadError('没有从文件中解析出聊天消息。请确认文件包含时间、说话人和正文。')
-        return
+        throw new Error('没有从文件中解析出聊天消息。请确认文件包含时间、说话人和正文。')
       }
       if (messages.length < MIN_ANALYSIS_MESSAGES) {
-        setUploadError(
+        throw new Error(
           `有效消息仅 ${messages.length} 条，少于 ${MIN_ANALYSIS_MESSAGES} 条的最低要求。`,
         )
-        return
       }
       const checksum = await checksumOf(file.name, raw)
-      const accessToken = requireToken()
       const nextFocus = normalizeFocusInput(focus)
       const focusKey = nextFocus
 
@@ -441,8 +457,7 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
           ? { providerId: fallback.config.providerId, model: fallback.model }
           : null
       if (!planModel) {
-        setUploadError('请先在模型管理中保存 API Key 并选择模型，再上传文件。')
-        return
+        throw new Error('请先在模型管理中保存 API Key 并选择模型，再上传文件。')
       }
 
       let project =
@@ -463,7 +478,7 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
       ])
       setActiveProjectId(projectRecord.id)
 
-      setCreating(true)
+      task.patch({ stage: '保存分析批次', model: planModel.model })
       const ranges = planReading(messages, planModel.model, {
         providerId: planModel.providerId,
       }).ranges
@@ -521,6 +536,7 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
           conversationTitle: file.name,
         })
         createdSessions.push(result.item)
+        task.patch({ progress: createdSessions.length + ' / ' + safeRanges.length + ' 批' })
       }
       setSessions((previous) => {
         const merged = previous ? [...previous] : []
@@ -532,15 +548,19 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
       setCurrent(
         createdSessions.find((item) => item.status !== 'completed') ?? createdSessions[0] ?? null,
       )
-      toast.show({
-        title:
-          safeRanges.length > 1
-            ? `记录超出单次容量，已拆分为 ${safeRanges.length} 个批次，每完成一批可继续下一批`
-            : '记录可一次分析，已创建分析记录',
-        tone: 'success',
+      const first = createdSessions.find((s) => s.status !== 'completed') ?? createdSessions[0]
+      task.finish('completed', {
+        stage: '已保存分析记录',
+        detail: '共 ' + createdSessions.length + ' 批，可手动选择分析。',
+        path: '/analysis?mode=manage&session=' + encodeURIComponent(first!.id),
       })
-      await refresh()
+      void refresh().catch(() => setUploadError('已保存，请重新进入项目查看。'))
     } catch (cause) {
+      task.finish(
+        'failed',
+        { detail: cause instanceof Error ? cause.message : '读取文件失败' },
+        cause,
+      )
       setUploadError(cause instanceof Error ? cause.message : '读取文件失败')
     } finally {
       setCreating(false)
@@ -581,9 +601,13 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
     setStarting(true)
     try {
       await runner.run(session, provider, session.status === 'saving' ? 'save' : 'auto')
-      const lists = await refresh()
+      const lists = await refresh().catch(() => undefined)
       // 完成后只定位到下一批，不自动发起请求。
-      if (lists && session.projectId) {
+      if (
+        lists &&
+        session.projectId &&
+        lists.sessionList.some((s) => s.id === session.id && s.status === 'completed')
+      ) {
         const next = lists.sessionList
           .filter(
             (item) =>
@@ -592,7 +616,7 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
               item.status !== 'completed',
           )
           .sort((a, b) => (a.batchIndex ?? 0) - (b.batchIndex ?? 0))[0]
-        if (next) setCurrent(next)
+        if (next) setCurrent((prev) => (prev?.id === session.id ? next : prev))
       }
     } finally {
       setStarting(false)
@@ -607,7 +631,7 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
     setStarting(true)
     try {
       await runner.run(current, provider, action)
-      await refresh()
+      await refresh().catch(() => toast.show({ title: '请重新打开项目刷新进度', tone: 'warn' }))
     } finally {
       setStarting(false)
     }
@@ -620,7 +644,7 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
     setStarting(true)
     try {
       await runner.run(current, provider, 'save')
-      await refresh()
+      await refresh().catch(() => toast.show({ title: '请重新打开项目刷新进度', tone: 'warn' }))
     } finally {
       setStarting(false)
     }
@@ -644,7 +668,7 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
     setStarting(true)
     try {
       await runner.run(current, provider, 'report')
-      await refresh()
+      await refresh().catch(() => toast.show({ title: '请重新打开项目刷新进度', tone: 'warn' }))
     } finally {
       setStarting(false)
     }
@@ -708,10 +732,37 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
     const common = selected[0] as CloudReport
     const provider = await resolveProvider()
     if (!provider) return
+    const controller = new AbortController()
+    const accessToken = requireToken()
+    const task = beginTask({
+      key:
+        'merge:' +
+        selected
+          .map((s) => s.id)
+          .sort()
+          .join(','),
+      name: common.title,
+      model: provider.model,
+      kind: '报告整合',
+      contactId: common.contactId,
+      platform,
+      stage: '准备整合',
+      path: '/analysis?mode=integrate',
+      progress: selected.length + ' 份报告',
+      stop: () => {
+        controller.abort()
+        task?.patch({ control: 'stopping' })
+      },
+    })
+    if (!task) {
+      toast.show({ title: '这些报告已在整合，请在任务中心查看。', tone: 'info' })
+      return
+    }
     setIntegrating(true)
     setIntegrateError(null)
     setIntegratePhase(null)
     try {
+      await task.wait(controller.signal)
       const inputs: IntegrationReportInput[] = selected.map((report) => ({
         id: report.id,
         title: report.title,
@@ -732,8 +783,9 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
           ? activeProject.title
           : common.title || '关系分析'
       const generated = await integrateReports({
+        signal: controller.signal,
         reuseScope: {
-          token: requireToken(),
+          token: accessToken,
           contactId: common.contactId,
           context: ['project', projectId, common.conversationId, focus],
         },
@@ -742,12 +794,16 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
         reports: inputs,
         projectTitle: scopeTitle,
         thinkingLevel,
-        onPhase: (phase, done, total) =>
-          setIntegratePhase(
-            phase === 'merge' ? `正在分组整合 ${done + 1}/${total}` : '正在生成最终整合报告',
-          ),
+        onPhase: (phase, done, total) => {
+          const stage =
+            phase === 'merge' ? '正在分组整合 ' + (done + 1) + '/' + total : '正在生成最终整合报告'
+          task.patch({ stage })
+          setIntegratePhase(stage)
+        },
       })
-      const saved = await saveReport(requireToken(), {
+      controller.signal.throwIfAborted()
+      task.patch({ stage: '保存整合报告', stop: undefined })
+      const saved = await saveReport(accessToken, {
         projectId,
         contactId: common.contactId ?? null,
         conversationId: common.conversationId ?? null,
@@ -758,16 +814,28 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
         reportKind: 'integrated',
         sourceReportIds: inputs.map((item) => item.id),
       })
-      await refresh()
+      task.finish('completed', {
+        stage: '已保存整合报告',
+        path: '/analysis?report=' + encodeURIComponent(saved.id),
+      })
       setSelectedReportIds([])
       setIntegrateOpen(false)
-      openReportContent(saved.content, {
-        contactId: common.contactId,
-        name: scopeTitle,
-        focus,
-      })
-      toast.show({ title: '整合报告已生成并保存', tone: 'success' })
+      void refresh().catch(() =>
+        toast.show({ title: '已保存，请重新打开档案刷新列表', tone: 'warn' }),
+      )
     } catch (cause) {
+      task.finish(
+        controller.signal.aborted ? 'cancelled' : 'failed',
+        {
+          detail: controller.signal.aborted
+            ? '已停止'
+            : cause instanceof Error
+              ? cause.message
+              : '请核对整合记录',
+        },
+        cause,
+      )
+      if (controller.signal.aborted) return
       setIntegrateError(
         describeAnalysisFailure(cause) ?? {
           stage: '整合',
@@ -1016,7 +1084,8 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
                   running={busy}
                   error={runner.error}
                   control={runner.control}
-                  canPause={runner.phase?.kind === 'reading' || current.status === 'reading'}
+                  canPause={runner.phase?.kind === 'reading'}
+                  canStop={runner.canStop}
                   contact={currentIdentity}
                   onPause={runner.pause}
                   onStop={() => runner.stop(current)}
@@ -1154,55 +1223,61 @@ export function AnalysisWorkbench({ integrateOnly = false }: { integrateOnly?: b
               </p>
             ) : (
               <>
-                <ul className="flex flex-col gap-2">
-                  {integrationCandidates.map((report) => {
-                    const identity = identityOf({ contactId: report.contactId, name: report.title })
-                    return (
-                      <li
-                        key={report.id}
-                        data-selected={selectedReportIds.includes(report.id)}
-                        className="option-card flex items-start gap-2 px-3 py-2 text-[11px] text-ink-soft"
-                      >
-                        <input
-                          type="checkbox"
-                          className="mt-0.5"
-                          checked={selectedReportIds.includes(report.id)}
-                          onChange={() => toggleReport(report.id)}
-                        />
-                        {identity ? (
-                          <ContactAvatar
-                            name={identity.name}
-                            avatarUrl={identity.avatarUrl ?? null}
-                            platform={identity.platform ?? null}
-                            size="sm"
-                            showPlatformBadge
-                            isGroup={identity.isGroup}
-                          />
-                        ) : null}
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-ink">{report.title}</span>
-                          <span className="text-[10px] text-ink-muted">
-                            {formatDateTime(report.createdAt)}
-                            {report.modelName ? ` · ${report.modelName}` : ''}
-                          </span>
-                        </span>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() =>
-                            openReportContent(report.content, {
-                              contactId: report.contactId,
-                              name: report.title,
-                              focus: focusOfReport(report.id),
-                            })
-                          }
+                <div className="option-group">
+                  <LiquidIndicator value={selectedReportIds.join(',')} />
+                  <ul className="flex flex-col gap-2">
+                    {integrationCandidates.map((report) => {
+                      const identity = identityOf({
+                        contactId: report.contactId,
+                        name: report.title,
+                      })
+                      return (
+                        <li
+                          key={report.id}
+                          data-selected={selectedReportIds.includes(report.id)}
+                          className="option-card flex items-start gap-2 px-3 py-2 text-[11px] text-ink-soft"
                         >
-                          查看
-                        </Button>
-                      </li>
-                    )
-                  })}
-                </ul>
+                          <input
+                            type="checkbox"
+                            className="mt-0.5"
+                            checked={selectedReportIds.includes(report.id)}
+                            onChange={() => toggleReport(report.id)}
+                          />
+                          {identity ? (
+                            <ContactAvatar
+                              name={identity.name}
+                              avatarUrl={identity.avatarUrl ?? null}
+                              platform={identity.platform ?? null}
+                              size="sm"
+                              showPlatformBadge
+                              isGroup={identity.isGroup}
+                            />
+                          ) : null}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-ink">{report.title}</span>
+                            <span className="text-[10px] text-ink-muted">
+                              {formatDateTime(report.createdAt)}
+                              {report.modelName ? ` · ${report.modelName}` : ''}
+                            </span>
+                          </span>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() =>
+                              openReportContent(report.content, {
+                                contactId: report.contactId,
+                                name: report.title,
+                                focus: focusOfReport(report.id),
+                              })
+                            }
+                          >
+                            查看
+                          </Button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
                 <Button
                   variant="primary"
                   size="md"

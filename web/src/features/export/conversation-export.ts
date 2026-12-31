@@ -1,7 +1,10 @@
+import { retryLog } from '@/features/tasks/tasks'
+import { retryLocal } from '@/lib/retry'
 import { apiRequest } from '@/lib/api-client'
 import { fetchMediaBlob, listMedia } from '@/features/media/api'
 import { assetUrl } from '@/lib/assets'
 import { htmlStart } from './offline-html'
+import { saveNativeFile } from './native-save'
 import { streamZip } from './zip'
 
 const formats = {
@@ -200,18 +203,6 @@ function renderHeader(
   return htmlStart(title, crypto.randomUUID().replaceAll('-', ''), options.avatar ?? '')
 }
 
-interface WritableFile {
-  write: (content: string | Uint8Array) => Promise<void>
-  close: () => Promise<void>
-  abort: () => Promise<void>
-}
-interface SaveFilePickerWindow extends Window {
-  showSaveFilePicker?: (options: {
-    suggestedName: string
-    types: Array<{ description: string; accept: Record<string, string[]> }>
-  }) => Promise<{ createWritable: () => Promise<WritableFile>; getFile?: () => Promise<File> }>
-}
-
 export interface ExportOptions {
   token: string
   contact: ExportContact
@@ -220,6 +211,7 @@ export interface ExportOptions {
   end?: string
   signal?: AbortSignal
   onProgress?: (n: number) => void
+  onClosing?: () => void
   anonymous?: boolean
   excludeSystem?: boolean
   hideTime?: boolean
@@ -279,16 +271,6 @@ async function inlineRowMedia(
   }
 }
 
-function downloadBlob(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = fileName
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 0)
-}
 
 const MEDIA_EXT: Record<string, string> = {
   'image/jpeg': 'jpg',
@@ -310,12 +292,16 @@ function queryFor(o: ExportOptions) {
 export async function estimateExport(o: ExportOptions) {
   const p = queryFor(o)
   p.set('countOnly', '1')
-  return apiRequest<{ count: number; snapshot: string }>(
-    '/api/v1/messages/export-page?' + p.toString(),
-    {
-      token: o.token,
-      signal: o.signal,
-    },
+  return retryLocal(
+    () =>
+      apiRequest<{ count: number; snapshot: string }>(
+        '/api/v1/messages/export-page?' + p.toString(),
+        {
+          token: o.token,
+          signal: o.signal,
+        },
+      ),
+    o.signal,
   )
 }
 
@@ -370,10 +356,18 @@ async function renderConversation(
   }
   for (;;) {
     signal?.throwIfAborted()
-    const page = await apiRequest<ExportPage>('/api/v1/messages/export-page?' + search.toString(), {
-      token,
+    const page = await retryLocal(
+      () =>
+        apiRequest<ExportPage>('/api/v1/messages/export-page?' + search.toString(), {
+          token,
+          signal,
+        }),
       signal,
-    })
+      signal ? retryLog(signal, 'export-page') : undefined,
+    )
+    signal?.throwIfAborted()
+    if (!page.items.length && (count > 0 || page.next))
+      throw new Error('导出分页不完整，请重新估算后重试')
     if (count === 0) {
       if (!page.items.length) throw new Error('所选范围没有消息，或数据已变化，请刷新后重试')
       await write(
@@ -458,73 +452,50 @@ async function renderConversation(
 
 export async function exportMany(options: ExportOptions, contacts: ExportContact[]) {
   const multi = contacts.length > 1
-  const [extension, mime] = formats[multi ? 'zip' : options.format]
   const fileName = multi
     ? 'Relation-' + (options.rangeName ?? '全部时间') + '.zip'
     : filename(options, 0)
-  let handle
-  try {
-    handle = await (window as SaveFilePickerWindow).showSaveFilePicker?.({
-      suggestedName: fileName,
-      types: [{ description: '聊天记录', accept: { [mime]: ['.' + extension] } }],
-    })
-  } catch (e) {
-    if (!(e instanceof DOMException && ['SecurityError', 'NotSupportedError'].includes(e.name)))
-      throw e
-  }
-  const writable = await handle?.createWritable()
-  const chunks: BlobPart[] = []
-  let bytes = 0,
-    count = 0
-  const write = async (chunk: string | Uint8Array) => {
-    options.signal?.throwIfAborted()
-    if (writable) {
-      await writable.write(chunk)
-      return
-    }
-    bytes += typeof chunk === 'string' ? new TextEncoder().encode(chunk).length : chunk.byteLength
-    if (bytes > 16 * 1024 * 1024)
-      throw new Error('此浏览器不支持流式保存，请使用桌面版或缩小至 16 MiB 内')
-    chunks.push(typeof chunk === 'string' ? chunk : new Uint8Array(chunk))
-  }
-  try {
-    if (multi) {
-      const zip = streamZip(write)
-      for (const [index, contact] of contacts.entries()) {
-        const o = { ...options, contact }
-        await zip.entry(filename(o, index), async (append) => {
-          count += await renderConversation(o, append)
+  let count = 0
+  const saved = await saveNativeFile({
+    token: options.token,
+    fileName,
+    signal: options.signal,
+    produce: async (write) => {
+      if (multi) {
+        const zip = streamZip(write)
+        for (const [index, contact] of contacts.entries()) {
+          const o = { ...options, contact }
+          await zip.entry(filename(o, index), async (append) => {
+            count += await renderConversation(o, append)
+          })
+        }
+        await zip.finish()
+      } else if (options.format === 'zip') {
+        const zip = streamZip(write)
+        const shas = new Set<string>()
+        await zip.entry('chat.txt', async (append) => {
+          count = await renderConversation(
+            { ...options, format: 'txt', onProgress: undefined },
+            append,
+          )
         })
-      }
-      await zip.finish()
-    } else if (options.format === 'zip') {
-      const zip = streamZip(write)
-      const shas = new Set<string>()
-      await zip.entry('chat.txt', async (append) => {
-        count = await renderConversation(
-          { ...options, format: 'txt', onProgress: undefined },
-          append,
-        )
-      })
-      await zip.entry('chat.json', async (append) => {
-        if (count !== (await renderConversation({ ...options, format: 'json' }, append, shas)))
-          throw new Error('消息数量变化，请重新导出')
-      })
-      await addMedia(zip, options, shas)
-      await zip.finish()
-    } else count = await renderConversation(options, write)
-    options.signal?.throwIfAborted()
-    if (writable) await writable.close()
-    else downloadBlob(new Blob(chunks, { type: mime }), fileName)
-    return {
-      count,
-      fileName,
-      method: writable ? ('picker' as const) : ('download' as const),
-      getFile: handle?.getFile?.bind(handle),
-    }
-  } catch (e) {
-    await writable?.abort().catch(() => undefined)
-    throw e
+        await zip.entry('chat.json', async (append) => {
+          if (count !== (await renderConversation({ ...options, format: 'json' }, append, shas)))
+            throw new Error('消息数量变化，请重新导出')
+        })
+        await addMedia(zip, options, shas)
+        await zip.finish()
+      } else count = await renderConversation(options, write)
+      options.signal?.throwIfAborted()
+      options.onClosing?.()
+    },
+  })
+  return {
+    count,
+    fileName: saved.fileName,
+    directory: saved.directory,
+    openFile: saved.openFile,
+    openFolder: saved.openFolder,
   }
 }
 export async function exportConversation(options: ExportOptions) {

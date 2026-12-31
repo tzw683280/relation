@@ -2,6 +2,9 @@ import { reuse, type Tracking } from './reuse'
 import { z } from 'zod'
 
 import { logger } from '@/lib/logging/logger'
+import { retryAfterMs, delay } from '@/lib/retry'
+import { AppError } from '@/lib/errors'
+import { signalTask, logTask } from '@/features/tasks/tasks'
 import { invokeProvider } from '@/lib/device-credentials'
 import { providerBaseUrl } from '@/features/provider-settings/connection'
 import {
@@ -23,7 +26,7 @@ import {
 import { isDeprecatedModel } from '@/constants/deprecated-models'
 
 /** 分析请求较长，单独使用更宽松的超时。 */
-export const ANALYSIS_TIMEOUT_MS = 180_000
+export const ANALYSIS_TIMEOUT_MS = 300_000
 
 /**
  * 失败分类：
@@ -226,6 +229,7 @@ function extractContentValue(
   if (Array.isArray(value)) {
     return value
       .map((part) => {
+        if (part.type && /reasoning|thinking|redacted/i.test(part.type)) return ''
         if (typeof part.text === 'string') return part.text
         if (part.text && typeof part.text === 'object' && typeof part.text.value === 'string') {
           return part.text.value
@@ -432,7 +436,8 @@ export async function requestChatCompletion(args: {
   const startedAt = performance.now()
   const url = `${providerBaseUrl(config.providerId)}/chat/completions`
 
-  const send = (payloadToSend: Record<string, unknown>) => {
+  const sendOnce = (payloadToSend: Record<string, unknown>) => {
+    controller.signal.throwIfAborted()
     // 本地引擎可用时由引擎读取 Key 并代理请求，浏览器不再直接持有/发送明文 Key。
     if (!config.apiKey) {
       return invokeProvider({
@@ -453,6 +458,48 @@ export async function requestChatCompletion(args: {
     })
   }
 
+  // No replay after a dropped response or an ambiguous gateway error.
+  let retries = 0
+  const log = (reason: string, status?: number) => {
+    const task = signalTask(signal)
+    if (task) logTask(task, 'provider', reason, status, retries)
+  }
+  const send = async (payload: Record<string, unknown>) => {
+    for (;;) {
+      let response: Response
+      try {
+        response = await sendOnce(payload)
+      } catch (e) {
+        if (!(e instanceof AppError && e.context?.notSent === true) || retries >= 2) throw e
+        log('not_sent', 503)
+        await delay(750 * 2 ** retries++, controller.signal)
+        continue
+      }
+      if (!response.ok) log('http', response.status)
+      if (retries >= 2 || ![429, 503].includes(response.status)) return response
+      const after = retryAfterMs(response.headers.get('retry-after'))
+      const detail = await response
+        .clone()
+        .text()
+        .catch(() => '')
+      if (
+        /quota|balance|insufficient|billing|payment|credit|invalid.model|invalid.api|unauthorized|permission|余额|欠费|额度|无权限|权限不足|每日|包月|账户|账号|认证|\b1113\b/i.test(
+          detail,
+        )
+      )
+        return response
+      if (
+        response.status === 503 &&
+        !/overload|capacity|busy|temporarily unavailable|过载|繁忙|暂不可用/i.test(detail)
+      )
+        return response
+      const pause = Math.max(1000 * 2 ** retries, after)
+      if (pause > 30000 || performance.now() - startedAt + pause >= timeoutMs) return response
+      retries++
+      log('backoff', response.status)
+      await delay(pause, controller.signal)
+    }
+  }
   try {
     let response = await send(requestPayload)
     let thinkingParamsDropped = false
@@ -513,7 +560,7 @@ export async function requestChatCompletion(args: {
         ok: false,
         kind: 'rate_limit',
         status: response.status,
-        message: '供应商限流，请稍后再试（本次不会自动重复发起请求）。',
+        message: '供应商限流或额度受限，请核对额度后稍后再试。',
         diagnostics: {
           ...emptyDiagnostics(
             body.model,
@@ -560,7 +607,7 @@ export async function requestChatCompletion(args: {
     const rawText = await response.text()
     let raw: unknown
     try {
-      raw = JSON.parse(rawText)
+      raw = JSON.parse(rawText.trim().replace(/^\uFEFF/, ''))
     } catch {
       return {
         ok: false,
@@ -687,6 +734,7 @@ export async function requestChatCompletion(args: {
       diagnostics,
     }
   } catch (error) {
+    log(timedOut ? 'timeout' : controller.signal.aborted ? 'cancelled' : 'unknown')
     if (controller.signal.aborted) {
       if (timedOut) {
         logger.warn('analysis_provider_timeout', { providerId: config.providerId })

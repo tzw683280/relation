@@ -120,7 +120,7 @@ QQNT 数据库不是普通 SQLite：
 
 ## 已保存会话与隔离
 
-导出从 [前端导出器](../web/src/features/export/conversation-export.ts) 访问 [消息 API](../api/src/features/messages/routes.ts) 的 export-page。按用户、平台、账号、私聊或群聊及会话定位，按时间与 ID 分页。导出范围限已保存记录。支持 TXT、Markdown、HTML、JSON、JSONL、CSV。文件选择器支持流式输出，下载回退有大小限制。历史验证包括同时间戳分页、日期边界、跨账号与未授权访问。WebView2 实际保存仍要单独验收。
+导出从 [前端导出器](../web/src/features/export/conversation-export.ts) 访问 [消息 API](../api/src/features/messages/routes.ts) 的 export-page。按用户、平台、账号、私聊或群聊及会话定位，按时间与 ID 分页。导出范围限已保存记录。支持 TXT、Markdown、HTML、JSON、JSONL、CSV。保存由本机 API 选择文件夹并写入完整文件，不走浏览器下载。历史验证包括同时间戳分页、日期边界、跨账号与未授权访问。本机文件夹选择和实际落盘仍要单独验收。
 
 [平台过滤](../api/src/lib/platform.ts) 与联系人来源共同限定查询。微信范围兼容历史 file 数据。头像补全见 [解析器](../api/src/features/contacts/avatars.ts)，缺失时使用中性占位，不依据头像合并联系人。QQ 头像可能访问官方资源，离线可用性受缓存影响。正式与开发缓存根目录见 [API 配置](../api/src/config.ts)。
 

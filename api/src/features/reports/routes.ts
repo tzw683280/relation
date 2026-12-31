@@ -9,10 +9,11 @@ import { deleteReport } from '../../lib/data-deletion.js'
 import { AppError, errorCodes } from '../../lib/errors.js'
 import { ok } from '../../lib/http.js'
 import { decryptJson, encryptJson } from '../../lib/data-crypto.js'
-import { platformOfQuery, platformSources } from '../../lib/platform.js'
+import { accountViewSql, platformOfQuery, platformSources } from '../../lib/platform.js'
 
 const createSchema = z.object({
   analysisSessionId: z.uuid().optional(),
+  operationId: z.uuid().optional(),
   contactId: z.string().uuid().nullish(),
   conversationId: z.string().uuid().nullish(),
   projectId: z.string().uuid().nullish(),
@@ -58,7 +59,15 @@ reportRoutes.get('/', async (c) => {
   const platform = platformOfQuery(c.req.query('platform'))
   const params: unknown[] = [userIdOf(c)]
   let where = 'rr.user_id = $1'
-  if (platform) {
+  const view = c.req.query('view')
+  const reportId = c.req.query('reportId')
+  if (reportId !== undefined) {
+    params.push(z.uuid().parse(reportId))
+    where += ` AND rr.id = $${params.length}`
+  }
+  if (view !== undefined) {
+    where += ' AND ' + accountViewSql(platform, view, params, true)
+  } else if (platform) {
     params.push(platformSources(platform))
     where += ` AND (rr.contact_id IS NULL OR ct.source = ANY($${params.length}))`
   }
@@ -81,7 +90,7 @@ reportRoutes.get('/', async (c) => {
      ORDER BY rr.created_at DESC, rr.id DESC LIMIT $${params.length - 1} OFFSET $${params.length}`,
     params,
   )
-  return c.json(ok({ items: result.rows.map(rowToReport), total: Number(result.rows[0]?.report_total ?? 0) }))
+  return c.json(ok({ items: result.rows.map(rowToReport), total: Number(result.rows[0]?.report_total ?? 0), scoped: view !== undefined }))
 })
 
 reportRoutes.post('/', async (c) => {
@@ -123,6 +132,8 @@ reportRoutes.post('/', async (c) => {
       if (existing.rows[0]) return c.json(ok({ item: rowToReport(existing.rows[0]) }))
     }
   }
+  // A single integration operation keeps its ID across local write retries.
+  const reportId = body.analysisSessionId ?? (body.reportKind === 'integrated' ? body.operationId : null)
   // A saved report keeps the same ID when the client loses the POST response or retries the session update.
   const result = await pool.query(
     `INSERT INTO relationship_reports
@@ -143,7 +154,7 @@ reportRoutes.post('/', async (c) => {
       body.status,
       body.reportKind,
       body.sourceReportIds ? JSON.stringify(body.sourceReportIds) : null,
-      body.analysisSessionId ?? null,
+      reportId ?? null,
     ],
   )
   if (result.rows[0]) return c.json(ok({ item: rowToReport(result.rows[0]) }), 201)
@@ -154,7 +165,7 @@ reportRoutes.post('/', async (c) => {
        AND conversation_id IS NOT DISTINCT FROM $4::uuid
        AND project_id IS NOT DISTINCT FROM $5::uuid
        AND report_kind = $6`,
-    [body.analysisSessionId, userId, body.contactId ?? null, body.conversationId ?? null,
+    [reportId, userId, body.contactId ?? null, body.conversationId ?? null,
       body.projectId ?? null, body.reportKind],
   )
   if (!existing.rows[0]) throw new AppError(errorCodes.notFound, '未找到匹配的分析报告', 404)

@@ -87,7 +87,7 @@ export function Tabs<T extends string>({
             onClick={() => onChange(item.value)}
             onKeyDown={(event) => handleKeyDown(event, index)}
             className={cn(
-              'inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-150',
+              'relative z-[1] inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-150',
               selected
                 ? 'text-accent-hover'
                 : 'text-ink-muted hover:text-ink-soft disabled:opacity-45',

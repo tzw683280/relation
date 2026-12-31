@@ -10,26 +10,36 @@ import { usePlatformStore } from '@/store/usePlatformStore'
  * 存在未完成（待处理 + 已搁置）待办时 uncompleted > 0，查看页面不会清零。
  */
 interface TodoBadgeState {
+  view: string
   uncompleted: number
   loaded: boolean
   refresh: () => Promise<void>
   reset: () => void
 }
 
-export const useTodoBadgeStore = create<TodoBadgeState>((set) => ({
+let generation = 0
+export const useTodoBadgeStore = create<TodoBadgeState>((set, get) => ({
+  view: '',
   uncompleted: 0,
   loaded: false,
 
   refresh: async () => {
+    const request = ++generation
+    const view = get().view
     const token = currentToken()
-    if (!token) {
+    if (!token || !view) {
       set({ uncompleted: 0, loaded: true })
       return
     }
     try {
       const platform = usePlatformStore.getState().platform
-      const counts = await loadTodoCounts(token, platform)
-      if (platform !== usePlatformStore.getState().platform || token !== currentToken()) return
+      const counts = await loadTodoCounts(token, platform, undefined, view)
+      if (
+        request !== generation ||
+        platform !== usePlatformStore.getState().platform ||
+        token !== currentToken()
+      )
+        return
       set({ uncompleted: counts.uncompleted, loaded: true })
     } catch {
       // 计数失败不清空已有红点，也不影响待办页面本身。
@@ -37,5 +47,8 @@ export const useTodoBadgeStore = create<TodoBadgeState>((set) => ({
     }
   },
 
-  reset: () => set({ uncompleted: 0, loaded: false }),
+  reset: () => {
+    generation++
+    set({ view: '', uncompleted: 0, loaded: false })
+  },
 }))

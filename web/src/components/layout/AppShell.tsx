@@ -1,4 +1,3 @@
-import { useEffect } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { Suspense } from 'react'
 
@@ -8,19 +7,25 @@ import { LensFilters } from '@/components/ui/LiquidIndicator'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { Topbar } from '@/components/layout/Topbar'
 import { useAuthStore } from '@/features/auth/store'
-import { useTodoBadgeStore } from '@/features/todos/store'
+import { AccountOutlet } from '@/features/contacts/AccountOutlet'
+import { routes } from '@/constants/navigation'
+import { usePlatformStore } from '@/store/usePlatformStore'
 
 export function AppShell() {
   const location = useLocation()
   const authStatus = useAuthStore((state) => state.status)
-  const refreshTodoBadge = useTodoBadgeStore((state) => state.refresh)
-  const resetTodoBadge = useTodoBadgeStore((state) => state.reset)
-
-  // 登录后按真实未完成待办计算红点；退出登录时清零。
-  useEffect(() => {
-    if (authStatus === 'authenticated') void refreshTodoBadge()
-    else if (authStatus === 'anonymous') resetTodoBadge()
-  }, [authStatus, refreshTodoBadge, resetTodoBadge])
+  const userId = useAuthStore((state) => state.user?.id)
+  const platform = usePlatformStore((state) => state.platform)
+  const path = location.pathname.toLowerCase().replace(/\/+$/, '') || '/'
+  const history =
+    path === routes.analysis &&
+    !['manage', 'integrate'].includes(new URLSearchParams(location.search).get('mode') ?? '')
+  const scoped =
+    path === routes.workbench ||
+    path === routes.contacts ||
+    path === routes.todos ||
+    path.startsWith(routes.contacts + '/') ||
+    history
 
   return (
     <div className="relative isolate min-h-dvh">
@@ -44,7 +49,7 @@ export function AppShell() {
             className="flex-1 px-5 pt-6 pb-28 focus:outline-none sm:px-8 lg:px-9 xl:px-12 lg:pt-8 lg:pb-12"
           >
             <div
-              key={location.pathname}
+              key={scoped ? 'account' : location.pathname}
               className="mx-auto flex w-full max-w-[1240px] flex-col gap-6"
             >
               <Suspense
@@ -54,7 +59,11 @@ export function AppShell() {
                   </p>
                 }
               >
-                <Outlet />
+                {scoped && authStatus === 'authenticated' ? (
+                  <AccountOutlet key={userId + ':' + platform} platform={platform} />
+                ) : (
+                  <Outlet />
+                )}
               </Suspense>
             </div>
           </main>

@@ -179,6 +179,8 @@ messageRoutes.get('/', async (c) => {
   const offset = Math.max(Number(c.req.query('offset') ?? 0) || 0, 0)
   const start = c.req.query('start') ? new Date(c.req.query('start') as string) : null
   const end = c.req.query('end') ? new Date(c.req.query('end') as string) : null
+  const order = c.req.query('order') === 'desc' ? 'DESC' : 'ASC'
+  const keyword = (c.req.query('q') ?? '').trim().slice(0, 80)
   if (start && Number.isNaN(start.getTime())) throw new AppError(errorCodes.validation, 'start 时间格式不正确')
   if (end && Number.isNaN(end.getTime())) throw new AppError(errorCodes.validation, 'end 时间格式不正确')
 
@@ -201,6 +203,32 @@ messageRoutes.get('/', async (c) => {
     params.push(end)
     where.push(`m.sent_at <= $${params.length}`)
   }
+  const orderSql =
+    order === 'DESC'
+      ? 'ORDER BY m.sent_at DESC, m.seq DESC NULLS LAST, m.id DESC'
+      : 'ORDER BY m.sent_at ASC, m.seq ASC NULLS LAST, m.id ASC'
+
+  if (keyword) {
+    const scan = await pool.query(
+      `SELECT m.id, m.external_id, m.conversation_id, c.contact_id,c.kind AS conversation_kind, m.sender_id, m.sender_name,
+              m.sender_is_self, m.kind, m.content, m.media_url, m.sent_at, m.seq,
+              m.metadata, m.created_at
+       FROM messages m
+       JOIN conversations c ON c.id = m.conversation_id AND c.user_id=m.user_id
+       WHERE ${where.join(' AND ')}
+       ${orderSql}`,
+      params,
+    )
+    const needle = keyword.toLowerCase()
+    const matched = scan.rows
+      .map(rowToMessage)
+      .filter((item) => {
+        const hay = `${item.senderName ?? ''} ${item.content ?? ''}`.toLowerCase()
+        return hay.includes(needle)
+      })
+    return c.json(ok({ items: matched.slice(offset, offset + limit), total: matched.length }))
+  }
+
   params.push(limit, offset)
 
   const result = await pool.query(
@@ -211,7 +239,7 @@ messageRoutes.get('/', async (c) => {
      FROM messages m
      JOIN conversations c ON c.id = m.conversation_id AND c.user_id=m.user_id
      WHERE ${where.join(' AND ')}
-     ORDER BY m.sent_at ASC, m.seq ASC NULLS LAST, m.id ASC
+     ${orderSql}
      LIMIT $${params.length - 1} OFFSET $${params.length}`,
     params,
   )

@@ -54,11 +54,14 @@ export function useAnalysisMedia(input: { token: string; contactId: string | nul
   }, [input.token, input.contactId])
 
   const resolveImageContext = useCallback(
-    async (session: {
-      id?: string
-      contactId?: string | null
-      contactInput?: { messageIds: readonly string[] }
-    }): Promise<string | null> => {
+    async (
+      session: {
+        id?: string
+        contactId?: string | null
+        contactInput?: { messageIds: readonly string[] }
+      },
+      signal?: AbortSignal,
+    ): Promise<string | null> => {
       if (mode !== 'media') return null
       const contactId = session.contactId ?? input.contactId
       if (!input.token || !contactId) {
@@ -80,6 +83,7 @@ export function useAnalysisMedia(input: { token: string; contactId: string | nul
           sessionId: session.id,
           messageIds: session.contactInput?.messageIds,
           provider,
+          signal,
           onProgress: setProgress,
         })
         if (!result.context) {

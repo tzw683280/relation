@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ChoiceChip } from '@/components/ui/ChoiceChip'
+import { OptionGroup } from '@/components/ui/OptionGroup'
 import { Input, Select, Textarea } from '@/components/ui/Input'
 import { SectionHeading } from '@/components/ui/SectionHeading'
 import { useToast } from '@/components/ui/Toast'
@@ -252,7 +253,12 @@ export function FeedbackPanel({
 
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-[11px] text-ink-muted">是否采用了 AI 建议</span>
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="是否采用了 AI 建议">
+              <OptionGroup
+                className="flex flex-wrap gap-1.5"
+                role="group"
+                aria-label="是否采用了 AI 建议"
+                value={String(form.adopted)}
+              >
                 <ChoiceChip
                   pressed={form.adopted === true}
                   onClick={() => setForm((previous) => ({ ...previous, adopted: true }))}
@@ -267,7 +273,7 @@ export function FeedbackPanel({
                 >
                   没有采用
                 </ChoiceChip>
-              </div>
+              </OptionGroup>
               <button
                 type="button"
                 className="text-[11px] text-ink-muted hover:text-ink"

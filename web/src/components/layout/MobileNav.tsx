@@ -12,7 +12,7 @@ export function MobileNav() {
   return (
     <nav
       aria-label="移动端主导航"
-      className="glass-nav mobile-track fixed inset-x-3 bottom-3 z-40 grid grid-cols-7 rounded-[22px] pb-[env(safe-area-inset-bottom)] lg:hidden"
+      className="glass-nav mobile-track relative fixed inset-x-3 bottom-3 z-40 grid grid-cols-7 rounded-[22px] pb-[env(safe-area-inset-bottom)] lg:hidden"
     >
       <LiquidIndicator value={path} />
       {mobilePrimaryNav.map((item) => {
@@ -23,7 +23,7 @@ export function MobileNav() {
             to={item.to}
             aria-current={active ? 'page' : undefined}
             className={cn(
-              'relative flex flex-col items-center gap-1 py-2.5 text-[10px] sm:text-[11px] transition-colors',
+              'relative z-[1] flex flex-col items-center gap-1 py-2.5 text-[10px] sm:text-[11px] transition-colors',
               active ? 'font-semibold text-accent' : 'text-ink-muted',
             )}
           >

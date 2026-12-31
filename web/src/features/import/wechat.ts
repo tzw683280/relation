@@ -5,6 +5,7 @@ export interface WechatStatus {
   installPath: string | null
   xwechatRoot: string | null
   loggedInWxids: string[]
+  activeWxids?: string[]
   currentWxid?: string | null
   runningProcesses: Array<{ pid: number; memMb: number }>
   accounts: Array<{ wxid: string; dirName: string; dbStorage: string; updatedAt?: number }>
@@ -12,17 +13,24 @@ export interface WechatStatus {
   python?: string
 }
 
-/** 当前应读取的微信账号：优先引擎判定的登录账号，其次最近写入的本机目录。 */
+/** 旧助手的登录历史和目录时间不能作为本次登录依据。 */
+export function activeWechatAccounts(status: WechatStatus): string[] {
+  if (!status.runningProcesses.length) return []
+  const active = status.activeWxids ?? []
+  return active.filter(
+    (id) =>
+      active.indexOf(id) === active.lastIndexOf(id) &&
+      status.accounts.filter((a) => a.wxid === id).length === 1,
+  )
+}
+
 export function resolveCurrentWechatAccount(status: WechatStatus): string | null {
-  if (!status.runningProcesses.length) return null
-  if (status.currentWxid && status.accounts.some((item) => item.wxid === status.currentWxid))
-    return status.currentWxid
-  const logged = new Set(status.loggedInWxids)
-  const loggedAccounts = status.accounts.filter((item) => logged.has(item.wxid))
-  const pool = (loggedAccounts.length ? loggedAccounts : status.accounts)
-    .slice()
-    .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
-  return pool[0]?.wxid ?? null
+  const active = activeWechatAccounts(status)
+  return active.length === 1 && active[0] === status.currentWxid ? (active[0] ?? null) : null
+}
+
+export function maskedWechatAccount(wxid: string): string {
+  return wxid.length > 4 ? '••••' + wxid.slice(-4) : '••••'
 }
 
 export interface WechatConnectResult {
@@ -69,8 +77,8 @@ export interface WechatMessage {
   rawContent: string
 }
 
-export function getWechatStatus(token: string): Promise<WechatStatus> {
-  return localRequest<WechatStatus>('/engine/status', { token })
+export function getWechatStatus(token: string, signal?: AbortSignal): Promise<WechatStatus> {
+  return localRequest<WechatStatus>('/engine/status', { token, signal, timeoutMs: 45000 })
 }
 
 export function connectWechat(
@@ -81,6 +89,7 @@ export function connectWechat(
     method: 'POST',
     token,
     body: options,
+    timeoutMs: 320_000,
   })
 }
 
@@ -91,7 +100,7 @@ export async function listWechatSessions(
 ): Promise<WechatSession[]> {
   const data = await localRequest<{ sessions: WechatSession[]; wxid: string; partial?: boolean }>(
     '/wechat/sessions' + (account ? '?wxid=' + encodeURIComponent(account) : ''),
-    { token },
+    { token, timeoutMs: 140_000 },
   )
   if (account && data.wxid !== account) throw new Error('微信账号发生变化，请重新连接')
   if (data.partial) onPartial?.()
@@ -103,6 +112,7 @@ export async function fetchWechatMessages(
   token: string,
   params: {
     wxid?: string
+    signal?: AbortSignal
     session: string
     start?: number
     end?: number
@@ -126,7 +136,11 @@ export async function fetchWechatMessages(
   if (params.end !== undefined) search.set('end', String(params.end))
   if (params.limit !== undefined) search.set('limit', String(params.limit))
   if (params.offset !== undefined) search.set('offset', String(params.offset))
-  return localRequest(`/wechat/messages?${search.toString()}`, { token })
+  return localRequest(`/wechat/messages?${search.toString()}`, {
+    token,
+    signal: params.signal,
+    timeoutMs: 200_000,
+  })
 }
 
 /** 引擎消息 → 统一结构。非文本消息不填正文，只在 metadata 里保留原始载荷片段。 */

@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { useAppearance } from '@/store/useAppearance'
 import { Link, useNavigate } from 'react-router-dom'
 
 import { PageHeader } from '@/components/common/PageHeader'
@@ -40,43 +39,6 @@ const groups: Array<{
 const rowClass =
   'flex w-full items-center gap-4 px-4 py-4 text-left transition-colors hover:bg-surface-muted sm:px-5'
 
-function AppearanceSettings() {
-  const { reduced, glass, change } = useAppearance()
-  return (
-    <section className="appearance-settings space-y-2.5">
-      <h2 className="text-sm font-semibold text-ink">外观</h2>
-      <div className="surface-plain rounded-lg divide-y divide-line">
-        <label className="flex cursor-pointer items-center justify-between px-4 py-3.5 text-sm font-medium">
-          减少透明度
-          <input
-            type="checkbox"
-            role="switch"
-            checked={reduced}
-            onChange={(e) => change({ reduced: e.currentTarget.checked })}
-          />
-        </label>
-        <label className="appearance-level flex items-center justify-between gap-4 px-4 py-3.5 text-sm">
-          玻璃透明度
-          <input
-            type="range"
-            disabled={reduced}
-            aria-label="玻璃透明度"
-            min="0"
-            max="100"
-            value={glass}
-            aria-valuetext={glass + '%'}
-            className="min-w-12 max-w-48 flex-1"
-            onChange={(e) => change({ glass: e.currentTarget.valueAsNumber })}
-          />
-          <span className="w-10 text-right text-xs text-ink-muted tabular-nums">
-            {reduced ? '关闭' : glass + '%'}
-          </span>
-        </label>
-      </div>
-    </section>
-  )
-}
-
 export function SettingsPage() {
   const navigate = useNavigate()
   const setPlatform = usePlatformStore((state) => state.setPlatform)
@@ -100,7 +62,6 @@ export function SettingsPage() {
     <>
       <PageHeader title="设置" description="管理本机连接、分析模型和数据。" />
       <div className="settings-groups grid items-start gap-6 xl:grid-cols-2">
-        <AppearanceSettings />
         {groups.map((group) => (
           <section key={group.title} className="space-y-2.5">
             <h2 className="text-sm font-semibold text-ink">{group.title}</h2>

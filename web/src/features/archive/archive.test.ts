@@ -122,10 +122,10 @@ describe('变化结果解析', () => {
     expect(result.dimensions[0]?.evidenceIds).toEqual(['m1'])
   })
 
-  it('变化较小时不保留阶段报告', () => {
+  it('没有明显变化时不保留阶段报告', () => {
     const raw = JSON.stringify({
-      level: 'minor',
-      summary: '变化不明显',
+      level: 'none',
+      summary: '没有明显变化',
       dimensions: [],
       events: [],
       uncertainty: ['样本较少'],
@@ -134,6 +134,19 @@ describe('变化结果解析', () => {
     const result = parseChangeResponse(raw, valid)
     expect(result.stageReport).toBeNull()
     expect(result.uncertainty).toEqual(['样本较少'])
+  })
+
+  it('细微但值得保存的变化可以保留阶段报告', () => {
+    const raw = JSON.stringify({
+      level: 'minor',
+      summary: '出现一次明确确认',
+      dimensions: [],
+      events: [],
+      uncertainty: [],
+      stageReport: { headline: '关系确认', overview: '双方确认了关系', sections: [], suggestions: [] },
+    })
+    const result = parseChangeResponse(raw, valid)
+    expect(result.stageReport?.headline).toBe('关系确认')
   })
 
   it('显著变化时保留阶段报告与建议', () => {

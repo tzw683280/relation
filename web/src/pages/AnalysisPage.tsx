@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { requireToken, useAuthStore } from '@/features/auth/store'
 import { listContactOverview, type CloudContactOverview } from '@/features/import/cloud'
+import { useAccountView } from '@/features/contacts/account-view'
 import { reportPage, type CloudReport } from '@/features/reports/cloud'
 import { CloudReportView } from '@/features/analysis/CloudReportView'
 import { EvidenceDialog } from '@/features/evidence/EvidenceDialog'
@@ -10,6 +11,7 @@ import { Dialog } from '@/components/ui/Dialog'
 import { Button } from '@/components/ui/Button'
 import { linkButtonClass } from '@/components/ui/Button'
 import { PageHeader } from '@/components/common/PageHeader'
+import { LiquidIndicator } from '@/components/ui/LiquidIndicator'
 import { AnalysisWorkbench } from '@/features/analysis/AnalysisWorkbench'
 import { routes } from '@/constants/navigation'
 import { platformLabels, usePlatformStore } from '@/store/usePlatformStore'
@@ -28,7 +30,7 @@ export function AnalysisPage() {
             ? '在同一联系人或项目内选择需要综合的历史报告。'
             : manage
               ? '继续文件分析、管理批次或整合多份报告。'
-              : `${platformLabels[platform]}联系人和独立文件的历史报告`
+              : `按来源查看${platformLabels[platform]}历史报告`
         }
         actions={
           <div className="flex flex-wrap gap-2">
@@ -67,6 +69,7 @@ function date(value?: number | string) {
 }
 
 function History({ platform }: { platform: 'wechat' | 'qq' }) {
+  const scope = useAccountView()
   const [params, setParams] = useSearchParams()
   const reportId = params.get('report')
   const authenticated = useAuthStore((state) => state.status === 'authenticated')
@@ -80,18 +83,32 @@ function History({ platform }: { platform: 'wechat' | 'qq' }) {
   const [view, setView] = useState<CloudReport | null>(null)
   const [ids, setIds] = useState<string[]>([])
   useEffect(() => {
-    if (!authenticated) return
+    if (!authenticated || !scope?.view) return
     let active = true
     const token = requireToken()
     const limit = 40
     void Promise.all([
-      listContactOverview(token, platform),
-      reportPage(token, limit, undefined, platform, person || undefined, page * limit),
+      listContactOverview(token, platform, undefined, scope.view),
+      reportPage(token, limit, undefined, platform, person || undefined, page * limit, scope.view),
     ])
       .then(([contacts, result]) => {
         if (!active) return
         setPeople(contacts)
-        if (reportId && !page) setView(result.items.find((r) => r.id === reportId) ?? null)
+        if (reportId) {
+          const match = result.items.find((r) => r.id === reportId)
+          if (match) setView(match)
+          else
+            void reportPage(token, 1, undefined, platform, undefined, 0, scope.view, reportId)
+              .then(({ items }) => {
+                if (!active) return
+                const item = items.find((r) => r.id === reportId)
+                if (item) setView(item)
+                else setError('该报告不在当前账号下，请核对登录账号或查看文件与未绑定资料。')
+              })
+              .catch(() => {
+                if (active) setError('无法打开该报告，请检查报告是否仍存在')
+              })
+        }
         setReports((prev) => [
           ...new Map([...(page ? prev : []), ...result.items].map((r) => [r.id, r])).values(),
         ])
@@ -108,7 +125,7 @@ function History({ platform }: { platform: 'wechat' | 'qq' }) {
     return () => {
       active = false
     }
-  }, [platform, authenticated, person, page, reportId])
+  }, [platform, authenticated, person, page, reportId, scope])
   const owners = new Map(people.map((p) => [p.id, p]))
   const groups = new Map<string, CloudReport[]>()
   for (const report of reports) {
@@ -133,7 +150,9 @@ function History({ platform }: { platform: 'wechat' | 'qq' }) {
             setLoading(true)
           }}
         >
-          <option value="">全部联系人及文件</option>
+          <option value="">
+            {scope?.view === 'local' ? '文件与未绑定资料' : '当前账号全部联系人'}
+          </option>
           {people
             .filter((p) => p.reportCount || p.id === person)
             .map((p) => (
@@ -165,7 +184,8 @@ function History({ platform }: { platform: 'wechat' | 'qq' }) {
                 </Link>
               )}
             </div>
-            <div className="surface-plain divide-y divide-line overflow-hidden rounded-lg">
+            <div className="option-group surface-plain divide-y divide-line overflow-hidden rounded-lg">
+              <LiquidIndicator value={person} />
               {items.map((r) => {
                 const scope = (
                   r.content as { scope?: { firstAt?: number; lastAt?: number } } | null

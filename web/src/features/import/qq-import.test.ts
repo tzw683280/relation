@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { apiRequest } from '@/lib/api-client'
-import { qqImportPages, readQqPayload, type QqSession } from './qq'
+import { importQqPayload, listQqSessions, qqImportPages, readQqPayload, type QqSession } from './qq'
 
 vi.mock('@/lib/api-client', () => ({ apiRequest: vi.fn() }))
 vi.mock('@/lib/local-assistant/client', () => ({ assistantBaseUrl: () => 'http://127.0.0.1' }))
@@ -19,6 +19,22 @@ const session = (i: number): QqSession => {
   }
 }
 const target = session(1)
+it('QQ 会话响应即使外层账号一致，也拒绝混入其他账号的会话', async () => {
+  const id = 'qq:67890:group:1'
+  vi.mocked(fetch).mockResolvedValueOnce(
+    Response.json({
+      ok: true,
+      data: {
+        account: { uin: account },
+        sessions: [{ ...target, id, externalId: id, contactExternalId: id }],
+        counts: { messages: 1 },
+      },
+    }),
+  )
+  await expect(listQqSessions('token', signal, { account })).rejects.toThrow(
+    /QQ_ACCOUNT_NOT_DETECTED/,
+  )
+})
 type RequestBody = { sessions: unknown[]; limit: number }
 const requests: RequestBody[] = []
 function requestBody(init?: RequestInit): RequestBody {
@@ -60,6 +76,28 @@ beforeEach(() => {
       return Promise.resolve(respond())
     }),
   )
+})
+it('retries a disconnected QQ page without yielding twice', async () => {
+  vi.mocked(fetch).mockRejectedValueOnce(new TypeError('offline'))
+  const pages = []
+  for await (const page of qqImportPages('token', signal, account, [target], {}, false))
+    pages.push(page)
+  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(pages).toHaveLength(1)
+})
+it('accepts the API masked account receipt but rejects a short batch', async () => {
+  const data = { account: { uin: account }, contacts: [], conversations: [], messages: [{}] }
+  const receipt = {
+    accountUin: '***',
+    contacts: { received: 0 },
+    conversations: { received: 0 },
+    messages: { received: 1, imported: 1, duplicates: 0, failed: 0 },
+  }
+  vi.mocked(apiRequest)
+    .mockResolvedValueOnce(receipt)
+    .mockResolvedValueOnce({ ...receipt, messages: { ...receipt.messages, received: 0 } })
+  expect(await importQqPayload('token', data)).toEqual(receipt)
+  await expect(importQqPayload('token', data)).rejects.toThrow('回执')
 })
 afterEach(() => {
   vi.unstubAllGlobals()

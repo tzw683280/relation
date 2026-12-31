@@ -6,6 +6,7 @@ const base: WechatStatus = {
   installPath: 'C:\\Weixin',
   xwechatRoot: 'D:\\xwechat_files',
   loggedInWxids: ['wxid_old', 'wxid_live'],
+  activeWxids: ['wxid_live'],
   currentWxid: 'wxid_live',
   runningProcesses: [{ pid: 1, memMb: 100 }],
   accounts: [
@@ -23,7 +24,7 @@ describe('当前微信账号判定', () => {
     expect(resolveCurrentWechatAccount({ ...base, runningProcesses: [] })).toBeNull()
   })
 
-  it('没有 currentWxid 时，在已登录账号中取最近写入的目录', () => {
+  it('没有当前账号时，不能根据最近写入目录猜测', () => {
     expect(
       resolveCurrentWechatAccount({
         ...base,
@@ -33,6 +34,15 @@ describe('当前微信账号判定', () => {
           { wxid: 'wxid_old', dirName: 'b', dbStorage: 'b', updatedAt: 50 },
         ],
       }),
-    ).toBe('wxid_old')
+    ).toBeNull()
+  })
+  it('历史登录、多个活动账号和重复目录均不自动选择', () => {
+    expect(resolveCurrentWechatAccount({ ...base, activeWxids: undefined })).toBeNull()
+    expect(
+      resolveCurrentWechatAccount({ ...base, activeWxids: ['wxid_old', 'wxid_live'] }),
+    ).toBeNull()
+    expect(
+      resolveCurrentWechatAccount({ ...base, accounts: [...base.accounts, base.accounts[1]!] }),
+    ).toBeNull()
   })
 })

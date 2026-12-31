@@ -1,4 +1,5 @@
 import { Select } from '@/components/ui/Input'
+import { OptionGroup } from '@/components/ui/OptionGroup'
 import type { VisionModelOption } from './vision-model'
 
 /**
@@ -62,7 +63,7 @@ export function ImportMediaModeSelect({ value, onChange, disabled }: OptionProps
   return (
     <fieldset className="flex flex-col gap-2" disabled={disabled}>
       <legend className="text-[12px] font-medium text-ink-soft">媒体提取</legend>
-      <div className="grid gap-2 sm:grid-cols-2">
+      <OptionGroup className="grid gap-2 sm:grid-cols-2" value={value}>
         <OptionCard
           name="import-media-mode"
           value="text"
@@ -81,7 +82,7 @@ export function ImportMediaModeSelect({ value, onChange, disabled }: OptionProps
           onChange={() => onChange('media')}
           disabled={disabled}
         />
-      </div>
+      </OptionGroup>
     </fieldset>
   )
 }
@@ -112,7 +113,7 @@ export function AnalysisMaterialSelect({
   return (
     <fieldset className="flex flex-col gap-2" disabled={disabled}>
       <legend className="text-[12px] font-medium text-ink-soft">分析素材</legend>
-      <div className="grid gap-2 sm:grid-cols-2">
+      <OptionGroup className="grid gap-2 sm:grid-cols-2" value={value}>
         <OptionCard
           name="analysis-material"
           value="text"
@@ -134,7 +135,7 @@ export function AnalysisMaterialSelect({
           }}
           disabled={disabled || visionBlocked}
         />
-      </div>
+      </OptionGroup>
 
       {value === 'media' ? (
         <div className="flex flex-col gap-2 rounded-lg border border-line bg-surface-plain px-3 py-2.5">

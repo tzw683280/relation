@@ -1,4 +1,3 @@
-import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 
 import { LiquidIndicator } from '@/components/ui/LiquidIndicator'
@@ -6,11 +5,11 @@ import { cn } from '@/lib/cn'
 import { env } from '@/lib/env'
 import { metaForPath } from '@/constants/navigation'
 import { useAuthStore } from '@/features/auth/store'
-import { useTodoBadgeStore } from '@/features/todos/store'
 import { useHelpStore } from '@/store/useHelpStore'
 import { platformLabels, usePlatformStore, type Platform } from '@/store/usePlatformStore'
 import { Badge } from '@/components/ui/Badge'
 import { Icon } from '@/components/ui/Icon'
+import { TaskCenter } from '@/features/tasks/TaskCenter'
 import { HelpDialog } from '@/components/layout/HelpDialog'
 
 const platforms: Platform[] = ['wechat', 'qq']
@@ -48,18 +47,13 @@ export function Topbar() {
   const meta = metaForPath(location.pathname)
   const authStatus = useAuthStore((state) => state.status)
   const user = useAuthStore((state) => state.user)
-  const platform = usePlatformStore((state) => state.platform)
   const helpOpen = useHelpStore((state) => state.open)
   const helpSection = useHelpStore((state) => state.section)
   const openHelp = useHelpStore((state) => state.openHelp)
   const closeHelp = useHelpStore((state) => state.closeHelp)
 
-  useEffect(() => {
-    void useTodoBadgeStore.getState().refresh()
-  }, [platform])
-
   return (
-    <header className="glass-nav sticky top-3 z-30 mx-5 mt-3 rounded-[18px] sm:mx-8 lg:mx-9 xl:mx-12">
+    <header className="glass-nav relative z-30 mx-5 mt-3 rounded-[18px] sm:mx-8 lg:mx-9 xl:mx-12">
       <div className="flex h-15 items-center justify-between gap-2 px-3 sm:px-4">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="truncate text-[13px] font-medium text-ink lg:hidden">{meta.title}</span>
@@ -93,6 +87,7 @@ export function Topbar() {
             </span>
           )}
 
+          <TaskCenter />
           <button
             type="button"
             aria-label="打开帮助与隐私说明"

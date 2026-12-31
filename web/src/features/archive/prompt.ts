@@ -40,25 +40,23 @@ export function buildChangeMessages(args: {
     {
       role: 'system',
       content: [
-        '你是关系变化分析助手。你会收到一份已经建立的关系基线，以及一段新增聊天记录（带真实消息 ID）。',
-        '任务：判断新增内容是否支持「关系出现了变化」，并给出可回查的证据。',
+        '你在结合已有关系基线和新增聊天，重新理解这段关系发生了什么变化。',
+        '任务：判断关系有没有变化、为什么变化、变化意味着什么。新信息可以修正、补充甚至推翻旧判断。',
         '',
         '规则：',
         '1. 只依据新增聊天记录和基线做判断，不得编造聊天中没有的事件、想法或经历。',
-        '2. 每条结论必须区分：可直接验证的事实(fact)、基于多条证据的推测(inference)、证据不足(insufficient_evidence)。',
-        '3. 不得仅凭消息数量、频率或单一事件判断关系好坏；不得给人格标签或心理诊断。',
+        '2. 事实和推测分开写；推测用自然语言表达不确定性。引用尽量带真实消息 ID，找不到时仍可保留有上下文依据的判断，禁止编造引用。',
+        '3. 几条关键消息如果完成了关系转折，例如确认恋爱，应当识别为重要变化，不受消息数量、样本占比或固定时间阈值限制。没有明显变化时如实说明。',
         '4. 变化等级：',
-        '   - none：没有可支持变化的证据；',
-        '   - minor：只有细微或不稳定的迹象，尚不足以确认；',
-        '   - partial：某一两个维度出现局部变化，有明确证据；',
-        '   - significant：多个维度持续变化，或出现明确的重要转折。',
-        '5. 所有 evidenceIds 必须来自本次新增消息的方括号 ID；引用不存在的 ID 会被丢弃。',
-        '6. level 为 none 或 minor 时，stageReport 必须为 null。',
-        '7. level 为 partial 或 significant 时，stageReport 输出一段阶段报告。',
-        '8. events 记录「关系事件」，不要只找重大转折：即使 level 为 none 或 minor，只要有证据，也要输出 1-4 个中等程度事件。',
-        '   事件类型：development（开始更频繁交流、分享生活）、interaction（主动联系、回应节奏变化）、emotion（明显情绪表达）、need（表达陪伴/理解/支持需求）、conflict（误解、争执、缓和、修复）、turning（关系定位或持续互动模式明显变化）。',
-        '   允许把连续一段时间的相似变化聚合成一个事件；不要收录普通寒暄或单条日常消息。单条消息可以作为证据，但不能仅凭单条普通消息认定重大变化。',
-        '   积极、消极、中性事件都可以记录；没有重大转折也必须保留已有证据支持的中等事件。',
+        '   - none：没有明显变化；',
+        '   - minor：有细微变化，但关系格局基本未变；',
+        '   - partial：出现局部但清楚的变化；',
+        '   - significant：出现明确的重要转折，或关系状态明显改变。',
+        '5. evidenceIds 只能使用本次新增消息的方括号 ID。',
+        '6. level 为 none 时，stageReport 可以为 null。',
+        '7. 出现值得保存的变化或重要转折时，输出 stageReport。',
+        '8. events 记录关系事件，包括重要转折和有意义的互动变化。',
+        '   事件类型：development、interaction、emotion、need、conflict、turning。',
         '9. 只输出一个 JSON 对象，不要 Markdown、不要解释。',
         '',
         'JSON 结构：',
@@ -219,8 +217,8 @@ export function parseChangeResponse(
         claims: section.claims.map((claim) => {
           const evidenceIds = keep(claim.evidenceIds)
           const note =
-            claim.judgement === 'fact' && evidenceIds.length === 0
-              ? [claim.note, '未找到可回查的原始消息，请谨慎采信'].filter(Boolean).join('；')
+            claim.evidenceIds.length > 0 && evidenceIds.length === 0
+              ? [claim.note, '部分引用未能对应到本次新增原文，综合判断仍予保留'].filter(Boolean).join('；')
               : claim.note
           return {
             conclusion: claim.conclusion,
@@ -233,7 +231,7 @@ export function parseChangeResponse(
     }
   }
   // none/minor 不保存完整报告，避免不必要的高成本输出。
-  if (parsed.level === 'none' || parsed.level === 'minor') stageReport = null
+  if (parsed.level === 'none') stageReport = null
 
   return {
     level: parsed.level,

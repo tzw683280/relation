@@ -15,6 +15,20 @@ export function App() {
     void initializeAuth()
   }, [initialize, initializeAuth])
 
+  useEffect(() => {
+    const root = document.documentElement
+    const sync = () => {
+      if (document.visibilityState === 'hidden') root.dataset.pageHidden = 'true'
+      else delete root.dataset.pageHidden
+    }
+    sync()
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      document.removeEventListener('visibilitychange', sync)
+      delete root.dataset.pageHidden
+    }
+  }, [])
+
   return (
     <ErrorBoundary>
       <ToastProvider>
