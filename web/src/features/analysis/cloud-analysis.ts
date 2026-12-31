@@ -670,13 +670,14 @@ function stripBrackets(value: string): string {
   return value.replace(/^[\s[【]+/, '').replace(/[\s\]】]+$/, '')
 }
 
-const UUID_PATTERN =
-  /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi
+const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi
 
 export function collectEvidenceIds(value: unknown): string[] {
   const out: string[] = []
   const pushToken = (raw: string) => {
-    const trimmed = stripBrackets(raw).replace(/^['"`]+|['"`]+$/g, '').slice(0, 200)
+    const trimmed = stripBrackets(raw)
+      .replace(/^['"`]+|['"`]+$/g, '')
+      .slice(0, 200)
     if (!trimmed) return
     out.push(trimmed)
     for (const match of trimmed.match(UUID_PATTERN) ?? []) out.push(match)
@@ -1827,7 +1828,9 @@ function describeMemories(memories: AnalysisMemoryEntry[]): string[] {
     const extra = [
       memory.background ? `关系背景：${memory.background}` : '',
       memory.interaction ? `互动与情绪：${memory.interaction}` : '',
-      memory.events?.length ? `重要事件：\n${memory.events.map((item) => `- ${item}`).join('\n')}` : '',
+      memory.events?.length
+        ? `重要事件：\n${memory.events.map((item) => `- ${item}`).join('\n')}`
+        : '',
       memory.unresolved?.length
         ? `未决问题：\n${memory.unresolved.map((item) => `- ${item}`).join('\n')}`
         : '',
@@ -2153,9 +2156,7 @@ export async function generateReport(input: GenerateReportInput): Promise<Genera
     version: 2,
     headline: draft.headline || `${input.scope.contactName} · 关系分析`,
     overview:
-      draft.overview ||
-      draft.narrative.slice(0, 400) ||
-      '这次分析已经完成，详细判断见下方正文。',
+      draft.overview || draft.narrative.slice(0, 400) || '这次分析已经完成，详细判断见下方正文。',
     ...(draft.narrative ? { narrative: draft.narrative } : {}),
     ...(draft.changeSummary ? { changeSummary: draft.changeSummary } : {}),
     ...(draft.highlights ? { highlights: draft.highlights } : {}),
@@ -2253,7 +2254,10 @@ function describeReportForIntegration(report: IntegrationReportInput, index: num
     content.narrative ? `正文：${content.narrative}` : '',
     content.radar?.length
       ? `雷达：${content.radar
-          .map((item) => `${item.label}${item.score === null ? '暂无法判断' : item.score}（${item.reason}）`)
+          .map(
+            (item) =>
+              `${item.label}${item.score === null ? '暂无法判断' : item.score}（${item.reason}）`,
+          )
           .join('；')}`
       : '',
   ].filter(Boolean)

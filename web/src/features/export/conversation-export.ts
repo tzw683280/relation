@@ -271,7 +271,6 @@ async function inlineRowMedia(
   }
 }
 
-
 const MEDIA_EXT: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',

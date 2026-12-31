@@ -218,7 +218,9 @@ export function parseChangeResponse(
           const evidenceIds = keep(claim.evidenceIds)
           const note =
             claim.evidenceIds.length > 0 && evidenceIds.length === 0
-              ? [claim.note, '部分引用未能对应到本次新增原文，综合判断仍予保留'].filter(Boolean).join('；')
+              ? [claim.note, '部分引用未能对应到本次新增原文，综合判断仍予保留']
+                  .filter(Boolean)
+                  .join('；')
               : claim.note
           return {
             conclusion: claim.conclusion,

@@ -146,9 +146,7 @@ export function TaskCenter() {
                     onClick={() =>
                       void t
                         .openFolder?.()
-                        .catch(() =>
-                          toast.show({ title: '请从保存位置打开文件夹', tone: 'warn' }),
-                        )
+                        .catch(() => toast.show({ title: '请从保存位置打开文件夹', tone: 'warn' }))
                     }
                   >
                     打开所在文件夹

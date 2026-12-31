@@ -24,9 +24,9 @@ function message(id: string, externalId: string | null = null): AnalysisSourceMe
 
 describe('证据映射与报告归一化', () => {
   it('能从夹带文字中提取消息 ID', () => {
-    expect(
-      collectEvidenceIds('见 [aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee] 与 m-2'),
-    ).toEqual(expect.arrayContaining(['aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', 'm-2']))
+    expect(collectEvidenceIds('见 [aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee] 与 m-2')).toEqual(
+      expect.arrayContaining(['aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee', 'm-2']),
+    )
   })
 
   it('缺少引用时不再把结论标成证据不足', () => {
@@ -60,7 +60,14 @@ describe('证据映射与报告归一化', () => {
       [source.externalId as string, source],
     ])
     const result = resolveClaims(
-      [{ id: 'c1', conclusion: '对方提出在一起', judgement: 'fact', evidenceMessageIds: ['wx-99'] }],
+      [
+        {
+          id: 'c1',
+          conclusion: '对方提出在一起',
+          judgement: 'fact',
+          evidenceMessageIds: ['wx-99'],
+        },
+      ],
       map,
     )
     expect(result.claims[0]?.evidence[0]?.messageId).toBe('internal-1')

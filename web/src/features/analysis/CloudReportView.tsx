@@ -697,8 +697,14 @@ export function CloudReportView({
 
       {report.narrative ? (
         <Card className="flex flex-col gap-3 p-4 sm:p-5">
-          <SectionHeading level={2} title="深度分析" description="按聊天上下文连贯展开的关系理解。" />
-          <p className="text-[15px] leading-8 whitespace-pre-wrap text-ink-soft">{report.narrative}</p>
+          <SectionHeading
+            level={2}
+            title="深度分析"
+            description="按聊天上下文连贯展开的关系理解。"
+          />
+          <p className="text-[15px] leading-8 whitespace-pre-wrap text-ink-soft">
+            {report.narrative}
+          </p>
         </Card>
       ) : null}
 

@@ -207,7 +207,12 @@ export function ChatHistoryPanel({
       >
         {mode === 'latest' && messages.length < total ? (
           <div className="flex justify-center p-3">
-            <Button size="sm" variant="ghost" disabled={loadingOlder} onClick={() => void loadOlder()}>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={loadingOlder}
+              onClick={() => void loadOlder()}
+            >
               {loadingOlder ? '正在加载更早的消息…' : '向上加载历史消息'}
             </Button>
           </div>

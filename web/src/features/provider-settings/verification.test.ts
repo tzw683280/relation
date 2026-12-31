@@ -18,11 +18,13 @@ const config: ProviderConfig = {
 }
 
 function response(payload: unknown, status = 200): Response {
+  const raw = typeof payload === 'string' ? payload : JSON.stringify(payload)
   return {
+    clone: () => response(payload, status),
     ok: status >= 200 && status < 300,
     status,
-    headers: { get: () => 'application/json' },
-    text: () => Promise.resolve(typeof payload === 'string' ? payload : JSON.stringify(payload)),
+    headers: { get: () => null },
+    text: () => Promise.resolve(raw),
   } as unknown as Response
 }
 

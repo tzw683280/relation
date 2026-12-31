@@ -138,7 +138,11 @@ export function ContactMediaPanel({ token, contactId }: { token: string; contact
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <SectionHeading level={3} title="图片与表情" />
-        <div className="segment-track inline-flex items-center gap-0.5 p-1" role="group" aria-label="媒体类型">
+        <div
+          className="segment-track inline-flex items-center gap-0.5 p-1"
+          role="group"
+          aria-label="媒体类型"
+        >
           <LiquidIndicator value={filter} />
           {filters.map((option) => (
             <button

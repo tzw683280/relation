@@ -143,7 +143,12 @@ describe('变化结果解析', () => {
       dimensions: [],
       events: [],
       uncertainty: [],
-      stageReport: { headline: '关系确认', overview: '双方确认了关系', sections: [], suggestions: [] },
+      stageReport: {
+        headline: '关系确认',
+        overview: '双方确认了关系',
+        sections: [],
+        suggestions: [],
+      },
     })
     const result = parseChangeResponse(raw, valid)
     expect(result.stageReport?.headline).toBe('关系确认')
