@@ -1,12 +1,21 @@
 # Relation
 
-Relation 是一款 Windows 本地关系档案工具。它将你选择的微信、QQ 聊天整理成联系人档案、关系报告和可追溯的证据，也提供人物画像、沟通顾问和待办提取。安装后无需注册。
+Relation 是 Windows 上的本地关系档案。它把你选择的微信、QQ 聊天整理成可以回看的联系人档案，数据留在这台电脑上。安装后双击打开，不需要注册，也不连接官方服务器。
+
+## 它适合做什么
+
+- **多种关系分开看。** 朋友、家人、同事和亲密关系都用同一套档案。微信和 QQ 按平台、账号、联系人和会话隔离，不会因为昵称相同就自动合并。
+- **报告能回查。** 关系报告、人物画像和待办来自已经保存的内容。能对上的原话保留出处，推断和不确定的地方会标明。
+- **顾问由你决定。** 沟通建议使用你自己的 DeepSeek、智谱 GLM、Kimi 或阿里云百炼密钥。密钥放在 Windows 凭据管理器里，不进入数据库、备份或日志。
+- **换电脑靠加密备份。** 联系人、聊天和报告可以导出。换机器时用备份密码恢复，不做默认云同步。卸载不删除用户数据。
 
 ## 下载与安装
 
-从 [GitHub Releases](https://github.com/tzw683280/relation/releases/latest) 下载 `Relation-Setup-x64.exe` 和同一版本的 `Relation-Setup-x64.exe.sha256`。在 PowerShell 中用 `Get-FileHash .\Relation-Setup-x64.exe -Algorithm SHA256` 核对哈希。安装包未签名。Windows 若提示无法运行或发布者未知，点开「详细信息」，再选择「保留」或「仍要运行」。
+**[下载 Windows x64 安装包](https://github.com/tzw683280/relation/releases/latest/download/Relation-Setup-x64.exe)** · [SHA-256 校验文件](https://github.com/tzw683280/relation/releases/latest/download/Relation-Setup-x64.exe.sha256) · [发布说明](https://github.com/tzw683280/relation/releases/latest)
 
-当前正式版为 **v0.1.4**。安装要求为 **Windows 11 25H2 或更新版本，x64，内部版本 26200 起**。需要 Microsoft Edge WebView2 Evergreen Runtime。缺少该组件时，安装程序会启动微软官方安装流程。Node、Python 与桌面启动器需要的 .NET 运行时随安装包提供。
+**Relation v0.1.5** 适用于 **Windows 11 25H2 或更新版本，x64，内部版本 26200 起**。双击 `Relation-Setup-x64.exe`，按向导安装，然后从开始菜单或桌面打开 Relation。Node、Python 和 .NET 运行时随包提供。缺少 WebView2 时，安装程序会引导联网安装。升级前请先导出加密备份并退出 Relation。
+
+安装包未签名。下载后如果 Windows 提示无法运行，点击「详细信息」，再点击「保留」或「仍要运行」。请从本仓库下载，并用 PowerShell 的 `Get-FileHash .\Relation-Setup-x64.exe -Algorithm SHA256` 与同版校验文件核对。不一致时不要运行。
 
 ## 导入与分析
 
