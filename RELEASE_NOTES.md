@@ -14,7 +14,11 @@ Relation 是 Windows 上的本地关系档案。安装后双击打开，不需�
 - Windows 11 25H2 或更新版本，x64，内部版本 26200 起。
 - 下载 `Relation-Setup-x64.exe`，双击并按向导安装，再从开始菜单或桌面打开 Relation。Node、Python 和 .NET 运行时已包含在安装包里。缺少 WebView2 时，安装程序会打开微软官方安装。
 - 安装包未签名。如果 Windows 提示无法运行，点击「详细信息」，再点击「保留」或「仍要运行」。
-- 用同一次发布里的 `Relation-Setup-x64.exe.sha256` 核对文件。升级前先导出加密备份并退出正在运行的 Relation。
+- 下载 Relation-Setup-x64.exe 和同版 .sha256 文件。安装包为 103,309,396 字节（98.52 MiB）。用校验文件核对后再运行。升级前先导出加密备份并退出正在运行的 Relation。
+
+```text
+ed4a80b4c6e2f8c551a990f7054535852a8d25c098c0033de1f5a0efa489e61c  Relation-Setup-x64.exe
+```
 
 ## 验证范围
 
