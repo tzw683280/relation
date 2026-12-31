@@ -48,6 +48,22 @@ describe('应用路由', () => {
     expect(screen.queryByText('演示数据')).not.toBeInTheDocument()
   })
 
+  it('未连接本机服务时可以切换联系人平台，保留导入入口和数据访问限制', async () => {
+    const user = userEvent.setup()
+    renderAt(routes.contacts)
+    const picker = within(await screen.findByRole('group', { name: '切换平台' }))
+    for (const name of ['QQ', '微信']) {
+      const tab = picker.getByRole('button', { name })
+      await user.click(tab)
+      expect(tab).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.getByRole('link', { name: `导入${name}记录` })).toHaveAttribute(
+        'href',
+        routes.import,
+      )
+      expect(screen.getByText('无法读取联系人')).toBeInTheDocument()
+    }
+  })
+
   it('移动端从设置进入模型管理', async () => {
     const user = userEvent.setup()
     renderAt(routes.workbench)

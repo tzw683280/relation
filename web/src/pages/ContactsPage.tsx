@@ -15,6 +15,7 @@ import { Icon } from '@/components/ui/Icon'
 import { Input } from '@/components/ui/Input'
 import { Tabs } from '@/components/ui/Tabs'
 import { useAccountView } from '@/features/contacts/account-view'
+import { PlatformSwitcher } from '@/components/layout/Topbar'
 import { ContactAvatar } from '@/components/common/ContactAvatar'
 import { PageHeader } from '@/components/common/PageHeader'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -195,11 +196,17 @@ export function ContactsPage() {
       )}
 
       {!authenticated ? (
-        <EmptyState
-          icon="lock"
-          title="无法读取联系人"
-          description="请通过桌面 Relation 图标启动本机服务后再试。"
-        />
+        <>
+          {/* 连接后由 AccountOutlet 在账号栏提供同一个切换器。未连接时也可选择导入平台。 */}
+          <div>
+            <PlatformSwitcher />
+          </div>
+          <EmptyState
+            icon="lock"
+            title="无法读取联系人"
+            description="请通过桌面 Relation 图标启动本机服务后再试。"
+          />
+        </>
       ) : items.length === 0 && !loading ? (
         <EmptyState
           icon="users"
