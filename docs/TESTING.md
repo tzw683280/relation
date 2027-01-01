@@ -25,7 +25,7 @@
 | 生产构建 | `npm run build` | 阻断 |
 | 依赖审计 | `npm audit --omit=dev --audit-level=high` | 高危阻断 |
 | 许可证 | `npm run license:check`（自建白名单脚本） | 不合规阻断 |
-| E2E | `npm run test:e2e`（阶段 3 起纳入门禁） | 阻断 |
+| E2E | 在 web 运行 `npm run test:e2e` 或从 [Actions 手动触发](../.github/workflows/e2e.yml) | 按需验证，推送、PR 和发布不自动执行 |
 | 安全头检查 | `npm run test:headers`（本地预览服务器） | 阻断 |
 
 覆盖率以完整 Web 源码计算。当前门槛为行 45%、函数 39%、语句 43%、分支 32%，整体改善目标仍为 70%。阈值调整依据见 [DECISIONS.md](DECISIONS.md)。
@@ -40,7 +40,7 @@
 | 组件 | Vitest + Testing Library | 表单校验、状态机（加载/空/错误）、危险操作确认、锁定态 |
 | 集成（DB） | Vitest + fake-indexeddb | Dexie 仓储、迁移、批处理、级联删除、备份恢复 |
 | 契约 | Vitest + MSW | 四家 Provider 请求/响应/错误映射、流式与取消 |
-| E2E | Playwright | 导入→分析→顾问→模拟主链路、多联系人隔离、锁定、导入取消 |
+| E2E | Playwright | 桌面和移动端导航、联系人平台切换、旧版本机库与演示数据加密备份。真实客户端和模型需单独验收 |
 | 安全 | Vitest + Playwright | XSS/HTML 导入、CSP、日志脱敏、密文篡改、越权 |
 | 性能 | 自建基准脚本 | 导入、解密翻页、搜索、锁定清理 |
 

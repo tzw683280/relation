@@ -54,6 +54,7 @@
 | QQ 本机连接 | [QQ 账号识别](QQ-ENGINE.md) 使用当前用户、同一 Windows 会话的签名 QQNT 进程唯一占用的候选库。仅 Codex 开发模式额外接受 localhost:5180。内置 Python 3.15.3 已验证 CLI 和活动库匹配，未证明在线登录和消息读取。 |
 | 待处理 | 验收 QQ 换号、多个候选、会话与历史消息。另需 [干净系统安装、升级和卸载验证](WINDOWS-DISTRIBUTION.md)。 |
 | 发行检查 | 产品版本一致性由 [版本检查](../installer/Test-ReleaseVersion.ps1) 自动校验。签名安装包的虚拟机生命周期仍以 [验收说明](../installer/WINDOWS-RELEASE-ACCEPTANCE.md) 为准。 |
+| 自动检查 | 推送 main 和 PR 运行 [Web 质量检查](../.github/workflows/quality.yml) 和 [安装脚本检查](../.github/workflows/installer-validation.yml)。[端到端测试](../.github/workflows/e2e.yml) 仅手动触发，按需回归。 |
 | 已发布安装包 | 2026-12-31 发布未签名 v0.1.5，版本标识与 main 一致，v0.1.4 标签保留。下载入口见仓库首页。干净 Windows 11 的安装、升级和卸载验收仍未完成。 |
 | 已放弃 | 正式版强制云端、Windows 10 兼容层、逐轮交接文档。保留历史部署和旧数据兼容。见 [决策](DECISIONS.md)。 |
 
